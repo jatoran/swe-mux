@@ -589,7 +589,6 @@ class FakeEvents:
 @dataclass
 class FakeConfig:
     scheduled_runs_enabled: bool = True
-    scheduled_runs_max_concurrent: int = 3
     scheduled_runs_poll_seconds: float = 5.0
 
 

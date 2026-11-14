@@ -1,0 +1,144 @@
+{
+  "about": "One table for the push scope rule. `src/swe_mux/push.py` enforces it and `frontend/src/pushScope.ts` draws it; both test suites read this file so the menu and the sender cannot disagree.",
+  "decisions": [
+    {
+      "name": "an install that never chose a scope pushes for every session",
+      "scope": null,
+      "session": "s1",
+      "project": "p1",
+      "on": true,
+      "reason": "scope_all"
+    },
+    {
+      "name": "selected mode leaves an unchosen session out",
+      "scope": { "mode": "selected" },
+      "session": "s1",
+      "project": "p1",
+      "on": false,
+      "reason": "scope_unselected"
+    },
+    {
+      "name": "a chosen session pushes in selected mode",
+      "scope": { "mode": "selected", "sessions": { "s1": "on" } },
+      "session": "s1",
+      "project": "p1",
+      "on": true,
+      "reason": "scope_session_on"
+    },
+    {
+      "name": "a chosen Project covers its sessions",
+      "scope": { "mode": "selected", "projects": { "p1": "on" } },
+      "session": "s1",
+      "project": "p1",
+      "on": true,
+      "reason": "scope_project_on"
+    },
+    {
+      "name": "a session's own choice beats its Project's",
+      "scope": { "mode": "selected", "projects": { "p1": "on" }, "sessions": { "s1": "off" } },
+      "session": "s1",
+      "project": "p1",
+      "on": false,
+      "reason": "scope_session_off"
+    },
+    {
+      "name": "a muted session stays quiet while every other session pushes",
+      "scope": { "mode": "all", "sessions": { "s1": "off" } },
+      "session": "s1",
+      "project": "p1",
+      "on": false,
+      "reason": "scope_session_off"
+    },
+    {
+      "name": "a muted Project silences its sessions",
+      "scope": { "mode": "all", "projects": { "p1": "off" } },
+      "session": "s1",
+      "project": "p1",
+      "on": false,
+      "reason": "scope_project_off"
+    },
+    {
+      "name": "a session can opt back in inside a muted Project",
+      "scope": { "mode": "all", "projects": { "p1": "off" }, "sessions": { "s1": "on" } },
+      "session": "s1",
+      "project": "p1",
+      "on": true,
+      "reason": "scope_session_on"
+    },
+    {
+      "name": "another session's choice does not leak",
+      "scope": { "mode": "selected", "sessions": { "s2": "on" } },
+      "session": "s1",
+      "project": "p1",
+      "on": false,
+      "reason": "scope_unselected"
+    },
+    {
+      "name": "another Project's choice does not leak",
+      "scope": { "mode": "selected", "projects": { "p2": "on" } },
+      "session": "s1",
+      "project": "p1",
+      "on": false,
+      "reason": "scope_unselected"
+    },
+    {
+      "name": "a session in no Project falls to the default",
+      "scope": { "mode": "selected", "projects": { "p1": "on" } },
+      "session": "s1",
+      "project": null,
+      "on": false,
+      "reason": "scope_unselected"
+    },
+    {
+      "name": "an alert that belongs to no session is never scoped",
+      "scope": { "mode": "selected" },
+      "session": "",
+      "project": null,
+      "on": true,
+      "reason": "scope_sessionless"
+    },
+    {
+      "name": "an unknown mode falls back to every session",
+      "scope": { "mode": "nobody" },
+      "session": "s1",
+      "project": "p1",
+      "on": true,
+      "reason": "scope_all"
+    },
+    {
+      "name": "an unknown choice is ignored rather than read as a refusal",
+      "scope": { "mode": "all", "sessions": { "s1": "maybe" }, "projects": { "p1": false } },
+      "session": "s1",
+      "project": "p1",
+      "on": true,
+      "reason": "scope_all"
+    }
+  ],
+  "normalized": [
+    {
+      "name": "nothing stored",
+      "stored": null,
+      "scope": { "mode": "all", "sessions": {}, "projects": {} }
+    },
+    {
+      "name": "not a document",
+      "stored": ["selected"],
+      "scope": { "mode": "all", "sessions": {}, "projects": {} }
+    },
+    {
+      "name": "a complete document survives unchanged",
+      "stored": { "mode": "selected", "sessions": { "s1": "on", "s2": "off" }, "projects": { "p1": "on" } },
+      "scope": { "mode": "selected", "sessions": { "s1": "on", "s2": "off" }, "projects": { "p1": "on" } }
+    },
+    {
+      "name": "foreign keys, empty ids and unknown choices are dropped",
+      "stored": {
+        "mode": "selected",
+        "extra": 1,
+        "sessions": { "": "on", "s1": "ON", "s2": "on", "s3": 1 },
+        "projects": ["p1"]
+      },
+      "scope": { "mode": "selected", "sessions": { "s2": "on" }, "projects": {} }
+    }
+  ]
+}

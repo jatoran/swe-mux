@@ -89,7 +89,7 @@ as the local one.
 
 ### The device-settings write takes operations, not documents
 
-Five of the seven device-settings domains are stored **opaquely** - the browser
+Eight of the eleven device-settings domains are stored **opaquely** - the browser
 owns their schema and `settings_store` checks only "is a dict" and "≤ 1 MiB". That
 was fine while the browser was the only editor. It is not fine for a second one.
 

@@ -4,7 +4,19 @@
 // narrowest surface in the app, and this tab puts a label, a cron expression, a
 // countdown, a verdict and four buttons in it - the exact shape that reads fine at
 // 1200 px and overflows at 300.
+//
+// The daemon is a small in-memory one rather than a fixed response: the tab's switch,
+// its two-step delete and an approval all change the list, and a stub that answered the
+// same rows whatever was pressed could only prove that a button exists. Every request is
+// recorded on `window.__scheduleCalls`, so a spec can also assert what was *not* sent.
+//
+// The scope is owned the way `App.tsx` owns it - a stored value that may be unset,
+// resolved through `resolveProjectScope` - because the bug this harness has to be able
+// to catch lived in that ownership: "All projects" stored the value that meant
+// "unscoped". `?scope=` seeds it ('' for every Project); with no query it is unset.
 import { render } from 'preact'
+import { useState } from 'preact/hooks'
+import { resolveProjectScope, type ProjectScope } from '../../src/processFleet'
 import { ScheduleTab } from '../../src/ScheduleTab'
 import type { Schedule } from '../../src/schedules'
 import type { LaunchProfile, Project } from '../../src/types'
@@ -40,6 +52,7 @@ const schedule = (overrides: Partial<Schedule>): Schedule => ({
   last_reason: '',
   disabled_reason: '',
   blocked: '',
+  run_in_progress: false,
   runs: [],
   revision: 1,
   created_at: NOW - 800_000,
@@ -69,6 +82,9 @@ const schedule = (overrides: Partial<Schedule>): Schedule => ({
 const SCHEDULES: Schedule[] = [
   schedule({
     id: 'sch_1',
+    // Last night's session is still open, which is what the next fire's overlap guard
+    // will read; the row says so before that fire is skipped for it.
+    run_in_progress: true,
     runs: [
       {
         id: 'run_1', schedule_id: 'sch_1', project_id: 'p1', fire_key: '1', due_at: NOW - 79_200,
@@ -132,6 +148,38 @@ const SCHEDULES: Schedule[] = [
     last_outcome: 'skipped',
     last_reason: 'the conversation is open in another session',
   }),
+  // An agent's request waiting on the reader: no switch, its reason on the row, and the
+  // two buttons that decide it.
+  schedule({
+    id: 'sch_5',
+    label: 'Watch the deploy queue',
+    cron: '0 * * * *',
+    enabled: false,
+    next_fire_at: null,
+    last_fire_at: null,
+    last_session_id: null,
+    last_outcome: '',
+    disabled_reason: 'awaiting_approval',
+    author_kind: 'agent',
+    author_session_id: 'pty-planner',
+    author_run_id: 'run_planner',
+    author_name: 'planner',
+    request_reason: 'CI needs a second look after each deploy',
+    approval_state: 'pending',
+    approval_reason: 'this Project asks a person to approve every schedule an agent writes',
+    fires_per_day: 24,
+  }),
+  // Armed, and its last run failed: the other thing a quiet list must not hide.
+  schedule({
+    id: 'sch_6',
+    label: 'Refresh the fixtures',
+    project_name: 'vaultspaces',
+    project_id: 'p2',
+    next_fire_at: NOW + 50_000,
+    last_session_id: null,
+    last_outcome: 'failed',
+    last_reason: 'RuntimeError: no such profile',
+  }),
 ]
 
 // One of the branch points is ineligible, because that is the case the picker exists
@@ -167,15 +215,61 @@ const BRANCH_POINTS = {
   ],
 }
 
+let rows: Schedule[] = SCHEDULES.map(item => ({ ...item }))
+const calls: string[] = []
+;(window as unknown as { __scheduleCalls: string[] }).__scheduleCalls = calls
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+const patchRow = (id: string, change: (row: Schedule) => Schedule): Schedule | undefined => {
+  rows = rows.map(row => row.id === id ? change(row) : row)
+  return rows.find(row => row.id === id)
+}
+
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-  const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url)
-  const body = path.startsWith('/api/schedules/preview')
-    ? { next_fires: [NOW + 7_200, NOW + 93_600, NOW + 180_000], now: NOW }
-    : path.includes('/branch-points')
-      ? BRANCH_POINTS
-      : { schedules: SCHEDULES, status: { enabled: true, total: 4, armed: 3, live_sessions: 1, max_concurrent: 3 } }
-  void init
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  const raw = String(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+  const url = new URL(raw, location.origin)
+  const path = url.pathname
+  const method = (init?.method || 'GET').toUpperCase()
+  const sent = typeof init?.body === 'string' ? init.body : ''
+  calls.push(`${method} ${path}${url.search}${sent ? ` ${sent}` : ''}`)
+  if (path === '/api/schedules/preview') {
+    return json({ next_fires: [NOW + 7_200, NOW + 93_600, NOW + 180_000], now: NOW })
+  }
+  if (path.includes('/branch-points')) return json(BRANCH_POINTS)
+  const one = path.match(/^\/api\/schedules\/([^/]+)(?:\/(run|decide))?$/)
+  if (one) {
+    const [, id, verb] = one
+    if (method === 'DELETE') {
+      rows = rows.filter(row => row.id !== id)
+      return json({ deleted: true, id })
+    }
+    if (verb === 'decide') {
+      const approve = JSON.parse(sent || '{}').decision === 'approve'
+      return json(patchRow(id, row => approve
+        ? { ...row, enabled: true, approval_state: 'approved', disabled_reason: '', next_fire_at: NOW + 3_600 }
+        : { ...row, enabled: false, approval_state: 'dismissed', disabled_reason: 'dismissed', next_fire_at: null }))
+    }
+    if (verb === 'run') return json({ run: null, schedule: rows.find(row => row.id === id) })
+    if (method === 'PATCH') {
+      const body = JSON.parse(sent || '{}') as { enabled?: boolean }
+      return json(patchRow(id, row => typeof body.enabled === 'boolean'
+        ? {
+            ...row,
+            enabled: body.enabled,
+            next_fire_at: body.enabled ? NOW + 3_600 : null,
+            disabled_reason: body.enabled ? '' : 'paused',
+          }
+        : row))
+    }
+  }
+  const project = url.searchParams.get('project_id')
+  const listed = project ? rows.filter(row => row.project_id === project) : rows
+  return json({
+    schedules: listed,
+    status: { enabled: true, total: rows.length, armed: rows.filter(row => row.enabled).length },
+  })
 }) as typeof fetch
 
 const PROJECTS = [
@@ -196,15 +290,19 @@ column.className = 'drawer-body drawer-body-schedule'
 column.style.cssText = 'width:380px;height:100vh;display:flex;flex-direction:column;overflow:hidden'
 document.querySelector('#root')!.append(column)
 
-render(
-  <ScheduleTab
+function Harness() {
+  const [stored, setStored] = useState<ProjectScope | null>(
+    () => new URLSearchParams(location.search).get('scope'),
+  )
+  return <ScheduleTab
     project={PROJECTS[0]}
     projects={PROJECTS}
     profiles={PROFILES}
-    scope=""
-    onScope={() => {}}
+    scope={resolveProjectScope(stored, PROJECTS[0].id, PROJECTS)}
+    onScope={setStored}
     onOpenSession={() => {}}
     onDone={() => {}}
-  />,
-  column,
-)
+  />
+}
+
+render(<Harness />, column)

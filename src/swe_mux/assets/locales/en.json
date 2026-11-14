@@ -402,7 +402,6 @@
   "config.cd6eba7b24": "must be between 1 and 60 seconds",
   "config.ce47924dab": "must be between 60 and 86400",
   "config.d4a24e91d2": "must be between 1 and 5000 requests",
-  "config.d4c16255b3": "must be between 0 and 50 sessions",
   "config.d4e1d5d4e7": "must be between 1 and 65535",
   "config.d5fc6fc788": "must be between 0 and 1000 land requests per hour",
   "config.d697323173": "label and executable are required",
@@ -1596,10 +1595,7 @@
   "keybinding.warning.altgr": "AltGr emits Ctrl+Alt on most non-US layouts, so this fires while typing",
   "keybinding.preset.invalidMessage": "Unknown keymap message {reference} in {field}",
   "agent_authority.schedule_grant": "Schedule runs here",
-  "project_files.schedule_grant_invalid": "schedule_grant must be draft, limited, or granted",
+  "project_files.schedule_grant_invalid": "schedule_grant must be draft or granted",
   "config.agent_schedule_budget": "must be between 0 and 1000 schedule requests per hour",
-  "config.agent_schedule_fire_limit": "must be between 1 and 96 fires a day",
-  "config.agent_schedules_cap": "must be between 0 and 500 schedules",
-  "config.agent_schedule_max_days": "must be between 1 and 365 days",
   "schedules.rearm_expired": "This schedule has passed its end date; move or clear the end date before arming it again."
 }

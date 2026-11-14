@@ -119,6 +119,10 @@ const SOURCE_TEXT_TESTS: Readonly<Record<string, readonly Reason[]>> = {
   'modelRouting.test.ts': ['component-jsx'],
   'noteEditor.test.ts': ['component-jsx'],
   'projectResourceCreate.test.ts': ['component-jsx'],
+  //: The push scope rule is enforced in `push.py` and drawn by `pushScope.ts`. Both suites
+  //: read one case table rather than each keeping its own, so the fixture is the contract:
+  //: no source is read, and each side is run against the table rather than compared as text.
+  'pushScope.test.ts': ['fixture'],
   'queuePane.test.ts': ['composition-root', 'component-jsx'],
   //: The renderer harness for arranging draws plain buttons rather than mounting a terminal
   //: pane, so it cannot see a chip *shape* that stopped publishing `data-rail-slot` - and a

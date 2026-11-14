@@ -166,14 +166,15 @@ AUTHORITY_FIELDS: dict[str, AuthorityField] = {
         ),
         AuthorityField(
             field="schedule_grant",
-            # Three levels rather than two, because the risk a schedule adds over
-            # an immediate spawn is *persistence*, and persistence has a size: a
-            # one-off is a spawn that happens later, while a recurring schedule is
-            # standing load that outlives the agent that wrote it. `limited` arms
-            # the first and a low-frequency second directly and puts a person in
-            # front of anything busier (`schedules.agent_schedule_verdict`).
-            levels=("draft", "limited", "granted"),
-            builtin="limited",
+            # The same two levels as `spawn_grant` beside it, and starts wide for
+            # the same reason: a schedule is a spawn or a resume that happens
+            # later. A third level that judged how often a schedule fired existed
+            # and was retired before a release carried it - frequency is the
+            # author's decision for an agent as for a person, and a Project that
+            # wants a person in front of agent schedules says `draft`
+            # (`schedules.agent_schedule_verdict`).
+            levels=("draft", "granted"),
+            builtin="granted",
             label=ui_message("agent_authority.schedule_grant"),
             gated_by="scheduled_runs",
         ),

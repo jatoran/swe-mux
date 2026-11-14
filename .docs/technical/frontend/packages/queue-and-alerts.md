@@ -54,11 +54,14 @@ The badge itself is `drawerTabBadge` in `drawerTabs.ts` - one JSX-free rule for 
 
 `ScheduleTab.tsx`, `schedules.ts`
 
-The drawer's Project-scoped Schedule tab, with its own Project/all-Projects scope owned by `App.tsx` like the Processes one.
-It draws the inventory (cadence, countdown, last verdict), pause and resume, Run now, delete, and an expandable prompt and run history.
+The drawer's Project-scoped Schedule tab, with its own Project/all-Projects scope owned by `App.tsx` like the Processes one and resolved by the same `processFleet.resolveProjectScope`, so an unset scope (follow the active Project) and `''` (every Project) stay distinct.
+It draws the inventory in three sections - what needs the reader, what is armed, and what is off and folded - with each row folded to an arm/pause switch, name, countdown, cadence and action.
+Run now, Edit, a two-press Delete, the next and last run, the prompt and the run history are in the opened row.
 Its full-column editor replaces the list rather than opening beside it, because at drawer width a form and a list side by side leaves neither usable.
 
-`schedules.ts` owns the types and the pure presentation: cadence and duration wording, the countdown, ordering (armed and soonest first), draft/body conversion, and `needsAttention`, which counts failures and armed-but-blocked schedules while deliberately excluding a deliberate pause.
+`schedules.ts` owns the types and the pure presentation: cadence and duration wording, the countdown, ordering (armed and soonest first), and draft/body conversion.
+It also owns `attentionReason`, the one reason a row needs the reader, most urgent first; it is never the install-wide stop, which is stated once above the list, and never a deliberate pause.
+`scheduleSections` and `groupByProject` are the list's three sections and its per-Project grouping, and `advancedOptionsSet` is how many folded editor options a draft has set.
 `CRON_PRESETS`/`presetForCron` are the named expressions beside the cron field, matched back from the field's own text so an edited one reads as Custom, each carrying the piece of the grammar it demonstrates.
 
 A *resume* schedule is never authored from a blank form here.
@@ -76,6 +79,7 @@ Three things the surface never does:
   `blocked` and a missing resume target are both live per-request answers drawn on the row.
 
 `frontend/test/renderer/schedule-layout.spec.ts` pins the geometry, because the drawer column is the narrowest surface in the app.
+Its harness is a small in-memory daemon that owns the scope the way `App.tsx` does, so the spec also pins what a press sends and that All projects stays chosen.
 
 ## Control-plane approvals
 
@@ -109,8 +113,14 @@ It leads the Alerts tab and holds no push or subscription path of its own.
 ## Alerts
 
 `alertPrefs.ts`, `sessionSounds.ts`, `push.ts`, `devicePresence.ts`, `notificationPrefs.ts`,
-`NotificationPushSettings.tsx`
+`pushScope.ts`, `NotificationPushSettings.tsx`
 
 `alertPrefs.ts` owns the per-device-class master and shared quiet hours; sound and push remain delivery channels under it.
+`pushScope.ts` owns the one install-wide alert setting: which sessions may send a Web Push at all.
+It reads and writes the `pushScope` domain under the canonical `desktop` profile, mirrors the daemon's rule (`sessionPushState`, `projectPushState`), and holds the edits the session and Project context menus make.
+Those edits store only a difference from what an item would inherit, so asking for the inherited state removes the entry.
+`App.tsx` draws the two menu rows from `usePushScope()` and asks `GET /api/push/reach` after an "on", because a choice grants nothing by itself.
+
+**Not:** enforcement, which is the daemon's (`push.py`); the menus only draw and edit.
 `NotificationPushSettings.tsx` is the unified policy surface and separates the current browser's subscription capability from Desktop and Mobile profile choices.
 The presence heartbeat reports interaction age over `App.tsx`'s `/events` socket, and the daemon makes every push delivery decision from the same effective policy the foreground sound path applies.

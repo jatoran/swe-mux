@@ -152,8 +152,8 @@ type Props = {
   onProcessScope: (scope: ProjectScope) => void
   /** Schedule: its own Project/all-Projects scope, owned by the caller like the
    *  Processes one so it survives a tab switch and a Project change. */
-  scheduleScope: string
-  onScheduleScope: (scope: string) => void
+  scheduleScope: ProjectScope
+  onScheduleScope: (scope: ProjectScope | null) => void
   /** Schedule: a resume seeded from a History row or a pane, opened straight into the
    *  editor. Owned by the caller because the seed is created where the conversation is
    *  (History, the session menu), not in the drawer. */

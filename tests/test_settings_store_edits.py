@@ -49,10 +49,11 @@ def test_a_domain_read_carries_the_digest_a_write_must_present(store: SettingsSt
     assert entry["document"] == RAIL
     assert entry["digest"] == domain_digest(RAIL)
     assert entry["interpreted"] is False
-    # The two the daemon reads and enforces policy over say so, because it decides
-    # whether a malformed write is refused or merely stored.
+    # The ones the daemon reads and enforces policy over say so, because it decides
+    # whether a malformed entry is ignored or merely stored.
     assert store.domain("mobile", "notifications")["interpreted"] is True
-    assert set(INTERPRETED_DOMAINS) == {"alerts", "notifications"}
+    assert store.domain("desktop", "pushScope")["interpreted"] is True
+    assert set(INTERPRETED_DOMAINS) == {"alerts", "notifications", "pushScope"}
 
 
 def test_the_digest_is_stable_across_key_order(store: SettingsStore) -> None:

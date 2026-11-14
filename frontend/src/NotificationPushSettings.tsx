@@ -12,6 +12,7 @@ import {
   type NotificationSuppress,
 } from './notificationPrefs.ts'
 import { currentSubscription, disablePush, enablePush, notificationPermission, pushSupported } from './push.ts'
+import { pushChoiceCounts, pushScopeModes, savePushScope, usePushScope, withPushScopeMode, withoutPushChoices, type PushScopeMode } from './pushScope.ts'
 import {
   lastSoundReason,
   safeSoundFile,
@@ -41,6 +42,14 @@ const suppressHints: Record<NotificationSuppress, string> = {
   get focused() { return t("NotificationPushSettings.8a42bcf8d5") },
   get anyDevice() { return t("NotificationPushSettings.575c8da61d") },
 }
+const scopeModeLabels: Record<PushScopeMode, string> = {
+  get all() { return t("NotificationPushSettings.pushScopeAll") },
+  get selected() { return t("NotificationPushSettings.pushScopeSelected") },
+}
+const scopeModeHints: Record<PushScopeMode, string> = {
+  get all() { return t("NotificationPushSettings.pushScopeAllHint") },
+  get selected() { return t("NotificationPushSettings.pushScopeSelectedHint") },
+}
 const customSoundOption = { id: 'custom' as const, get label() { return t("NotificationPushSettings.494ca78f73") }, get description() { return t("NotificationPushSettings.914dffe72b") }, glyph: '♪' }
 
 export function NotificationAlertSettings() {
@@ -54,6 +63,9 @@ export function NotificationAlertSettings() {
   const [busy, setBusy] = useState(false)
   const [lastReason, setLastReason] = useState(lastSoundReason)
   const [soundError, setSoundError] = useState('')
+  // Install-wide, unlike everything keyed to `profile` here: which sessions push at all.
+  const scope = usePushScope()
+  const scopeChoices = pushChoiceCounts(scope)
 
   useEffect(() => {
     const sync = () => {
@@ -183,6 +195,22 @@ export function NotificationAlertSettings() {
       {sounds.customSound && <div class="theme-actions"><button type="button" onClick={removeCustom}>{t("NotificationPushSettings.7c5f1bdff9")}</button></div>}
       <p aria-live="polite">{rich("NotificationPushSettings.11ff16c4ce", { lastReason: lastReason })}</p>
       {soundError && <p class="settings-inline-error">{soundError}</p>}
+    </div>
+
+    {/* Outside the profile block on purpose: the scope is one answer for every device, so
+        it is neither greyed by the selected profile's master nor switched by the profile
+        buttons. The choices themselves are made where the sessions are - each session's
+        and each Project's own menu - and this is where the default lives and where they
+        can all be taken back at once. */}
+    <div class="alert-subsection" data-setting="push_scope">
+      <strong>{t("NotificationPushSettings.pushScopeHeading")}</strong>
+      <p>{t("NotificationPushSettings.pushScopeIntro")}</p>
+      <label>{rich("NotificationPushSettings.pushScopeMode", { value1: <Dropdown ariaLabel={t("NotificationPushSettings.pushScopeHeading")} value={scope.mode} onChange={value => void savePushScope(withPushScopeMode(scope, value as PushScopeMode))} options={pushScopeModes.map(mode => ({ value: mode, label: scopeModeLabels[mode] }))} /> })}</label>
+      <p class="settings-hint">{scopeModeHints[scope.mode]}</p>
+      {scopeChoices.sessions + scopeChoices.projects > 0 && <div class="theme-actions">
+        <span>{t("NotificationPushSettings.pushScopeChoices", { sessions: scopeChoices.sessions, projects: scopeChoices.projects })}</span>
+        <button type="button" onClick={() => void savePushScope(withoutPushChoices(scope))}>{t("NotificationPushSettings.pushScopeClear")}</button>
+      </div>}
     </div>
 
     <div class="alert-subsection alert-browser-status">

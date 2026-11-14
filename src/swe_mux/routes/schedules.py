@@ -68,6 +68,10 @@ async def _schedule_view(
         **schedule,
         "project_name": project.name if project else "",
         "blocked": blocked,
+        # Read live for the same reason `blocked` is: the session a fire started is
+        # closed by a person whenever they like, and this is what the overlap guard
+        # will read at the next fire.
+        "run_in_progress": _schedule_service(request).run_in_progress(schedule),
         "target": await _schedule_target_view(request, schedule),
         "runs": await store.runs(str(schedule["id"]), limit=runs),
     }
@@ -267,7 +271,7 @@ async def run_schedule_now(request: web.Request) -> web.Response:
 
     Still subject to every fire-time guard except lateness - an explicit request
     is never a missed window - so "Run now" cannot be used to walk around the
-    Project opt-in, the overlap policy, or the concurrency ceiling.
+    Project opt-in or the overlap policy.
     """
     service = _schedule_service(request)
     schedule_id = request.match_info["schedule_id"]

@@ -51,6 +51,7 @@ import { PreviewPane } from './PreviewPane'
 import { PREVIEW_OPEN_PAGE_EVENT } from './previewLocation'
 import type { NotificationData, UiNotification } from './Notifications'
 import { alertPreferences, setAlertPreferencesFor } from './alertPrefs'
+import { projectPushState, pushReachProblem, pushScope, savePushScope, sessionPushState, usePushScope, withProjectPush, withSessionPush, type PushReach, type PushScopeState } from './pushScope'
 import { ResourcesModal, type ResourceSegment } from './ResourcesModal'
 import { UsageModal } from './UsageModal'
 import { rememberedUsageSegment } from './usageMemory'
@@ -560,9 +561,13 @@ export function App() {
   // sitting beside; `''` is the user having asked for every Project. Collapsing the two made
   // `All projects` unselectable — it snapped straight back to the active Project.
   const [processProjectScope,setProcessProjectScope]=useState<ProjectScope|null>(null)
-  // The Schedule tab's scope, kept here for the same reason: '' is every Project's
-  // schedules ("what fires tonight"), anything else is one Project's.
-  const [scheduleScope,setScheduleScope]=useState<string>('')
+  // The Schedule tab's scope, kept here for the same reason and with the same three
+  // states: `null` follows the Project the drawer sits beside, '' is every Project's
+  // schedules ("what fires tonight"), anything else is one Project's. It was a plain
+  // string defaulting to '' until 2026-11-14, which is the collapse the comment above
+  // describes: choosing `All projects` stored the value that meant "unscoped" and the
+  // tab snapped straight back to the active Project.
+  const [scheduleScope,setScheduleScope]=useState<ProjectScope|null>(null)
   // A resume schedule seeded from the conversation it reopens. It lives here rather
   // than in the Schedule tab because the two places that create one - a History row
   // and a pane's own menu - are the two places that know which conversation is meant,
@@ -824,6 +829,8 @@ export function App() {
   // Sound and push channel choices stay intact while the master is muted. Kept in sync
   // through the `mux:settings-changed` event the device-settings cache emits.
   const [alertsEnabled, setAlertsEnabled] = useState(() => alertPreferences().enabled)
+  // Which sessions may send a Web Push at all; drawn by the session and Project menus.
+  const pushScopeDoc = usePushScope()
   // What the configurator launcher can offer. Null until the first answer (or
   // after a failed one), which `launchState` renders as an enabled button with a
   // neutral label rather than a disabled one - a control greyed out because a
@@ -5624,6 +5631,53 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     if (mode === 'off') stopSessionPlayback(session.id)
     return api<Session>('PATCH', `/api/sessions/${session.id}`, { voice_mode: mode }).then(updateSession).catch(cause => setError(cause instanceof Error ? cause.message : String(cause)))
   }
+  // Push scope (`pushScope.ts`): which sessions may send a Web Push at all. The two
+  // context menus flip one session or one Project; the daemon enforces the result.
+  //
+  // Switching something *on* grants nothing by itself - a device still has to be
+  // subscribed with alerts and push on - and when that is missing the only symptom is a
+  // push that never arrives. So an "on" asks the daemon whether anything would receive
+  // it and says so when nothing would. Advisory: a failed question raises no notice.
+  const warnIfPushUnreachable = () => {
+    void api<PushReach>('GET', '/api/push/reach').then(reach => {
+      const problem = pushReachProblem(reach)
+      if (problem) setError(problem === 'disabled' ? t("App.pushScopeNoEnabledDevice") : t("App.pushScopeNoSubscribedDevice"))
+    }).catch(() => { /* advisory only */ })
+  }
+  const toggleSessionPush = (session: Session) => {
+    // Read from the store, not from render state: two presses in one frame must each see
+    // the other's write, and the cache is updated synchronously by `savePushScope`.
+    const scope = pushScope()
+    const on = !sessionPushState(scope, session.id, session.project_id).on
+    void savePushScope(withSessionPush(scope, session.id, session.project_id, on))
+    if (on) warnIfPushUnreachable()
+  }
+  const toggleProjectPush = (project: Project) => {
+    const scope = pushScope()
+    const on = !projectPushState(scope, project.id).on
+    void savePushScope(withProjectPush(scope, project.id, on))
+    if (on) warnIfPushUnreachable()
+  }
+  /** The row's whole label: the state, and where it comes from. One line, because a
+   *  touch screen has no tooltip to put the second half in. */
+  const sessionPushLabel = (state: PushScopeState): string => {
+    switch (state.reason) {
+      case 'scope_session_on': return t("App.pushScopeSessionOn")
+      case 'scope_session_off': return t("App.pushScopeSessionOff")
+      case 'scope_project_on': return t("App.pushScopeInheritedProjectOn")
+      case 'scope_project_off': return t("App.pushScopeInheritedProjectOff")
+      case 'scope_unselected': return t("App.pushScopeSessionUnselected")
+      default: return t("App.pushScopeSessionAll")
+    }
+  }
+  const projectPushLabel = (state: PushScopeState): string => {
+    switch (state.reason) {
+      case 'scope_project_on': return t("App.pushScopeProjectOn")
+      case 'scope_project_off': return t("App.pushScopeProjectOff")
+      case 'scope_unselected': return t("App.pushScopeProjectUnselected")
+      default: return t("App.pushScopeProjectAll")
+    }
+  }
   const cycleVoiceMode = (session: Session) => {
     const order: VoiceMode[] = ['off', 'on_demand', 'auto']
     void setVoiceMode(session, order[(order.indexOf(effectiveVoiceMode(session)) + 1) % order.length])
@@ -8775,9 +8829,10 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
         // follows a Project switch instead of pinning whichever was active when it opened.
         processScope={resolveProjectScope(processProjectScope,projectId||'',projects)}
         onProcessScope={setProcessProjectScope}
-        // Same resolution as the process scope: an unscoped tab follows the Project the
-        // drawer is sitting beside rather than pinning whichever was active on open.
-        scheduleScope={scheduleScope&&projects.some(project=>project.id===scheduleScope)?scheduleScope:(projectId||'')}
+        // The same resolver as the process scope, so the two tabs cannot disagree about
+        // what "unscoped" and "every Project" mean: an unscoped tab follows the Project
+        // the drawer is sitting beside, and '' survives as every Project.
+        scheduleScope={resolveProjectScope(scheduleScope,projectId||'',projects)}
         onScheduleScope={setScheduleScope}
         scheduleSeed={scheduleSeed}
         onScheduleSeedConsumed={()=>setScheduleSeed(null)}
@@ -8972,6 +9027,17 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
           its rules, and its budget are all visible together. */}
       {effectiveApprovalMode(contextMenu.session,Date.now()/1000)!=='wait' && <button class="menu-row" onClick={() => runNamedCommand('session.approvals.wait')}><span class="menu-row-icon" aria-hidden="true"><ShieldOffIcon/></span><span class="menu-row-label">{t("App.005a08f7b9")}</span></button>}
       {isAgent(contextMenu.session)&&!isEndedSession(contextMenu.session) && <button class="menu-row" onClick={()=>runNamedCommand('session.toggleRead')}><span class="menu-row-icon" aria-hidden="true"><MailIcon/></span><span class="menu-row-label">{isUnread(contextMenu.session,ackedTurns) ? t("App.50c8b81faf") : t("App.2c19d584bf")}</span></button>}
+      {/* Whether this session may send a Web Push, drawn as its *effective* state and where
+          that comes from - its own choice, its Project's, or the install default - so the
+          row answers "will this one reach my phone" without opening Settings. One press
+          flips it. It is a filter, never a grant: the title says what else has to be true,
+          and switching it on with no device able to receive raises a notice. Not offered
+          on an ended session, which raises nothing to push about. */}
+      {!isEndedSession(contextMenu.session) && (()=>{
+        const target=contextMenu.session
+        const state=sessionPushState(pushScopeDoc,target.id,target.project_id)
+        return <button class="menu-row" role="menuitemcheckbox" aria-checked={state.on} title={state.on ? t("App.pushScopeTurnOffHint") : t("App.pushScopeTurnOnHint")} onClick={()=>{setContextMenu(null);toggleSessionPush(target)}}><span class="menu-row-icon" aria-hidden="true"><AlertsIcon/></span><span class="menu-row-label">{sessionPushLabel(state)}</span></button>
+      })()}
       <button class="menu-row" onClick={() => runNamedCommand('session.copyId')}><span class="menu-row-icon" aria-hidden="true"><CopyIcon/></span><span class="menu-row-label">{t("App.a0901579bf")}</span></button>
       {/* Pane-only, deliberately. A session's own ⋯ header menu is where its
           full detail lives, and this is an errand you run while working *in* a
@@ -9100,6 +9166,13 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
       </MenuGroup>
       <button class="menu-row" onClick={() => runNamedCommand('project.rename')}><span class="menu-row-icon" aria-hidden="true"><RenameIcon/></span><span class="menu-row-label">{t("App.3064d79a29")}</span></button>
       <button class="menu-row" onClick={() => runNamedCommand('project.settings')}><span class="menu-row-icon" aria-hidden="true"><CogIcon/></span><span class="menu-row-label">{t("App.fccd73a69e")}</span></button>
+      {/* The Project half of the push scope: what a session here gets when it has no
+          choice of its own. Same row, same one press, as the session menu's. */}
+      {(()=>{
+        const target=projectMenu.project
+        const state=projectPushState(pushScopeDoc,target.id)
+        return <button class="menu-row" role="menuitemcheckbox" aria-checked={state.on} title={state.on ? t("App.pushScopeTurnOffHint") : t("App.pushScopeTurnOnHint")} onClick={()=>{setProjectMenu(null);toggleProjectPush(target)}}><span class="menu-row-icon" aria-hidden="true"><AlertsIcon/></span><span class="menu-row-label">{projectPushLabel(state)}</span></button>
+      })()}
       <div class="context-rule" />
       {confirmHideId!==projectMenu.project.id && <button class="menu-row" onClick={()=>{const target=projectMenu.project;if(canHideProject(openWorkFor(target))){setProjectMenu(null);void hideProject(target)}else setConfirmHideId(target.id)}}><span class="menu-row-icon" aria-hidden="true"><HideIcon/></span><span class="menu-row-label">{t("App.a96ec22ac9")}</span></button>}
       {confirmHideId===projectMenu.project.id && <>

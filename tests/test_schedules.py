@@ -322,7 +322,6 @@ class FakeEvents:
 @dataclass
 class FakeConfig:
     scheduled_runs_enabled: bool = True
-    scheduled_runs_max_concurrent: int = 3
     scheduled_runs_poll_seconds: float = 5.0
 
 
@@ -471,16 +470,41 @@ async def test_overlap_allow_starts_a_second_session(store: ScheduleStore) -> No
     assert len(harness.spawned) == 2
 
 
-async def test_concurrency_ceiling_bounds_unattended_sessions(store: ScheduleStore) -> None:
+async def test_one_schedules_open_session_never_stops_another_schedule(
+    store: ScheduleStore,
+) -> None:
+    # The install-wide ceiling this replaces counted every schedule-started pane that
+    # had not exited, so a few finished-but-open panes skipped every other schedule on
+    # the install. The overlap guard is per schedule, and nothing else counts panes.
     harness = Harness(store)
-    harness.config.scheduled_runs_max_concurrent = 1
-    await harness.schedule(label="one")
-    await harness.service.tick(now=harness.now)
-    second = await harness.schedule(label="two", overlap="allow")
-    await store.set_next_fire(str(second["id"]), harness.now)
+    for index in range(6):
+        await harness.schedule(label=f"job {index}")
     settled = await harness.service.tick(now=harness.now)
-    assert [item["outcome"] for item in settled] == ["skipped"]
-    assert "already running" in settled[0]["reason"]
+    assert [item["outcome"] for item in settled] == ["spawned"] * 6
+    assert len(harness.sessions.sessions) == 6
+    # Every one of those sessions is still open, and a seventh schedule fires anyway.
+    late = await harness.schedule(label="late")
+    settled = await harness.service.tick(now=harness.now)
+    assert [item["schedule_id"] for item in settled] == [late["id"]]
+    assert settled[0]["outcome"] == "spawned"
+
+
+async def test_run_in_progress_reads_what_the_overlap_guard_reads(store: ScheduleStore) -> None:
+    harness = Harness(store)
+    row = await harness.schedule()
+    assert harness.service.run_in_progress(row) is False
+    await harness.service.tick(now=harness.now)
+    stored = await store.get(str(row["id"]))
+    assert stored is not None
+    assert harness.service.run_in_progress(stored) is True
+    harness.sessions.sessions["s1"].record.state = "exited"
+    assert harness.service.run_in_progress(stored) is False
+
+
+async def test_status_reports_only_what_still_exists(store: ScheduleStore) -> None:
+    harness = Harness(store)
+    await harness.schedule()
+    assert await harness.service.status() == {"enabled": True, "total": 1, "armed": 1}
 
 
 async def test_a_missed_window_is_recorded_rather_than_replayed(store: ScheduleStore) -> None:

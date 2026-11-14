@@ -13,22 +13,50 @@ A schedule has one of two authors, and the author is the authorization argument.
 
 - **A person's schedule** is a deferred press of a button its author could have pressed themselves, so it inherits their authority.
 - **An agent's schedule** (`mux.request_schedule`, "Agent-authored schedules") carries the authority its *target* Project granted agents through `schedule_grant`.
-  That is the same grant model an agent's immediate spawn already answers to (`spawn_grant`, `mux-mcp.md`), with the bounds persistence needs added on top, because a schedule keeps firing after the agent that wrote it has gone.
+  That is the same two-level grant an agent's immediate spawn already answers to (`spawn_grant`, `mux-mcp.md`): armed directly, or filed for a person to approve.
 
 Every guard in "What a fire does" applies to both, and both go through the same spawn, resume and queue paths.
+A definition is validated by the same `parse_spec` for both authors, so an agent's schedule may be anything a person's may be.
 
 ## Where it lives
 
-- **The drawer's Schedule tab** (`frontend/src/ScheduleTab.tsx`) owns authoring, the inventory, pause/resume, Run now, and the run history.
+- **The drawer's Schedule tab** (`frontend/src/ScheduleTab.tsx`) owns authoring, the inventory, arming and pausing, Run now, and the run history ("The Schedule tab").
   A *spawn* is authored from a blank form there.
   A *resume* never is: it is seeded from the conversation it reopens, by the History row's "Resume later…" or by a live pane's "Resume selected agent later…", because the one thing the tab cannot offer is a way to find a conversation, and a form with an empty run-id box would be a worse conversation picker than the two that already exist.
   Everything else about a seeded resume - when, how its target may move, what to say on arrival - belongs to the tab.
   It sits immediately after Processes and closes the Project-scoped block, because the two answer the same question at different times: Processes is what this Project's sessions are running now, Schedule is what it will start later.
   Like Processes it carries its own Project/all-Projects scope rather than a companion modal, because "what fires tonight" spans Projects even though every schedule belongs to exactly one.
 - **The Project opt-in** is the `scheduled_runs` automation in the Projects manager (`automation-enablement.md`).
-- **The install-wide limits** are in Settings, Automation: the master switch, the concurrency ceiling, the sweep cadence, and run-history retention.
-  These are global for the same reason spend limits are - what a scheduled fleet may do to this computer is not a per-repository decision.
+- **The install-wide settings** are in the Automation dashboard's Limits & budgets: the master switch, the sweep cadence, and run-history retention.
+  There is no install-wide limit on how many scheduled sessions are open ("What bounds live sessions").
 - **Failures** reach the drawer's Alerts tab through the ordinary automation notification path, so there is no second alerting surface.
+
+## The Schedule tab
+
+The tab is the narrowest column in the app, so a folded row is two lines and everything else opens on demand.
+
+- **Scope** is two buttons, the Project being shown and All projects.
+  The scope has three stored states, owned by `App.tsx` and resolved by `processFleet.resolveProjectScope`, the resolver the Processes tab uses: unset follows the Project the drawer sits beside, `''` is every Project, and an id is that Project.
+  Unset and `''` must stay distinct; collapsing them is what once made All projects snap back to the active Project.
+- **Three sections**, and every row lands in exactly one (`schedules.scheduleSections`).
+  *Needs you* holds an agent's pending request, an armed row that cannot fire, and a row whose last run failed.
+  *Armed* holds what will fire on its own, soonest first.
+  *Paused and finished* holds everything that will not fire, and starts folded because it is a record rather than something to act on.
+- **In the every-Project view** rows are grouped under the Project they belong to, in the order the list arrived in, so the Project whose schedule fires soonest leads.
+- **A folded row** is an arm/pause switch, the name, when it next fires, then the cadence and what it does.
+  The switch is beside the row's fold and never inside it, because arming and opening are different acts.
+- **A row says a third line only when it has a reason to** (`schedules.attentionReason`, one reason per row, most urgent first): a request to decide with who asked and why, a reason it cannot fire with the control that fixes it, or a failed run with its reason.
+  The install-wide stop is not a row's reason: it silences every schedule at once and is stated once, above the list, with its switch.
+- **An agent's pending request has no switch.**
+  Arming one is approving it, which is offered as Approve and Dismiss buttons that name the act.
+- **A row whose last session is still open says so** (`run_in_progress`, read live), with the consequence in its title, before the next fire is skipped for it.
+- **The opened row** holds Run now, Edit and Delete, the next and last run, the end date, the author, the prompt, and the run history.
+- **Delete is two presses.**
+  It removes the run history with the schedule and cannot be undone, so the first press only asks, and folding the row drops the question.
+- **The editor** leads with what, when and which agent, and folds the rest (timezone, end date, session name, overlap, catch-up, daily cap, follow-up messages) under More options.
+  The fold counts the options that are set (`schedules.advancedOptionsSet`) and opens by itself when any is, because an option that is set and out of sight is how a schedule surprises its author.
+- **There is no refresh button.**
+  The tab re-reads every 30 seconds and whenever a `schedule_changed` or `schedule_fired` event arrives.
 
 ## Where a schedule is stored, and why not in the repository
 
@@ -87,7 +115,7 @@ Each option states its own cost in the editor, because the cost is the whole con
   The offset is resolved at each fire by `transcript_view.resolve_cut_offset`, the same decision the interactive branch picker makes: a schedule that fired on a rule the picker would have refused is an unattended session opened on a conversation the provider rejects.
   The source transcript is opened read-only and is never written, which is what makes the schedule repeatable.
   Each fire writes a **new** conversation file and leaves it: a fork is a real conversation with its own history row, so nothing deletes one automatically, exactly as when Branch is pressed by hand.
-  A nightly fork schedule therefore accumulates transcripts at one per fire; the concurrency ceiling bounds the live panes, not the files.
+  A nightly fork schedule therefore accumulates transcripts at one per fire; the overlap policy bounds the live panes, not the files.
 
 ### Why a rolling continuation carries a ceiling
 
@@ -113,7 +141,7 @@ The conversation's history row and its adapter already fix the harness, the argv
 | `deliver` (default for an agent's) | The prompt, then the follow-ups, are queued into the pane that holds the conversation. | `delivered` |
 
 `deliver` is the resume its author asked for - the same conversation - arriving through the ordinary prompt queue instead of a second pane, so readiness, head-of-line order and the auto-delivery gate decide when it lands.
-It is decided before the overlap and concurrency guards, because both exist to stop a schedule *opening* a pane, and delivering opens none.
+It is decided before the overlap guard, because that guard exists to stop a schedule *opening* a pane, and delivering opens none.
 The rolling-continuation ceiling still applies: delivering into a conversation that is already too full is the accumulation the ceiling exists to stop.
 A delivered run names the pane in its run row but never becomes the schedule's `last_session_id`, so a pane somebody else opened is not counted as this schedule's live session.
 A conversation held by a process mux does not own (`conversation_held`) is still skipped either way: there is no pane to queue into.
@@ -124,7 +152,8 @@ A conversation held by a process mux does not own (`conversation_held`) is still
 Any schedule may carry `expires_at`.
 The sweep disarms a schedule past its end date before it looks for due fires (`disabled_reason = expired`), so it cannot fire in the tick it expired in, and it stays in the list with its history.
 A past end date is refused at write time rather than accepted and immediately expired, and re-arming an expired schedule from the tab is refused until the end date moves.
-Every recurring agent schedule carries one; a person's has none unless they set it.
+An end date is the author's choice for a person and an agent alike: unset means the schedule runs until it is paused, cancelled or deleted.
+It may be set at most 366 days ahead (`MAX_EXPIRY_HORIZON_SECONDS`).
 
 A `once` resume is held inside a 21-day horizon rather than the one-year horizon a spawn gets.
 The reason is not caution: the agent CLIs prune their own transcripts on their own timers (Claude's `cleanupPeriodDays` defaults to 30 days of inactivity), mux neither owns that file nor is consulted, and a resume parked past that window is a schedule whose most likely outcome is `transcript_unavailable`.
@@ -151,17 +180,36 @@ The sweep runs on the shared background-task supervisor (`background_tasks.py`),
 3. **Check permission at fire time, not at write time**: the install-wide switch, then the Project's `scheduled_runs` opt-in, then - for a schedule an agent armed under its grant - the Project's `schedule_grant` as it stands now. Revoking any of them takes effect immediately.
 4. **Daily cap.** An optional per-schedule cap over a rolling 24 hours, counting `spawned` and `delivered` runs.
 5. **Deliver into an open conversation**, for a resume whose `when_live` is `deliver` ("When the conversation is already open").
-6. **Overlap.** `skip`, the default, refuses to start a second run while the previous one's session is still alive. Nothing ends an agent session automatically, so this is what stops a nightly job becoming a fleet of forgotten panes.
-7. **Concurrency.** The install-wide ceiling on concurrently live scheduled sessions.
-8. **Act.**
+6. **Overlap.** `skip`, the default, refuses to start a second run while the previous one's session is still alive ("What bounds live sessions").
+7. **Act.**
    A spawn goes through `_spawn_from_body`, the identical path the Run menu, the Fleet Queue approval, and the granted agent spawn use.
    A resume goes through `session_resume.resume_run`, the identical path the History browser's Resume button uses, after resolving its target and (for `fork_point`) writing the fork.
    A second spawn path or a second resume path would be a second authority, and the one that drifted would do so silently at 3 a.m.
-9. **Queue the messages** through `PromptQueueService.enqueue`. Bind-on-first-run keys each message to the session *and* its first agent run, so one can never land in a conversation it was not written for, and a per-message delay becomes a `not_before` constraint the queue enforces (`prompt-queue.md`, `auto-delivery.md`). Never a timer owned by this feature. Who the message is *from* decides how it may be armed ("What an agent's schedule says").
-10. **Record the outcome** (`spawned`, `delivered`, `skipped`, `failed`, `missed`) with its reason, and notify on a failure.
+8. **Queue the messages** through `PromptQueueService.enqueue`. Bind-on-first-run keys each message to the session *and* its first agent run, so one can never land in a conversation it was not written for, and a per-message delay becomes a `not_before` constraint the queue enforces (`prompt-queue.md`, `auto-delivery.md`). Never a timer owned by this feature. Who the message is *from* decides how it may be armed ("What an agent's schedule says").
+9. **Record the outcome** (`spawned`, `delivered`, `skipped`, `failed`, `missed`) with its reason, and notify on a failure.
 
 A failed spawn is contained: it is recorded, alerted, and the loop continues.
 The session it could not start is the only thing lost.
+
+### What bounds live sessions
+
+Nothing ends an agent session automatically, so something has to stop a nightly job becoming a fleet of forgotten panes.
+That something is each schedule's own overlap policy, and nothing wider.
+
+| `overlap` | A fire while the previous fire's session is still open | Who may choose it |
+|---|---|---|
+| `skip` (default) | recorded as `skipped`, reason `the previous run's session is still live` | a person, or an agent |
+| `allow` | starts another session | a person, or an agent, on a spawn only |
+
+`skip` bounds one schedule to one live session, so the number of open scheduled sessions never exceeds the number of armed schedules.
+`allow` is the author saying each run gets its own pane; it is refused on a resume, because a CLI opens a conversation once.
+
+There is deliberately no install-wide ceiling.
+One existed (`scheduled_runs_max_concurrent`, default 3, removed at config schema 37) and counted every schedule-started session that had not exited.
+Scheduled sessions are interactive panes that stay open after they finish, so three idle panes anywhere skipped every other schedule on the install: one Project's finished work decided whether another Project's schedule could fire, and the skip said "too many scheduled sessions are already running" about sessions that were doing nothing.
+A stored value is ignored on load and dropped on the next save.
+
+The row reports `run_in_progress`, the same live reading the overlap guard takes, so the Schedule tab can say "session open" before a fire is skipped for it.
 
 ### Where a resume's prompt goes, and why not argv
 
@@ -194,45 +242,68 @@ A scheduled fork records a `branch` lineage edge, not a `resume` one.
 ## Agent-authored schedules
 
 An agent writes a schedule through `mux.request_schedule`, lists them through `mux.list_schedules`, and withdraws its own through `mux.cancel_schedule` (`mux-mcp.md`).
-Before these existed an agent with a shell could already POST the Project route directly, and the row it wrote was indistinguishable from a person's and bounded by nothing an agent answers to.
-The tools close that by giving the capability an attributed, bounded path, and the agent skill steers agents to them.
+Before these existed an agent with a shell could already POST the Project route directly, and the row it wrote was indistinguishable from a person's and answered to no Project authority.
+The tools close that by giving the capability an attributed path under the target Project's grant, and the agent skill steers agents to them.
+
+### An agent's schedule is bounded by what a person's is
+
+`ScheduleAuthoringService.request` translates its arguments into the same definition a person's write produces and hands it to `parse_spec`.
+The trigger grammar, the one-year horizon of a one-off, the 21-day horizon of a one-off resume, the 366-day ceiling on an end date and the overlap policy are therefore one set of rules for both authors, and a refusal carries the code a person's write gets.
+Nothing limits how often an agent's schedule fires, how long it lives, or how many of them a Project holds.
+
+An agent may set `overlap` on a spawn, `expires_in_days` on a recurring schedule, and `daily_run_cap` on either.
+A recurring agent schedule with no `expires_in_days` has no end date, and the result says so, so the agent knows to cancel what it no longer needs.
 
 ### The verdict
 
 The target Project's `schedule_grant` decides, resolved through the four authority layers (`agent_authority.py`), and `schedules.agent_schedule_verdict` applies it:
 
-| `schedule_grant` | A one-off | A recurring schedule |
-|---|---|---|
-| `draft` | waits for a person | waits for a person |
-| `limited` (built-in default) | armed directly | armed directly at most `agent_schedule_daily_fire_limit` fires in any 24 hours, otherwise waits |
-| `granted` | armed directly | armed directly |
+| `schedule_grant` | Any agent schedule |
+|---|---|
+| `granted` (built-in default) | armed directly |
+| `draft` | waits for a person |
 
 A Project that has not opted into `scheduled_runs` collapses to `draft`, the way an agent spawn collapses when `session_control` is off: the request still has somewhere to go, and the approval card offers the opt-in.
 An unknown level fails closed to the same place.
 
-Frequency is measured, not estimated.
-`schedules.fires_per_day` walks the real occurrences the scheduler would produce over the next eight days through the same wall-clock arithmetic, and takes the most inside any rolling 24 hours, so a weekday-only expression is judged on a weekday and a DST transition is counted the way it will fire.
-Counting stops past 96, so anything busier than every fifteen minutes is "more than 96" at bounded cost.
+The verdict does not read the definition.
+`schedules.fires_per_day` still measures every trigger - it walks the real occurrences the scheduler would produce over the next eight days through the same wall-clock arithmetic and takes the most inside any rolling 24 hours, stopping past 96 - but it decides nothing.
+It is recorded on the row so a person reading a request or a schedule sees a number rather than having to evaluate a cron expression.
 
-### The bounds persistence needs
-
-The per-origin spawn budget is counted while its author is alive, and a schedule is the thing that outlives its author, so these exist in addition to the grant:
+### The one brake
 
 | Config | Default | What it bounds |
 |---|---|---|
-| `agent_schedule_max_days` | `30` | A recurring agent schedule expires after at most this many days (sooner if it asks); a one-off may be parked at most this far ahead. |
-| `agent_schedules_per_project` | `10` | Agent schedules standing in one Project, armed or pending. `0` stops agents scheduling. |
-| `agent_schedule_hourly_budget` | `6` | Requests one agent session may make per hour, in any state, counted from the table so a restart does not refill it. |
-| `agent_schedule_daily_fire_limit` | `2` | The `limited` level's frequency line. |
+| `agent_schedule_hourly_budget` | `60` | Requests one agent session may make per hour, in any state, counted from the table so a restart does not refill it. `0` stops agents scheduling and refuses with `agent_schedules_disabled`. |
+
+The budget bounds a looping author rather than a busy one: sixty an hour is far above what a working agent asks for, and it is the only thing between a retry loop and a table of schedules.
+An exhausted budget is refused with `origin_budget_exhausted` and logged at WARNING.
 
 An identical request from the same author returns the schedule it already made instead of arming a second copy, so an agent that retries a call it could not see the answer to is safe.
-`dry_run` answers with the verdict, the measured frequency and the next fire times and writes nothing, including the refusal a real call would meet.
+`dry_run` answers with the verdict, the measured frequency, the next fire times, the overlap policy and the requests left this hour, and writes nothing; it meets the same refusal a real call would.
+
+### Limits that were removed
+
+Four limits shipped with agent-authored schedules and were removed at config schema 37, before a release carried them.
+Each refused a schedule its author meant, and none protected anything the Project's own level does not.
+
+| Removed | What it did |
+|---|---|
+| `schedule_grant = limited` and `agent_schedule_daily_fire_limit` | A middle level that armed a recurring schedule directly only up to 2 fires in any 24 hours and filed busier ones for approval. |
+| `agent_schedule_max_days` | Forced every recurring agent schedule to expire within 30 days and refused a one-off more than 30 days ahead. |
+| `agent_schedules_per_project` | Refused an eleventh agent schedule in one Project. |
+
+A stored `limited` still loads.
+In a Project's `.swe-mux/config.toml` it parses as `granted` (`project_files.RETIRED_SCHEDULE_GRANTS`), because that file is committed content in somebody's repository and a value that stopped parsing would make the whole config unreadable, which fails every authority field in the Project closed.
+In the install's `agent_authority_default` or `agent_authority_ceiling` it is dropped by `Config.scrub_registry_maps`, so the built-in `granted` applies and no ceiling narrows it.
+A stored `agent_schedule_hourly_budget` of `6` is the previous default written back rather than a decision, so the schema-37 migration lifts it to `60`; any other stored value is left alone.
 
 ### Pending requests are the rows themselves
 
 A request that waits is the schedule row with `approval_state = pending`, disarmed with `disabled_reason = awaiting_approval`; there is no second copy of the definition for an approval to drift from.
 The Fleet Queue lists it beside drafted spawns with the measured frequency, the next fire times from the daemon, the end date and the reason it needed a person, and the Schedule tab shows the same row with Approve and Dismiss.
-`POST /api/schedules/{id}/decide` is one conditional update, so the desktop and a phone cannot both win; arming a pending row from the tab's pause switch is the same approval.
+`POST /api/schedules/{id}/decide` is one conditional update, so the desktop and a phone cannot both win.
+A `PATCH` that arms a pending row is routed through the same approval, so no write path arms a request without recording who decided; the Schedule tab does not draw a switch on a pending row for that reason.
 Approval arms from now - a one-off whose moment passed while it waited fires on the next sweep - and records who decided.
 Dismissal keeps the row, disarmed, so the record of what an agent asked for survives.
 Either way the author is told in its own conversation, if that conversation is still the one that asked, through a `rule` message armed by naming the schedule in `solicited_by`.
@@ -240,7 +311,7 @@ Either way the author is told in its own conversation, if that conversation is s
 ### Re-judged at every fire
 
 A schedule an agent armed under its grant (`approval_state = granted`) is judged again at every timer fire against the level as it stands.
-Lowering the Project to `draft`, or lowering the install's daily limit below its frequency, turns it back into a pending request in the Fleet Queue instead of letting it keep firing on an authority nobody would grant it today.
+Lowering the Project to `draft` turns it back into a pending request in the Fleet Queue instead of letting it keep firing on an authority nobody would grant it today.
 A schedule a person approved (`approved`) carries that person's authority and is never re-judged, and a person's edit of an agent-armed schedule makes it `approved` for the same reason; editing a pending request does not approve it.
 A manual Run now is a person's own press and is never withheld.
 
@@ -259,13 +330,15 @@ How the message is armed follows the receiver-side consent rule (`agent-messagin
 
 - Withdraw or edit a schedule a person wrote, or another agent wrote. `cancel_schedule` disarms only a row attributed to the caller's session or to the conversation it is running.
 - Choose a fixed fork point. Agents resume a conversation as it stands (`run`) or wherever it has got to (`latest_of_session`); `fork_point` needs a message id and is set from the UI.
+- Choose a launch profile, a working directory, or follow-up messages. The tool carries a prompt, a harness and a model; the rest of a definition is edited by a person.
 - Reopen a conversation under another Project's root. A resume runs in the conversation's own Project, and naming another is refused.
 - Write anything while the install switch is off. That is the emergency stop, so it refuses rather than filing requests nobody can act on.
 
 ## What it deliberately does not do
 
-- It does not end the session it started or reopened. Scheduled agent runs are interactive panes, because `completion_mode: one_shot` is shell-only, so the concurrency ceiling is the bound rather than an automatic teardown.
-- It does not let an agent schedule outside its target Project's grant. A model may write a schedule only through `mux.request_schedule`, under `schedule_grant` and the bounds in "Agent-authored schedules"; there is no other agent path to a schedule that the daemon recognises.
+- It does not end the session it started or reopened. Scheduled agent runs are interactive panes, because `completion_mode: one_shot` is shell-only, so each schedule's overlap policy is the bound rather than an automatic teardown.
+- It does not cap live scheduled sessions across the install, or limit an agent's schedule beyond what a person's is limited to ("What bounds live sessions", "Limits that were removed").
+- It does not let an agent schedule outside its target Project's grant. A model may write a schedule only through `mux.request_schedule`, under `schedule_grant`; there is no other agent path to a schedule that the daemon recognises.
 - It does not compute a fire time in the browser. The editor previews through `POST /api/schedules/preview` so that what a user is shown before saving comes from the code that will fire it.
 - It does not run a repository-provided command. A schedule seeds an agent prompt; executing repository content stays behind Project Action trust.
 - It does not fork a conversation to get around a refusal. A conversation somebody else is holding is skipped, because forking would silently produce a *second* conversation where the author asked to return to one. Forking is a target kind the author chooses, never a fallback.
@@ -276,28 +349,26 @@ How the message is armed follows the receiver-side consent rule (`agent-messagin
 | Setting | Default | What it bounds |
 |---|---|---|
 | `scheduled_runs_enabled` | `true` | The emergency stop. Off means nothing fires anywhere. |
-| `scheduled_runs_max_concurrent` | `3` | Live schedule-started sessions at once. |
 | `scheduled_runs_poll_seconds` | `5.0` | How promptly a due minute is noticed. |
 | `scheduled_run_retention_days` | `60` | How long run history is kept. |
-| `agent_schedule_hourly_budget` | `6` | Agent schedule requests per session per hour. |
-| `agent_schedule_daily_fire_limit` | `2` | Fires a day a recurring agent schedule may have and still be armed at `limited`. |
-| `agent_schedules_per_project` | `10` | Agent schedules standing in one Project. |
-| `agent_schedule_max_days` | `30` | Longest an agent schedule may run or be parked. |
+| `agent_schedule_hourly_budget` | `60` | Agent schedule requests per session per hour. `0` stops agents scheduling. |
 
-The four agent bounds are edited in Settings → Prompt queue → Agent actuation beside the spawn budget; `schedule_grant` is a row in the Automation policy's agent authority table.
+`agent_schedule_hourly_budget` is edited in Settings → Prompt queue → Agent actuation beside the spawn budget; `schedule_grant` is a row in the Automation policy's agent authority table.
+The per-schedule settings (`overlap`, `daily_run_cap`, `catch_up`, `expires_at`) are part of each definition and are edited in the Schedule tab's editor.
 
 ## Key files
 
 - `src/swe_mux/schedules.py` - triggers, wall-clock arithmetic, the action/target model, validation, `fires_per_day` and `agent_schedule_verdict`.
 - `src/swe_mux/schedule_store.py` - definitions, authorship, approval state, and run history, machine-local.
-- `src/swe_mux/schedule_authoring.py` - the one write path: a person's create, an agent's request with every bound, approval, dismissal, cancellation, and the agent listing.
+- `src/swe_mux/schedule_authoring.py` - the one write path: a person's create, an agent's request with its authority check and hourly budget, approval, dismissal, cancellation, and the agent listing.
 - `src/swe_mux/scheduler.py` - the sweep, expiry, the guards, the agent authority re-check, the fire, the resume and deliver paths, and how a message is attributed and armed.
 - `src/swe_mux/session_resume.py` - the single resume authority, shared with the History route.
 - `src/swe_mux/transcript_view.py` - `conversation_cut_points` and `resolve_cut_offset`, shared with the branch picker.
 - `src/swe_mux/server.py` - the routes, the live `blocked` answer, the resolved `target`, and `GET /api/history/{id}/branch-points`.
 - `src/swe_mux/routes/schedules.py` - the routes, including `POST /api/schedules/{id}/decide`; `src/swe_mux/routes/queue.py` adds `schedule_requests` to the Fleet Queue view.
 - `src/swe_mux/mcp.py`, `src/swe_mux/mcp_contract.py` - `request_schedule`, `cancel_schedule`, `list_schedules`.
-- `frontend/src/ScheduleTab.tsx`, `frontend/src/schedules.ts` - the drawer tab and its pure helpers.
+- `frontend/src/ScheduleTab.tsx`, `frontend/src/schedules.ts` - the drawer tab and its pure helpers: the three sections, the one reason a row gives, Project grouping, and the editor's fold count.
+- `frontend/src/processFleet.ts` - `resolveProjectScope`, the scope resolver the Schedule and Processes tabs share.
 - `frontend/src/FleetQueue.tsx` - the agent schedule request cards.
 - `frontend/src/HistoryBrowser.tsx`, `frontend/src/App.tsx` - the two places a resume is seeded from.
 

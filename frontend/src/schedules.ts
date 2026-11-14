@@ -99,6 +99,9 @@ export type Schedule = {
   disabled_reason: string
   /** Live permission answer, not a stored flag. Empty means it can fire. */
   blocked: '' | 'project_missing' | 'automation_disabled' | 'install_disabled'
+  /** Whether the session its last run started is still open, read live. It is what
+   *  the overlap policy reads at the next fire, so the row can say it first. */
+  run_in_progress: boolean
   runs: ScheduleRun[]
   revision: number
   created_at: number
@@ -134,8 +137,6 @@ export type ScheduleStatus = {
   enabled: boolean
   total: number
   armed: number
-  live_sessions: number
-  max_concurrent: number
 }
 
 export type ScheduleDraft = {
@@ -530,22 +531,13 @@ export function outcomeLabel(schedule: Schedule): string {
   return t("schedules.e2d7978faa", { label: label, value2: absoluteLabel(schedule.last_fire_at) })
 }
 
-/** Rows that need a human: a failure, or armed-but-cannot-fire.
+/** Rows that need a human: a request to decide, a failure, or armed-but-cannot-fire.
  *
- *  This is what the rail badge counts. A paused schedule is deliberately not
- *  included - pausing is a decision someone already made, and badging it would
- *  train people to ignore the badge. */
+ *  A paused schedule is deliberately not included - pausing is a decision someone
+ *  already made, and counting it would train people to ignore the count. Defined by
+ *  `attentionReason` so the list's first section and this cannot disagree. */
 export function needsAttention(schedules: Schedule[]): Schedule[] {
-  return schedules.filter(schedule =>
-    // An agent's request is waiting on exactly one thing, and it is the reader.
-    isAwaitingApproval(schedule)
-    || schedule.last_outcome === 'failed'
-    || (schedule.enabled && schedule.blocked !== '')
-    // An armed resume whose conversation has been deleted can never fire. It is the
-    // same class of failure as `blocked` - a row that looks armed and is inert - and
-    // it is worth badging *before* the next fire disables it, because the fire may be
-    // a week away.
-    || (schedule.enabled && targetIsMissing(schedule)))
+  return schedules.filter(schedule => attentionReason(schedule) !== '')
 }
 
 /** Sort for display: armed and soonest first, then paused, then unarmed. */
@@ -557,4 +549,93 @@ export function orderSchedules(schedules: Schedule[]): Schedule[] {
     if (leftFire !== rightFire) return leftFire - rightFire
     return left.label.localeCompare(right.label)
   })
+}
+
+/** Why a row is asking for the reader, most urgent first, or '' when it is not.
+ *
+ *  One reason per row, in the order a person would act on them: an agent's request is
+ *  waiting on a decision only they can make, a blocked or orphaned row looks armed and
+ *  is inert, and a failure already happened. The order matters because the row draws
+ *  exactly one exception line, and a pending request that is also blocked is first of
+ *  all a request. */
+export type AttentionReason = '' | 'approval' | 'blocked' | 'target_missing' | 'failed'
+
+export function attentionReason(schedule: Schedule): AttentionReason {
+  // An agent's request is waiting on exactly one thing, and it is the reader.
+  if (isAwaitingApproval(schedule)) return 'approval'
+  // The install-wide stop is not a row's problem: it silences every schedule at once
+  // and is stated once, above the list, with its switch. Counting it here would move
+  // the whole list under "needs you" and hide the rows that have a reason of their own.
+  if (schedule.enabled && schedule.blocked !== '' && schedule.blocked !== 'install_disabled') return 'blocked'
+  // An armed resume whose conversation has been deleted can never fire. It is the
+  // same class of failure as `blocked` - a row that looks armed and is inert - and it
+  // is worth saying *before* the next fire disables it, because that fire may be a
+  // week away.
+  if (schedule.enabled && targetIsMissing(schedule)) return 'target_missing'
+  if (schedule.last_outcome === 'failed') return 'failed'
+  return ''
+}
+
+/** The list, cut into the three things a reader comes to it for.
+ *
+ *  `attention` is what needs them, `armed` is what will fire on its own, and `off` is
+ *  everything that will not - paused, expired, cancelled, dismissed, completed. Every
+ *  row lands in exactly one, the first it qualifies for, so nothing is drawn twice and
+ *  a failing armed schedule is found under what needs them rather than under what is
+ *  fine. `off` is drawn folded: it is a record, not something to act on. */
+export type ScheduleSections = { attention: Schedule[]; armed: Schedule[]; off: Schedule[] }
+
+export function scheduleSections(schedules: Schedule[]): ScheduleSections {
+  const sections: ScheduleSections = { attention: [], armed: [], off: [] }
+  for (const schedule of orderSchedules(schedules)) {
+    if (attentionReason(schedule)) sections.attention.push(schedule)
+    else if (schedule.enabled) sections.armed.push(schedule)
+    else sections.off.push(schedule)
+  }
+  // A request is waiting on a person, so it leads what needs them whenever it fires.
+  sections.attention.sort((left, right) =>
+    Number(isAwaitingApproval(right)) - Number(isAwaitingApproval(left)))
+  return sections
+}
+
+/** Rows under the Project they belong to, for the every-Project view.
+ *
+ *  Groups keep the order their first row arrived in, and rows keep theirs, so a list
+ *  sorted soonest-first stays soonest-first at both levels: the Project whose next
+ *  schedule fires first is first. A row whose Project is no longer registered has no
+ *  name, and is grouped under its id rather than dropped. */
+export type ScheduleGroup = { project_id: string; project_name: string; rows: Schedule[] }
+
+export function groupByProject(schedules: Schedule[]): ScheduleGroup[] {
+  const groups = new Map<string, ScheduleGroup>()
+  for (const schedule of schedules) {
+    let group = groups.get(schedule.project_id)
+    if (!group) {
+      group = { project_id: schedule.project_id, project_name: schedule.project_name, rows: [] }
+      groups.set(schedule.project_id, group)
+    }
+    group.rows.push(schedule)
+  }
+  return [...groups.values()]
+}
+
+/** How many of the editor's folded options a draft has moved off their defaults.
+ *
+ *  The editor leads with what, when and who, and folds the rest. A folded option that
+ *  is set and invisible is how a schedule surprises its author, so the fold says how
+ *  many are set and opens by itself when any is. Only options the current action can
+ *  actually use are counted: a resume has no overlap policy, a spawn no `when_live`. */
+export function advancedOptionsSet(draft: ScheduleDraft): number {
+  const resuming = draft.action === 'resume'
+  const recurring = draft.trigger_kind !== 'once'
+  return [
+    draft.timezone.trim() !== '',
+    recurring && draft.expires_local !== '',
+    draft.session_name.trim() !== '',
+    !resuming && draft.overlap !== 'skip',
+    resuming && draft.target_kind !== 'fork_point' && draft.when_live !== 'skip',
+    draft.catch_up,
+    draft.daily_run_cap > 0,
+    draft.follow_ups.some(body => body.trim() !== ''),
+  ].filter(Boolean).length
 }

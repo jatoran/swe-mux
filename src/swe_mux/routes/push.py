@@ -11,6 +11,7 @@ from .. import (
 )
 from ..http_support import json_response
 from ..meta_hooks import MetaHookEngine
+from ..push import push_reach
 from ..ui_messages import ui_message
 
 log = logging.getLogger(__name__)
@@ -57,6 +58,18 @@ async def get_device_presence(request: web.Request) -> web.Response:
     return json_response(request.app[keys.DEVICE_PRESENCE].snapshot())
 
 
+async def get_push_reach(request: web.Request) -> web.Response:
+    """Whether any subscribed device could be sent a push right now.
+
+    Counts and switches only - never an endpoint or a key. It exists so the menu
+    that turns push on for one session can say when nothing would receive it,
+    because that failure is otherwise a notification that simply never arrives.
+    """
+    return json_response(
+        push_reach(request.app[keys.PUSH_STORE].list(), request.app[keys.SETTINGS_STORE])
+    )
+
+
 async def list_notifications(request: web.Request) -> web.Response:
     hooks: MetaHookEngine = request.app[keys.HOOKS]
     automation = await request.app[keys.AUTOMATION_STORE].notifications(limit=200)
@@ -75,5 +88,6 @@ ROUTES: tuple[web.RouteDef, ...] = (
     web.post("/api/push/unsubscribe", push_unsubscribe),
     web.post("/api/push/presence", push_presence),
     web.get("/api/push/presence", get_device_presence),
+    web.get("/api/push/reach", get_push_reach),
     web.get("/api/notifications", list_notifications),
 )

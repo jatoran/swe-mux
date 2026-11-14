@@ -295,7 +295,7 @@ its own is the default and nothing widens implicitly.
   one prompt injection into unbounded fan-out") is now answered by the budget and the audit
   trail rather than by a human per request; the per-Project lowering is the way back.
 - **A schedule is a deferred spawn or a deferred message, under its own grant.**
-  `request_schedule` answers to the target Project's `schedule_grant` (default `limited`), and
+  `request_schedule` answers to the target Project's `schedule_grant` (default `granted`), and
   a request that waits is the schedule row itself in the Fleet Queue's `schedule_requests`,
   not an observation (`scheduled-runs.md`, "Agent-authored schedules"). What it says when it
   fires follows the receiver-side consent rule rather than adding a third form of it: a resume

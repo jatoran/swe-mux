@@ -59,12 +59,12 @@ are the first that act on a running agent, under a per-Project grant that defaul
 directly since 2026-08-25 and is lowered to `draft` to put an inert approval in front of a
 human (see "Session control" below).
 
-`request_schedule` is `request_spawn` deferred, and answers to the same grant model with a
+`request_schedule` is `request_spawn` deferred, and answers to the same two-level grant with a
 field of its own, `schedule_grant`, because what a schedule adds over a spawn is persistence: it
-keeps firing after the agent that wrote it has gone, so the per-origin spawn budget, counted
-while the author is alive, cannot bound it. Its bounds (frequency, lifetime, per-Project cap,
-hourly budget, re-judging at every fire) and the way its messages are attributed and armed are
-in `scheduled-runs.md`, "Agent-authored schedules". Before it existed an agent with a shell
+keeps firing after the agent that wrote it has gone, and a Project may want a person in front of
+that and not in front of a spawn. An agent's schedule is otherwise bounded by exactly what a
+person's is. The hourly request budget, the re-judging at every fire and the way its messages
+are attributed and armed are in `scheduled-runs.md`, "Agent-authored schedules". Before it existed an agent with a shell
 could POST the schedule route directly and be recorded as the operator; the shipped agent skill
 now says the HTTP API is the operator's and points at the tools instead.
 
@@ -227,9 +227,9 @@ into one Project, so they accept a name but refuse `"fleet"` with `invalid_proje
 | `use_worktree` | selects one exact Git-listed linked worktree for a session whose host process remains on the primary checkout; omitting `worktree_root` clears the selection. The binding is exclusive among live sessions, records the branch and agent run, persists with the session record, and is revalidated before use |
 | `request_land` | enqueues a land of the caller's **own** worktree branch onto its Project's trunk; performs nothing itself. The daemon then reconciles, verifies, and fast-forwards, one branch at a time, and hands a conflict or a failed gate back as a queue message. `report_success` (off by default) also answers the caller when it *works* - a land otherwise announces itself only by the trunk moving, which the waiting session is not watching. Gated on the `land_queue` automation, and under the default `draft` grant it writes an inert approval instead of enqueueing (`land-queue.md`) |
 | `request_verify` | the same pipeline stopped before its last step: reconcile, run the repository's verification command, report the verdict back, move no trunk. A pass is kept against the exact (git tree, command digest) it ran over, so a later `request_land` of that content skips the gate; a trunk that moved in between produces different content and the gate runs again. Gated on the same automation, and the `draft` grant **enqueues** it rather than drafting it - it moves nothing there is anything to approve in advance (`land-queue.md`) |
-| `request_schedule` | makes work happen later: a new session (`spawn`) or a conversation reopened with a prompt (`resume`, the caller's own by default). Exactly one of `in_minutes`/`at` (one-off) or `cron`/`every_minutes` (recurring). Decided by the **target** Project's `schedule_grant`: at the default `limited`, a one-off and a recurring schedule firing at most `agent_schedule_daily_fire_limit` times in any 24 hours are armed directly and anything busier is filed as a pending request a person approves; `draft` files everything, `granted` arms everything. Recurring schedules expire within `agent_schedule_max_days`; the per-Project cap and hourly budget apply; an identical request returns the schedule already made. A resume of the caller's own conversation is delivered into its pane if that pane is still open at fire time (`when_live:"deliver"`, the agent default) and arrives armed by `solicited_by`. `dry_run:true` validates and reports the verdict, frequency and next fire times having written nothing (`scheduled-runs.md`) |
+| `request_schedule` | makes work happen later: a new session (`spawn`) or a conversation reopened with a prompt (`resume`, the caller's own by default). Exactly one of `in_minutes`/`at` (one-off) or `cron`/`every_minutes` (recurring). Decided by the **target** Project's `schedule_grant`: the default `granted` arms it directly, and `draft` files it as a pending request a person approves. The definition is validated as a person's is, so any trigger the grammar allows is legal; a recurring schedule has no end date unless `expires_in_days` gives one, and `overlap` (`skip` by default, `allow` on a spawn) says what a fire does while the previous one's session is still open. The hourly request budget applies; an identical request returns the schedule already made. A resume of the caller's own conversation is delivered into its pane if that pane is still open at fire time (`when_live:"deliver"`, the agent default) and arrives armed by `solicited_by`. `dry_run:true` validates and reports the verdict, frequency and next fire times having written nothing (`scheduled-runs.md`) |
 | `cancel_schedule` | disarms a schedule the caller wrote - armed or pending - keeping its row and history. Ownership is the caller's session or the conversation it is running; a person's or another agent's schedule answers `not_yours` |
-| `list_schedules` | schedules in the scope with cadence, next fire, author, state (`armed`, `awaiting_approval`, ...), last run and end date; `mine:true` narrows to the caller's, `include_inactive:true` adds paused, dismissed, expired, cancelled and completed. With one Project in scope it also returns the `policy` block: that Project's `schedule_grant`, whether it opted into scheduled runs, the daily-fire limit, the lifetime, and the caller's slots and hourly requests left |
+| `list_schedules` | schedules in the scope with cadence, next fire, author, state (`armed`, `awaiting_approval`, ...), last run and end date; `mine:true` narrows to the caller's, `include_inactive:true` adds paused, dismissed, expired, cancelled and completed. With one Project in scope it also returns the `policy` block: that Project's `schedule_grant`, whether it opted into scheduled runs, whether the install switch is on, and the caller's hourly requests left |
 
 `request_land` and `request_verify` deliberately take no target.
 Resolution has two ordered paths because Claude and Codex expose worktrees differently.
@@ -521,7 +521,7 @@ work any session is doing - which is why they are a separate contract list rathe
 additions to the read/write sets here.
 
 The device-settings write is the one whose *shape* is unusual and worth knowing here: it
-takes path-scoped operations rather than a document, because seven of the nine device
+takes path-scoped operations rather than a document, because eight of the eleven device
 domains are stored opaquely and nothing in this process can tell a valid one from a mangled
 one. Everything an operation did not name is untouched by construction, which is the only
 safety available where validation is not.

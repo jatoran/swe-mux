@@ -74,14 +74,15 @@ Path-scoped edits to a JSON document whose schema this process does not hold.
 Four operations - `set`, `remove`, `remove_values`, `insert` - over JSON Pointer paths with one addition: `[key=value]` selects the element of an array whose field matches, so a row is named by its own id rather than by a position that a reorder invalidates.
 A batch applies to a private deep copy and is all-or-nothing, because half-edited is the worst outcome available on a document nothing downstream can validate.
 
-The reason it exists rather than a whole-document write: seven of the nine device-settings domains are opaque, so anything replaced wholesale is unvalidatable, and an operation cannot touch what it did not name.
+The reason it exists rather than a whole-document write: eight of the eleven device-settings domains are opaque, so anything replaced wholesale is unvalidatable, and an operation cannot touch what it did not name.
 `remove_values` is the load-bearing one and its justification is correctness rather than ergonomics - four positional deletes composed against one reading remove the wrong things after the first, because each shifts the indices after it.
 
 **Not:** storage, digests, backups, or any knowledge of what a rail, a sound map, or a drawer-tab order means.
 
 ### `settings_store.py` - the agent-facing door only
 
-The store itself is the browser's: per-device-class UI settings, with the `alerts`/`notifications` half interpreted server-side for the push sender (`design/features/notifications.md`).
+The store itself is the browser's: per-device-class UI settings, with the `alerts`, `notifications` and `pushScope` domains interpreted server-side for the push sender (`design/features/notifications.md`).
+`pushScope` is install-wide and read from the `desktop` profile only; `push_scope()` normalizes it, `forget_push_scope()` drops the entry of a removed session or Project, and `move_push_scope()` carries a session's entry onto the id that replaced it in place.
 What belongs to this map is the second editor it grew.
 `domain()` returns one domain's document with a content digest.
 `apply_operations()` applies `settings_patch` operations behind a digest precondition and a file backup.
@@ -234,7 +235,8 @@ Pure trigger arithmetic and validation.
 - The two decided DST edges: a spring-forward gap fires once, a fall-back repeat fires once.
 - The `spawn`/`resume` action and its three target kinds.
 - Bounds on every field, including the shorter `once` horizon a resume gets, because the harnesses prune their own transcripts, and the end date and `when_live` policy.
-- `fires_per_day`, the measured frequency of a trigger, and `agent_schedule_verdict`, the pure decision of whether an agent may arm a schedule at its Project's `schedule_grant`.
+- `fires_per_day`, the measured frequency of a trigger, recorded for display and deciding nothing.
+- `agent_schedule_verdict`, the pure decision of whether an agent may arm a schedule at its Project's `schedule_grant`, which reads the level and never the definition.
 - The typed `ScheduleError` with its machine code and field map.
 
 **Not:** storage, spawning, resuming, permission lookups, or any I/O.
@@ -243,7 +245,7 @@ Pure trigger arithmetic and validation.
 
 Machine-local persistence for schedule definitions and run history on the shared single-thread store pattern.
 It owns the unique `(schedule_id, fire_key)` claim that makes a fire idempotent across a daemon restart, revision-checked replacement, and run-history retention.
-It also owns authorship, the conditional approval update, expiry, and the counts the agent bounds read (requests per author per hour, standing agent schedules per Project).
+It also owns authorship, the conditional approval update, expiry, and the count the agent budget reads (requests per author per hour).
 
 **Not:** when to fire, whether a fire is allowed, or what a fire does.
 
@@ -252,7 +254,7 @@ It also owns authorship, the conditional approval update, expiry, and the counts
 The one write path for schedules, for both authors.
 
 - A person's create, armed on save.
-- An agent's request: argument translation (`at`/`in_minutes`/`cron`/`every_minutes`, `self` and other resume targets), the verdict at the target Project's level, the lifetime, the per-Project cap, the hourly budget, duplicate suppression, model validation against the harness, and `dry_run`.
+- An agent's request: argument translation (`at`/`in_minutes`/`cron`/`every_minutes`, `self` and other resume targets), the verdict at the target Project's level, the optional end date and overlap policy, the hourly budget, duplicate suppression, model validation against the harness, and `dry_run`.
 - Approval and dismissal, and the decision notice to the agent that asked.
 - An agent's cancellation of its own schedule, and the agent-facing listing with the policy block.
 - The Fleet Queue's request cards.
@@ -267,7 +269,9 @@ The sweep and every fire-time guard.
 - The install switch and the per-Project `scheduled_runs` opt-in, checked at fire time rather than write time.
 - The missed-window policy: `catch_up` replays once, otherwise `missed`.
 - The expiry sweep, and the re-check of an agent-armed schedule against its Project's grant as it stands, which turns it back into a pending request when the level was lowered.
-- Overlap, the per-schedule daily cap, and the install-wide concurrency ceiling.
+- Overlap and the per-schedule daily cap.
+  There is no install-wide ceiling on live scheduled sessions (`../../../design/features/scheduled-runs.md`, "What bounds live sessions").
+- `run_in_progress`, the overlap guard's own reading exposed for the Schedule tab's row.
 - The resume path's target resolution and context ceiling, delivery into a pane already holding the conversation (`when_live = deliver`), and the transient-versus-permanent classification of a refused resume.
 - Message staging - including the attribution header on agent-authored text and how each author's messages may be armed - and the outcome and notification record.
 
