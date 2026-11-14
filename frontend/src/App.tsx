@@ -53,6 +53,7 @@ import type { NotificationData, UiNotification } from './Notifications'
 import { alertPreferences, setAlertPreferencesFor } from './alertPrefs'
 import { ResourcesModal, type ResourceSegment } from './ResourcesModal'
 import { UsageModal } from './UsageModal'
+import { rememberedUsageSegment } from './usageMemory'
 import type { UsageSegment } from './usageSegments'
 import { HistoryBrowser } from './HistoryBrowser'
 import { resumeDraft, type ScheduleDraft, type ScheduleTargetKind } from './schedules'
@@ -846,7 +847,9 @@ export function App() {
   const [resourcesOpen,setResourcesOpen]=useState<ResourceSegment|null>(null)
   // Spend is its own dialog (`UsageModal`), not a segment of the one above. Same
   // null-is-closed shape, because the same deep-link commands point into it.
-  const [usageOpen,setUsageOpen]=useState<UsageSegment|null>(null)
+  // `deepLinked` separates a caller that named its segment on purpose from one that
+  // resumed wherever the dialog was left (`usageMemory.ts`).
+  const [usageOpen,setUsageOpen]=useState<{segment:UsageSegment;deepLinked:boolean}|null>(null)
   // The fleet queue overlay, and the Project it opens filtered to (the Project menu scopes
   // it to its own row; everywhere else opens it unfiltered). `null` is closed.
   const [fleetQueue, setFleetQueue] = useState<{ projectId: string } | null>(null)
@@ -5012,10 +5015,15 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   /** Open the Usage dialog on one of its segments. Separate from `openResources` because
    *  they are separate dialogs: spend is a retrospective question asked of a ledger, and
    *  the meters beside Processes go stale in seconds. */
-  const openUsage=(segment:UsageSegment)=>{
-    setUsageOpen(segment)
+  const openUsage=(segment:UsageSegment,deepLinked=true)=>{
+    setUsageOpen({segment,deepLinked})
     setContextMenu(null);setSidebarMenu(null);setMainMenuOpen(false);setProjectMenu(null)
   }
+  /** Open the Usage dialog where it was last left, for every entry point that asks for
+   *  "usage" rather than for one reading: the app menu, `usage.open`, the account
+   *  popover's `view usage`, and Settings. `fallback` is where that entry point lands on
+   *  a device that has never opened the dialog. */
+  const resumeUsage=(fallback:UsageSegment)=>openUsage(rememberedUsageSegment(fallback),false)
 
   const removeWorkspaceNote = async (targetProject:string,resourceId:string) => {
     if(focusedViewId===resourceId)setFocusedViewId(activeId)
@@ -6343,7 +6351,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     { id: 'actions.configure', get label() { return t("App.a440d64bd0") }, category: 'view', available: true, run: openActionSettings },
     // Existing command IDs keep saved bindings while the destinations are reorganized.
     { id: 'resources.open', get label() { return t("App.c0c9d47a4c") }, category: 'view', available: true, run: () => openResources('processes') },
-    { id: 'usage.open', get label() { return t("App.465caedcb5") }, category: 'view', available: true, run: () => openUsage('overview') },
+    { id: 'usage.open', get label() { return t("App.465caedcb5") }, category: 'view', available: true, run: () => resumeUsage('overview') },
     // Quota is the one reading here that is ever urgent, so it gets a command of its own
     // rather than being two clicks inside the one above.
     { id: 'usage.quota', get label() { return t("App.0854dc1d0e") }, category: 'view', available: true, run: () => openUsage('quota') },
@@ -8385,7 +8393,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       <button class="nav-toggle mobile-nav-toggle" aria-label={t("App.bfa402b217")} title={t("App.3db65f8c2a")} onClick={() => setSidebarOpen(value => !value)}><NavPanelIcon/></button>
       {/* Quota sits beside nav, at the start of the bar: it is glanced at constantly, and the
           two edges are where a thumb reaching for a toggle lands, so it takes neither. */}
-      <AccountSwitcher variant="compact" onManage={()=>openSettings('Accounts')} onViewUsage={()=>openUsage('agents')}/>
+      <AccountSwitcher variant="compact" onManage={()=>openSettings('Accounts')} onViewUsage={()=>resumeUsage('agents')}/>
       {/* The toolbar title is the Project menu's trigger. Single tap opens it on
           touch: a long-press was the only way in, and holding a text node is what
           raised the selection UI. Long-press/right-click still work for parity.
@@ -8642,7 +8650,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
               it back while the harness panel or the tour is on screen: the tour has an
               account step of its own, and two invitations to the same thing at once is
               the overwhelm the first-run work exists to remove. */}
-          <AccountSwitcher onManage={()=>openSettings('Accounts')} onViewUsage={()=>openUsage('agents')} promptDismissed={accountPromptDismissed!==false} promptSuppressed={firstRun!=='none'} onDismissPrompt={dismissAccountPrompt}/>
+          <AccountSwitcher onManage={()=>openSettings('Accounts')} onViewUsage={()=>resumeUsage('agents')} promptDismissed={accountPromptDismissed!==false} promptSuppressed={firstRun!=='none'} onDismissPrompt={dismissAccountPrompt}/>
           <ResourceUsageSummary snapshot={processFleet} sessions={sessions} onRefresh={()=>void loadProcesses()} onOpenFleet={()=>openProcessViewer()}/>
         </div>
         <div class="sidebar-footer"><button
@@ -8682,7 +8690,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
             sidebar where menu and projects are the last rows. */}
         <div class="rail-status">
           <ResourceUsageSummary compact snapshot={processFleet} sessions={sessions} onRefresh={()=>void loadProcesses()} onOpenFleet={()=>openProcessViewer()}/>
-          <AccountSwitcher variant="rail" placement="up" onManage={()=>openSettings('Accounts')} onViewUsage={()=>openUsage('agents')}/>
+          <AccountSwitcher variant="rail" placement="up" onManage={()=>openSettings('Accounts')} onViewUsage={()=>resumeUsage('agents')}/>
         </div>
         {/* Run stays reachable while the sidebar is collapsed, including before a Project
             has any pane tabs whose local + could open it. */}
@@ -9374,7 +9382,7 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
     {sendToAgent && <SendToAgentPicker request={sendToAgent} projects={orderedProjects} sessions={sessions} onClose={()=>setSendToAgent(null)} onSend={deliverToAgent}/>}
 
     {pluginPopupSession && <PluginPopup title={sessionName(pluginPopupSession)} docking={pluginPopupDocking===pluginPopupSession.id} onDock={()=>dockPluginPopup(pluginPopupSession)} onClose={()=>{const id=pluginPopupSession.id;setPluginPopupId(null);void api('DELETE',`/api/sessions/${id}`).then(()=>setSessions(current=>current.filter(item=>item.id!==id))).catch(error=>setError(error instanceof Error?error.message:String(error)))}}>{renderPaneNode(terminalLeaf(pluginPopupSession.id),'plugin-popup',false,true,true)}</PluginPopup>}
-    {settingsOpen && SettingsView && <SettingsView activeUiScale={uiScale} onUiScalePreview={previewUiScaleConfig} focusedProjectId={projectId} initialSection={settingsSection} initialSetting={settingsSetting} revealToken={revealToken} voiceCommands={commands} onStartTutorial={startTutorial} onStartVoiceSetup={()=>{setSettingsOpen(false);setSettingsNavOpen(false);setVoiceSetupOpen(true)}} onLaunchConfigurator={harness=>void launchConfigurator(harness)} navOpen={settingsNavOpen} onNavOpenChange={setSettingsNavOpen} drawerHiddenTabs={hiddenDrawerTabs} onDrawerTabHidden={setDrawerTabHidden} onShowAllDrawerTabs={showAllDrawerTabs} onOpenUsage={()=>{setSettingsOpen(false);setUsageOpen('agents')}} onOpenAutomation={()=>{setSettingsOpen(false);openAutomation('policy')}} onClose={() => { setSettingsOpen(false); setSettingsNavOpen(false); void refresh(); void loadProfiles(); void loadConfig(false); void loadCommandPlugins() }} />}
+    {settingsOpen && SettingsView && <SettingsView activeUiScale={uiScale} onUiScalePreview={previewUiScaleConfig} focusedProjectId={projectId} initialSection={settingsSection} initialSetting={settingsSetting} revealToken={revealToken} voiceCommands={commands} onStartTutorial={startTutorial} onStartVoiceSetup={()=>{setSettingsOpen(false);setSettingsNavOpen(false);setVoiceSetupOpen(true)}} onLaunchConfigurator={harness=>void launchConfigurator(harness)} navOpen={settingsNavOpen} onNavOpenChange={setSettingsNavOpen} drawerHiddenTabs={hiddenDrawerTabs} onDrawerTabHidden={setDrawerTabHidden} onShowAllDrawerTabs={showAllDrawerTabs} onOpenUsage={()=>{setSettingsOpen(false);resumeUsage('agents')}} onOpenAutomation={()=>{setSettingsOpen(false);openAutomation('policy')}} onClose={() => { setSettingsOpen(false); setSettingsNavOpen(false); void refresh(); void loadProfiles(); void loadConfig(false); void loadCommandPlugins() }} />}
 
     {/* Both first-run surfaces are drawn from ONE decision (`firstRunSurface`), so
         "exactly one of them, ever" is a property of the function rather than of two
@@ -9403,7 +9411,8 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
       onClose={()=>{setResourcesOpen(null);setProcessSession(null)}}
     />}
     {usageOpen && <UsageModal
-      initial={usageOpen}
+      initial={usageOpen.segment}
+      deepLinked={usageOpen.deepLinked}
       sessions={sessions}
       projects={projects}
       onManageAccounts={()=>{setUsageOpen(null);openSettings('Accounts')}}

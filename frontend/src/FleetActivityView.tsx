@@ -8,9 +8,10 @@ import { formatDuration } from './automationCost'
 import { LegacyToolTelemetry } from './LegacyToolTelemetry'
 import { ModelName } from './ModelName'
 import { type Coverage, captionText } from './telemetryCaptionText'
+import { openingUsageView, rememberUsageView, type UsageView } from './usageMemory'
 import { telemetryQuery, WorkloadTelemetry, type ActivityContext, type ActivityFilters } from './WorkloadTelemetry'
 
-type Domain = 'workloads' | 'tools' | 'skills' | 'context' | 'inefficiencies'
+type Domain = UsageView<'activity'>
 
 type ToolGroup = {
   backend:string;model:string;project_id:string;origin:string;invocation_layer:string
@@ -145,8 +146,9 @@ function ProviderMetrics({query}:{query:string}) {
   return <>{error && <p role="alert">{error}</p>}{data ? <><p>{rich("FleetActivityView.d9b2a48840", { agree: data.tool_call_agreement.agree, runs: data.tool_call_agreement.runs })}</p>{data.metrics.map((row,index)=><div class="analytics-event" key={index}><strong>{row.backend} · {row.metric}</strong><span>{row.harness_version} · {row.kind}</span><MetricValue value={row.total}/></div>)}</> : !error && <p>{t("FleetActivityView.bac10fd5c8")}</p>}</>
 }
 
-export function FleetActivityView(context:ActivityContext={}) {
-  const [domain,setDomain]=useState<Domain>('workloads')
+export function FleetActivityView({deepLinked,...context}:ActivityContext&{deepLinked?:boolean}={}) {
+  const [domain,setDomain]=useState<Domain>(()=>openingUsageView('activity',deepLinked))
+  useEffect(()=>rememberUsageView('activity',domain),[domain])
   const [filters,setFilters]=useState<ActivityFilters>({days:7,origin:'mux_owned',backend:'',project:'',model:'',layer:'',family:'',status:'',evidence:''})
   const [revision,setRevision]=useState(0),[selectedRun,setSelectedRun]=useState(''),[legacyOpen,setLegacyOpen]=useState(false),[comparisonOpen,setComparisonOpen]=useState(false),[metricsOpen,setMetricsOpen]=useState(false)
   const [options,setOptions]=useState<{backends:string[];projects:string[];models:string[]}>({backends:[],projects:[],models:[]})

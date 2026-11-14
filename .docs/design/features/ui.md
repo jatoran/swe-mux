@@ -3816,6 +3816,7 @@ Colour still arrives through the existing `.state-dot` state classes, so themes 
 Usage & activity owns Overview, Agent usage, Quota, Activity, and Automation.
 System owns Processes, Network, and Storage.
 The `fleetActivity.open` command opens Activity inside Usage & activity, while existing System command IDs stay stable.
+Usage & activity reopens on the segment and secondary view it was last left on, per device; `usage.quota` and `fleetActivity.open` are deep links that always land on their own reading (`usage.md` § Navigation).
 Desktop analytics uses primary and secondary tabs; mobile uses a section selector and visible secondary tabs.
 Historical tables become compact expandable rows, charts have bounded height, and one content region scrolls inside the dialog.
 Quota separates Current, History, Resets, and Attribution.

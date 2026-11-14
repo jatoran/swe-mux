@@ -12,8 +12,13 @@ def test_usage_dashboard_and_palette_autofocus_are_wired() -> None:
     modal = localized_source((root / "UsageModal.tsx").read_text(encoding="utf-8"))
     assert source_contains(app, "paletteInput.current?.focus()")
     # Spend is its own dialog, not a segment of Resources. `usage.open` has been named
-    # "Open usage analytics" the whole time; it now opens the dialog it is named for.
-    assert source_contains(app, "openUsage('overview')")
+    # "Open usage analytics" the whole time; it opens the dialog it is named for, on the
+    # segment the dialog was last left on (Overview on a device that never opened it).
+    assert source_contains(app, "run: () => resumeUsage('overview')")
+    # The two commands that name one reading still land on it, whatever was remembered.
+    assert source_contains(app, "run: () => openUsage('quota')")
+    assert source_contains(app, "run: () => openUsage('activity')")
+    assert source_contains(modal, "rememberUsageSegment(segment)")
     assert source_contains(modal, "<UsageAgentsView")
     assert source_contains(usage, "<UsageTrend")
     assert source_contains(usage, "<UsageBreakdown")

@@ -315,7 +315,8 @@ the last good reading and changes no state.
   to the left of the row.
   `view usage` and `manage…` are destinations, both close the popover, and both hand off
   through the host rather than navigating themselves - `onViewUsage` and `onManage`, wired
-  at every call site in `App.tsx` to the Usage dialog's agents segment and to
+  at every call site in `App.tsx` to the Usage dialog, on the segment it was last left on
+  (Agent usage on a device that has never opened it; `usage.md` § Navigation), and to
   Settings -> Accounts.
   A quota percentage answers how much is left, which reliably provokes the question of where
   it went; before this the popover had no way to follow it.

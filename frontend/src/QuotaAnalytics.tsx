@@ -55,8 +55,9 @@ import {
   type QuotaWindowSources,
   type ResetEvent,
 } from './usageAnalytics'
+import { openingUsageView, rememberUsageView, type UsageView } from './usageMemory'
 
-const palette = ['#34d399','#60a5fa','#f59e0b','#c084fc','#f472b6','#22d3ee','#fb7185','#a3e635']
+const palette =['#34d399','#60a5fa','#f59e0b','#c084fc','#f472b6','#22d3ee','#fb7185','#a3e635']
 // Plot geometry in viewBox units; the width is the measured container width.
 const CHART = {height:244,top:12,bottom:30,left:44,right:14}
 // One source lane per account under the time axis, aligned to the same x scale.
@@ -456,8 +457,9 @@ function AccountCards({status,accounts}:{status:ProviderAccountsStatus;accounts:
   })}</div>
 }
 
-export function QuotaAnalytics({onManage}:{onManage?:()=>void}) {
-  const [view,setView]=useState<'current'|'history'|'resets'|'attribution'>('current')
+export function QuotaAnalytics({onManage,deepLinked}:{onManage?:()=>void;deepLinked?:boolean}) {
+  const [view,setView]=useState<UsageView<'quota'>>(()=>openingUsageView('quota',deepLinked))
+  useEffect(()=>rememberUsageView('quota',view),[view])
   const [accountsStatus,setAccountsStatus]=useState<ProviderAccountsStatus|null>(null)
   const [status,setStatus]=useState<QuotaSeriesStatus|null>(null)
   const [attribution,setAttribution]=useState<QuotaUsageInterval[]|null>(null)

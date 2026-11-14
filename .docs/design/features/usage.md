@@ -191,9 +191,14 @@ Each rule in this section answers one part of that.
 
 ## Navigation
 
-- `usage.open` opens Overview.
-- `usage.quota` opens Quota → Current.
-- `fleetActivity.open` opens Activity → Runs in Usage & activity.
+- The dialog reopens where it was left.
+  The primary segment and each segment's secondary view (Agent usage, Quota, Activity) are remembered per device in `localStorage` (`usageMemory.ts`), the way Settings remembers its tab, so the choice survives a reload.
+  A stored id is validated against the live segment and view lists; one that no longer exists falls back instead of opening an empty dialog.
+- Entry points that ask for usage in general resume: the app menu row, `usage.open`, the account popover's `view usage`, and the Settings button.
+  On a device that has never opened the dialog, the menu row and `usage.open` land on Overview, and `view usage` and the Settings button land on Agent usage.
+- Entry points that name one reading are deep links and always land on it: `usage.quota` opens Quota → Current, and `fleetActivity.open` opens Activity → Runs.
+  A deep link pins only the segment it opened on, until the reader moves; returning to that segment resumes its remembered view.
+- Every landing is remembered, a deep link included.
 - `resources.open` opens System → Processes.
 - Existing command IDs remain stable for saved keybindings and voice navigation.
 
@@ -205,6 +210,7 @@ Each rule in this section answers one part of that.
 - Settings UI: `frontend/src/Settings.tsx`
 - Following a background refresh and wording its state: `frontend/src/usageRefresh.ts`
 - Dialog shell and segment list: `frontend/src/UsageModal.tsx`, `frontend/src/usageSegments.ts`
+- Remembered segment and views: `frontend/src/usageMemory.ts`
 - Overview: `frontend/src/UsageOverview.tsx`, `frontend/src/usagePots.ts`
 - Agents: `frontend/src/UsageDashboardView.tsx` (`UsageAgentsView`), `frontend/src/UsageModelBreakdown.tsx`
 - Automation: `frontend/src/AutomationSpendView.tsx`, `frontend/src/automationCost.ts`

@@ -9,6 +9,8 @@ Design: `../../../design/features/usage.md`, `../../../design/features/processes
 `UsageModal.tsx` owns **Usage & activity** with Overview, Agent usage, Quota, Activity, and Automation.
 Both use the viewport-bounded flex shell; analytics-specific responsive rules live in `analytics.css`.
 Inactive main sections unmount so opening one does not retain another section's pollers.
+`usageMemory.ts` owns where the Usage dialog reopens: the last segment and each segment's last secondary view, in `localStorage`, validated against `USAGE_SEGMENTS` and `USAGE_VIEWS`.
+A view component reads its opening view through `openingUsageView(segment, deepLinked)` and writes every change back with `rememberUsageView`; `App.tsx` chooses between `openUsage` (a deep link) and `resumeUsage` (wherever it was left).
 The session-scoped Processes drawer remains available beside the terminal.
 
 `AnalyticsPrimitives.tsx` provides responsive navigation, touch/keyboard exact-value expansion, expandable historical rows, token details, and bounded date-positioned charts.

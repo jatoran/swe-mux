@@ -6,6 +6,7 @@ import { AnalyticsNav, MetricValue, UsageBreakdown, UsageDetails, UsageTrend } f
 import { usagePeriods, usageWindow } from './analyticsPresentation'
 import { UsageModelBreakdown } from './UsageModelBreakdown'
 import { sumUsageRows, type UsageSource } from './usageAnalytics'
+import { openingUsageView, rememberUsageView, type UsageView } from './usageMemory'
 import { describeLastRun, describeUsageActivity, pollUsageRefresh, type UsageCollector, type UsageRefreshMode } from './usageRefresh'
 
 export type UsageStatus = {
@@ -20,10 +21,11 @@ export type UsageStatus = {
 }
 
 
-export function UsageAgentsView({onConfigure}:{onConfigure:()=>void}) {
+export function UsageAgentsView({onConfigure,deepLinked}:{onConfigure:()=>void;deepLinked?:boolean}) {
   const [usage,setUsage]=useState<UsageStatus|null>(null)
   const [hiddenSources,setHiddenSources]=useState<string[]>([])
-  const [view,setView]=useState<'summary'|'trends'|'models'>('summary')
+  const [view,setView]=useState<UsageView<'agents'>>(()=>openingUsageView('agents',deepLinked))
+  useEffect(()=>rememberUsageView('agents',view),[view])
   const [resolution,setResolution]=useState<'daily'|'monthly'>('daily')
   const [range,setRange]=useState('30')
   const [metric,setMetric]=useState<'tokens'|'cost'>('tokens')
