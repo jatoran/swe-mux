@@ -139,7 +139,7 @@ export function clipboardPayload(): unknown {
 export function schedulesPayload(): unknown {
   return {
     schedules: [],
-    status: { enabled: false, total: 0, armed: 0, live_sessions: 0, max_concurrent: 3 },
+    status: { enabled: false, total: 0, armed: 0 },
   }
 }
 

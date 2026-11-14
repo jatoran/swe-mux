@@ -656,24 +656,6 @@ class ScheduleStore:
 
         return await self._run(op)
 
-    async def active_agent_schedules(self, project_id: str) -> list[dict[str, Any]]:
-        """Agent-authored rows in one Project that are armed or waiting on a person.
-
-        What the per-Project standing cap counts: a schedule an agent wrote and nobody
-        has yet disarmed. Paused, dismissed, cancelled, expired and completed rows do
-        not count, because none of them can start anything.
-        """
-
-        def op() -> list[dict[str, Any]]:
-            rows = self._db.execute(
-                "SELECT * FROM schedules WHERE project_id=? AND author_kind=?"
-                " AND (enabled=1 OR approval_state=?) ORDER BY created_at",
-                (project_id, AUTHOR_AGENT, APPROVAL_PENDING),
-            ).fetchall()
-            return [_row_to_schedule(row) for row in rows]
-
-        return await self._run(op)
-
     async def authored_by(self, session_id: str, run_id: str = "") -> list[dict[str, Any]]:
         """Every row one agent session (or the conversation it is running) wrote.
 
@@ -828,8 +810,8 @@ class ScheduleStore:
 
         `track_session` is False for a resume that delivered into a pane it did not
         start: the run row still names that pane, but `last_session_id` is what the
-        overlap and concurrency guards count as *this schedule's* live session, and a
-        pane somebody else opened is not one.
+        overlap guard counts as *this schedule's* live session, and a pane somebody
+        else opened is not one.
         """
         moment = time.time() if now is None else now
 
@@ -901,17 +883,6 @@ class ScheduleStore:
                 (schedule_id, since),
             ).fetchone()
             return int(row["total"] if row else 0)
-
-        return await self._run(op)
-
-    async def active_sessions(self) -> list[str]:
-        """Session ids the most recent spawn of each schedule produced."""
-
-        def op() -> list[str]:
-            rows = self._db.execute(
-                "SELECT last_session_id FROM schedules WHERE last_session_id IS NOT NULL"
-            ).fetchall()
-            return [str(row["last_session_id"]) for row in rows]
 
         return await self._run(op)
 

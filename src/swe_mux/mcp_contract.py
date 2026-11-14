@@ -122,10 +122,9 @@ WRITE_TOOL_NAMES = (
     # targetless scoping: no target argument at all.
     "request_verify",
     # Schedule a spawn or a resume to happen later, under the *target* Project's
-    # `schedule_grant`: a one-off and a low-frequency recurring schedule arm directly
-    # at the default `limited`, anything busier is filed as a pending request a person
-    # approves. Every bound - frequency, lifetime, the per-Project cap, the hourly
-    # budget - lives in `schedule_authoring.py`; this name is only a transport.
+    # `schedule_grant`: armed directly at the default `granted`, filed as a pending
+    # request a person approves at `draft`. The authority check and the hourly request
+    # budget live in `schedule_authoring.py`; this name is only a transport.
     "request_schedule",
     # Withdraw a schedule the caller itself wrote. The narrowest write of the pair:
     # it can only disarm a row already attributed to the caller's session or run,

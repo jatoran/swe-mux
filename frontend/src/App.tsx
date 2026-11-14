@@ -559,9 +559,13 @@ export function App() {
   // sitting beside; `''` is the user having asked for every Project. Collapsing the two made
   // `All projects` unselectable — it snapped straight back to the active Project.
   const [processProjectScope,setProcessProjectScope]=useState<ProjectScope|null>(null)
-  // The Schedule tab's scope, kept here for the same reason: '' is every Project's
-  // schedules ("what fires tonight"), anything else is one Project's.
-  const [scheduleScope,setScheduleScope]=useState<string>('')
+  // The Schedule tab's scope, kept here for the same reason and with the same three
+  // states: `null` follows the Project the drawer sits beside, '' is every Project's
+  // schedules ("what fires tonight"), anything else is one Project's. It was a plain
+  // string defaulting to '' until 2026-11-14, which is the collapse the comment above
+  // describes: choosing `All projects` stored the value that meant "unscoped" and the
+  // tab snapped straight back to the active Project.
+  const [scheduleScope,setScheduleScope]=useState<ProjectScope|null>(null)
   // A resume schedule seeded from the conversation it reopens. It lives here rather
   // than in the Schedule tab because the two places that create one - a History row
   // and a pane's own menu - are the two places that know which conversation is meant,
@@ -8767,9 +8771,10 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
         // follows a Project switch instead of pinning whichever was active when it opened.
         processScope={resolveProjectScope(processProjectScope,projectId||'',projects)}
         onProcessScope={setProcessProjectScope}
-        // Same resolution as the process scope: an unscoped tab follows the Project the
-        // drawer is sitting beside rather than pinning whichever was active on open.
-        scheduleScope={scheduleScope&&projects.some(project=>project.id===scheduleScope)?scheduleScope:(projectId||'')}
+        // The same resolver as the process scope, so the two tabs cannot disagree about
+        // what "unscoped" and "every Project" mean: an unscoped tab follows the Project
+        // the drawer is sitting beside, and '' survives as every Project.
+        scheduleScope={resolveProjectScope(scheduleScope,projectId||'',projects)}
         onScheduleScope={setScheduleScope}
         scheduleSeed={scheduleSeed}
         onScheduleSeedConsumed={()=>setScheduleSeed(null)}

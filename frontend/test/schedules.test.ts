@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import {
-  CRON_PRESETS, TARGET_KIND_COPY, actionLabel, authorLabel, cadenceLabel, draftFromSchedule,
-  draftToBody, durationLabel, emptyDraft, frequencyLabel, inactiveLabel, isAwaitingApproval,
-  needsAttention, orderSchedules, outcomeLabel, presetForCron, resumeDraft, targetIsMissing,
-  untilLabel, type Schedule,
+  CRON_PRESETS, TARGET_KIND_COPY, actionLabel, advancedOptionsSet, attentionReason, authorLabel,
+  cadenceLabel, draftFromSchedule, draftToBody, durationLabel, emptyDraft, frequencyLabel,
+  groupByProject, inactiveLabel, isAwaitingApproval, needsAttention, orderSchedules, outcomeLabel,
+  presetForCron, resumeDraft, scheduleSections, targetIsMissing, untilLabel, type Schedule,
 } from '../src/schedules.ts'
 
 const schedule = (overrides: Partial<Schedule> = {}): Schedule => ({
@@ -36,6 +36,7 @@ const schedule = (overrides: Partial<Schedule> = {}): Schedule => ({
   last_reason: '',
   disabled_reason: '',
   blocked: '',
+  run_in_progress: false,
   runs: [],
   revision: 1,
   created_at: 0,
@@ -157,8 +158,100 @@ test('attention counts failures and armed-but-blocked, never a deliberate pause'
     // the reader to ignore the badge.
     schedule({ id: 'c', enabled: false, blocked: 'automation_disabled' }),
     schedule({ id: 'd', last_outcome: 'spawned' }),
+    // The install-wide stop silences every schedule at once and is stated once, above
+    // the list. Counting it per row would move the whole list under "needs you" and
+    // bury the rows that have a reason of their own.
+    schedule({ id: 'e', blocked: 'install_disabled' }),
   ]
   assert.deepEqual(needsAttention(rows).map(row => row.id), ['a', 'b'])
+})
+
+test('a row gives one reason for needing the reader, the most urgent one', () => {
+  const pending = { enabled: false, approval_state: 'pending' as const, disabled_reason: 'awaiting_approval' }
+  // A request that is also blocked and has also failed is first of all a request.
+  assert.equal(attentionReason(schedule({ ...pending, blocked: 'automation_disabled', last_outcome: 'failed' })), 'approval')
+  assert.equal(attentionReason(schedule({ blocked: 'automation_disabled', last_outcome: 'failed' })), 'blocked')
+  assert.equal(attentionReason(resuming({ target: { run_id: 'run_a', missing: true }, last_outcome: 'failed' })), 'target_missing')
+  assert.equal(attentionReason(schedule({ last_outcome: 'failed' })), 'failed')
+  // A paused schedule that failed last time still says so: the failure happened.
+  assert.equal(attentionReason(schedule({ enabled: false, last_outcome: 'failed' })), 'failed')
+  assert.equal(attentionReason(schedule({ enabled: false, blocked: 'automation_disabled' })), '')
+  assert.equal(attentionReason(schedule({ blocked: 'install_disabled' })), '')
+  assert.equal(attentionReason(schedule()), '')
+})
+
+test('the list is cut into what needs the reader, what is armed, and what is off', () => {
+  const rows = [
+    schedule({ id: 'armed-late', next_fire_at: 9_000 }),
+    schedule({ id: 'paused', enabled: false, next_fire_at: null, disabled_reason: 'paused' }),
+    schedule({ id: 'failed', next_fire_at: 500, last_outcome: 'failed' }),
+    schedule({ id: 'armed-soon', next_fire_at: 1_000 }),
+    schedule({ id: 'expired', enabled: false, next_fire_at: null, disabled_reason: 'expired' }),
+    schedule({ id: 'request', enabled: false, next_fire_at: null, approval_state: 'pending' }),
+    schedule({ id: 'blocked', next_fire_at: 700, blocked: 'automation_disabled' }),
+  ]
+  const sections = scheduleSections(rows)
+  // A request is waiting on a person, so it leads whatever its fire time; the rest of
+  // what needs them stays soonest first.
+  assert.deepEqual(sections.attention.map(row => row.id), ['request', 'failed', 'blocked'])
+  assert.deepEqual(sections.armed.map(row => row.id), ['armed-soon', 'armed-late'])
+  assert.deepEqual(sections.off.map(row => row.id).sort(), ['expired', 'paused'])
+  // Every row lands in exactly one section, so nothing is drawn twice or dropped.
+  const drawn = [...sections.attention, ...sections.armed, ...sections.off].map(row => row.id)
+  assert.deepEqual([...drawn].sort(), rows.map(row => row.id).sort())
+  assert.equal(new Set(drawn).size, rows.length)
+  assert.deepEqual(scheduleSections([]), { attention: [], armed: [], off: [] })
+})
+
+test('the every-Project view groups rows under their Project without reordering them', () => {
+  const rows = orderSchedules([
+    schedule({ id: 'b1', project_id: 'b', project_name: 'Beta', next_fire_at: 1_000 }),
+    schedule({ id: 'a1', project_id: 'a', project_name: 'Alpha', next_fire_at: 2_000 }),
+    schedule({ id: 'b2', project_id: 'b', project_name: 'Beta', next_fire_at: 3_000 }),
+    // A Project that is no longer registered has no name; its rows are still shown.
+    schedule({ id: 'g1', project_id: 'gone', project_name: '', next_fire_at: 4_000 }),
+  ])
+  const groups = groupByProject(rows)
+  // The Project whose schedule fires soonest leads, not the alphabetically first one.
+  assert.deepEqual(groups.map(group => group.project_name), ['Beta', 'Alpha', ''])
+  assert.deepEqual(groups.map(group => group.rows.map(row => row.id)), [['b1', 'b2'], ['a1'], ['g1']])
+  assert.equal(groups[2].project_id, 'gone')
+  assert.deepEqual(groupByProject([]), [])
+})
+
+test('the editor counts the folded options a draft has set, and only ones it can use', () => {
+  assert.equal(advancedOptionsSet(emptyDraft()), 0)
+  assert.equal(advancedOptionsSet({ ...emptyDraft(), timezone: 'Europe/Oslo', catch_up: true, daily_run_cap: 3 }), 3)
+  assert.equal(advancedOptionsSet({ ...emptyDraft(), overlap: 'allow', session_name: 'nightly', follow_ups: ['then this'] }), 3)
+  // A blank follow-up box is not a message, and whitespace is not a timezone.
+  assert.equal(advancedOptionsSet({ ...emptyDraft(), follow_ups: ['  '], timezone: '  ' }), 0)
+  // An end date belongs to a recurring trigger, so a one-off does not count a stale one.
+  assert.equal(advancedOptionsSet({ ...emptyDraft(), expires_local: '2027-01-01T09:00' }), 1)
+  assert.equal(advancedOptionsSet({ ...emptyDraft(), trigger_kind: 'once', expires_local: '2027-01-01T09:00' }), 0)
+  // A resume has no overlap policy and a spawn has no `when_live`, so neither counts the
+  // other's field, whatever a draft that switched action still holds.
+  const seeded = resumeDraft({ run_id: 'run_a', label: 'M', backend: 'claude', kind: 'run' })
+  assert.equal(advancedOptionsSet({ ...seeded, overlap: 'allow' }), 0)
+  assert.equal(advancedOptionsSet({ ...seeded, when_live: 'deliver' }), 1)
+  assert.equal(advancedOptionsSet({ ...emptyDraft(), when_live: 'deliver' }), 0)
+})
+
+test('the schedule scope keeps "every Project" distinct from "not scoped"', () => {
+  // The tab's scope was a plain string defaulting to '', and the caller resolved a falsy
+  // scope to the active Project - so choosing All projects stored the one value that
+  // meant "unscoped" and the list snapped straight back. `resolveProjectScope` is the
+  // resolver the Processes tab already uses for exactly this, and `processFleet.test.ts`
+  // covers its three states; what has to hold here is that the Schedule tab goes
+  // through it, and that the tab can hand the scope back with `null`.
+  const app = readFileSync(join(import.meta.dirname, '..', 'src', 'App.tsx'), 'utf8')
+  assert.ok(app.includes('useState<ProjectScope|null>(null)'), 'the stored scope must be able to be unset')
+  assert.ok(
+    app.includes("scheduleScope={resolveProjectScope(scheduleScope,projectId||'',projects)}"),
+    'the Schedule tab must resolve its scope through the shared resolver',
+  )
+  const tab = readFileSync(join(import.meta.dirname, '..', 'src', 'ScheduleTab.tsx'), 'utf8')
+  assert.ok(tab.includes('onClick={() => onScope(null)}'), 'choosing the Project follows the active one')
+  assert.ok(tab.includes("onClick={() => onScope('')}"), 'choosing All asks for every Project')
 })
 
 test('ordering puts armed schedules first, soonest first', () => {
@@ -190,7 +283,7 @@ test('the tab never computes a fire time of its own', () => {
 
 test('the tab renders a blocked schedule as blocked and offers the fix', () => {
   const tab = readFileSync(join(import.meta.dirname, '..', 'src', 'ScheduleTab.tsx'), 'utf8')
-  assert.ok(tab.includes('schedule.blocked &&'), 'a row that cannot fire must say so')
+  assert.ok(tab.includes('{blocked && <p class="schedule-blocked">'), 'a row that cannot fire must say so')
   // Both reasons a row cannot fire are switches, and each *grants* the one that is
   // holding it rather than linking to an overlay: a blocked row is exactly the moment
   // the decision is being made, and walking to a settings panel and back to make it is

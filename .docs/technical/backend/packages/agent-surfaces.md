@@ -234,7 +234,8 @@ Pure trigger arithmetic and validation.
 - The two decided DST edges: a spring-forward gap fires once, a fall-back repeat fires once.
 - The `spawn`/`resume` action and its three target kinds.
 - Bounds on every field, including the shorter `once` horizon a resume gets, because the harnesses prune their own transcripts, and the end date and `when_live` policy.
-- `fires_per_day`, the measured frequency of a trigger, and `agent_schedule_verdict`, the pure decision of whether an agent may arm a schedule at its Project's `schedule_grant`.
+- `fires_per_day`, the measured frequency of a trigger, recorded for display and deciding nothing.
+- `agent_schedule_verdict`, the pure decision of whether an agent may arm a schedule at its Project's `schedule_grant`, which reads the level and never the definition.
 - The typed `ScheduleError` with its machine code and field map.
 
 **Not:** storage, spawning, resuming, permission lookups, or any I/O.
@@ -243,7 +244,7 @@ Pure trigger arithmetic and validation.
 
 Machine-local persistence for schedule definitions and run history on the shared single-thread store pattern.
 It owns the unique `(schedule_id, fire_key)` claim that makes a fire idempotent across a daemon restart, revision-checked replacement, and run-history retention.
-It also owns authorship, the conditional approval update, expiry, and the counts the agent bounds read (requests per author per hour, standing agent schedules per Project).
+It also owns authorship, the conditional approval update, expiry, and the count the agent budget reads (requests per author per hour).
 
 **Not:** when to fire, whether a fire is allowed, or what a fire does.
 
@@ -252,7 +253,7 @@ It also owns authorship, the conditional approval update, expiry, and the counts
 The one write path for schedules, for both authors.
 
 - A person's create, armed on save.
-- An agent's request: argument translation (`at`/`in_minutes`/`cron`/`every_minutes`, `self` and other resume targets), the verdict at the target Project's level, the lifetime, the per-Project cap, the hourly budget, duplicate suppression, model validation against the harness, and `dry_run`.
+- An agent's request: argument translation (`at`/`in_minutes`/`cron`/`every_minutes`, `self` and other resume targets), the verdict at the target Project's level, the optional end date and overlap policy, the hourly budget, duplicate suppression, model validation against the harness, and `dry_run`.
 - Approval and dismissal, and the decision notice to the agent that asked.
 - An agent's cancellation of its own schedule, and the agent-facing listing with the policy block.
 - The Fleet Queue's request cards.
@@ -267,7 +268,9 @@ The sweep and every fire-time guard.
 - The install switch and the per-Project `scheduled_runs` opt-in, checked at fire time rather than write time.
 - The missed-window policy: `catch_up` replays once, otherwise `missed`.
 - The expiry sweep, and the re-check of an agent-armed schedule against its Project's grant as it stands, which turns it back into a pending request when the level was lowered.
-- Overlap, the per-schedule daily cap, and the install-wide concurrency ceiling.
+- Overlap and the per-schedule daily cap.
+  There is no install-wide ceiling on live scheduled sessions (`../../../design/features/scheduled-runs.md`, "What bounds live sessions").
+- `run_in_progress`, the overlap guard's own reading exposed for the Schedule tab's row.
 - The resume path's target resolution and context ceiling, delivery into a pane already holding the conversation (`when_live = deliver`), and the transient-versus-permanent classification of a refused resume.
 - Message staging - including the attribution header on agent-authored text and how each author's messages may be armed - and the outcome and notification record.
 

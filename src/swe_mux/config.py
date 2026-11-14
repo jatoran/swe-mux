@@ -130,7 +130,7 @@ def is_foreign_host_path(value: str) -> bool:
     return text.casefold().endswith(_WINDOWS_EXECUTABLE_SUFFIXES)
 
 
-SCHEMA_VERSION = 36
+SCHEMA_VERSION = 37
 
 #: The quest log's closed set, capped at three by design rather than by review:
 #: a fourth entry is a change to this tuple and to the frontend registry beside
@@ -1341,15 +1341,17 @@ class Config:
     session_watch_max_minutes: int = 240
     # Scheduled runs. The install-wide master switch is here rather than
     # per-Project because it is the emergency stop: off means no schedule fires
-    # anywhere, whatever any Project opted into. The caps are global for the same
-    # reason spend limits are - what a scheduled fleet may cost this machine is
-    # not a per-repository decision.
+    # anywhere, whatever any Project opted into.
+    #
+    # There is deliberately no install-wide ceiling on live scheduled sessions.
+    # `scheduled_runs_max_concurrent` existed until schema 37 and counted every
+    # schedule-started pane that had not exited - finished and idle ones included,
+    # because nothing ends an agent session automatically - so three open panes
+    # anywhere silently skipped every other schedule on the install. What bounds
+    # accumulation is each schedule's own overlap policy (`skip` by default: one
+    # live session per schedule), which stops a pile-up without one Project's
+    # panes deciding whether another Project's schedule may fire.
     scheduled_runs_enabled: bool = True
-    # How many schedule-started sessions may be alive at once. Unattended agents
-    # that accumulate are the failure mode this bounds: nothing ends an agent
-    # session automatically, so without a ceiling a nightly job on five Projects
-    # is five forgotten panes a week later.
-    scheduled_runs_max_concurrent: int = 3
     # Sweep cadence. Schedules resolve to the minute, so this only decides how
     # promptly a due minute is noticed.
     scheduled_runs_poll_seconds: float = 5.0
@@ -1357,24 +1359,18 @@ class Config:
     # "has this been failing all week" is answerable.
     scheduled_run_retention_days: int = 60
     # Agent-authored schedules (`mux.request_schedule`, `schedule_authoring.py`). The
-    # Project's `schedule_grant` decides whether an agent may arm a schedule at all;
-    # these bound what it may arm, and every one of them exists because a schedule
-    # outlives the agent that wrote it - which the per-origin spawn budget, counted
-    # while the author is alive, cannot see.
+    # Project's `schedule_grant` decides whether an agent's schedule is armed directly
+    # or waits for a person, and that is the whole authority question.
     #
     # How many schedule requests one agent session may make per hour, in any state.
-    agent_schedule_hourly_budget: int = 6
-    # The most times in any 24 hours an agent's recurring schedule may fire and still
-    # be armed directly at the default `limited` level. Busier ones wait for a person.
-    agent_schedule_daily_fire_limit: int = 2
-    # How many agent-authored schedules may stand in one Project at once, armed or
-    # awaiting approval. The bound on accumulation: a forgotten agent schedule is
-    # standing load, and this is how many of them a Project can collect.
-    agent_schedules_per_project: int = 10
-    # Nothing an agent schedules lives longer than this. A recurring agent schedule
-    # expires after at most this many days (sooner if it asks), and a one-off may be
-    # parked at most this far ahead.
-    agent_schedule_max_days: int = 30
+    # The one brake on an agent author, and it bounds a *looping* one: sixty an hour
+    # is far above what a working agent asks for, and `0` stops agents scheduling
+    # altogether. A frequency line, a forced expiry and a per-Project cap
+    # (`agent_schedule_daily_fire_limit`, `agent_schedule_max_days`,
+    # `agent_schedules_per_project`) existed until schema 37 and were removed: each
+    # refused a schedule its author meant, and an agent's schedule is now bounded by
+    # exactly what a person's is.
+    agent_schedule_hourly_budget: int = 60
     # Phase 14 land queue. The install-wide master switch is here for the same reason
     # the scheduled-runs one is: it is the emergency stop, and off means no branch
     # lands anywhere whatever any Project opted into.
@@ -2045,18 +2041,12 @@ _RANGE_RULES: tuple[_Range, ...] = (
     _Range("agent_spawn_hourly_budget", 0, 1000, ui_message("config.540f08ddd2")),
     _Range("session_watch_max_per_session", 1, 100, ui_message("config.b8557c69da")),
     _Range("session_watch_max_minutes", 1, 24 * 60, ui_message("config.358c2fecec")),
-    _Range("scheduled_runs_max_concurrent", 0, 50, ui_message("config.d4c16255b3")),
     _Range("land_hourly_budget", 0, 1000, ui_message("config.d5fc6fc788")),
     _Range("land_hold_timeout_seconds", 60, 24 * 3600, ui_message("config.0fc2cd551a")),
     _Range("land_verify_memo_seconds", 0, 7 * 24 * 3600, ui_message("config.ff84216d31")),
     _Range("scheduled_runs_poll_seconds", 1, 300, ui_message("config.0b9a023898")),
     _Range("scheduled_run_retention_days", 1, 3650, ui_message("config.fcb95e4671")),
     _Range("agent_schedule_hourly_budget", 0, 1000, ui_message("config.agent_schedule_budget")),
-    _Range(
-        "agent_schedule_daily_fire_limit", 1, 96, ui_message("config.agent_schedule_fire_limit")
-    ),
-    _Range("agent_schedules_per_project", 0, 500, ui_message("config.agent_schedules_cap")),
-    _Range("agent_schedule_max_days", 1, 365, ui_message("config.agent_schedule_max_days")),
     _Range("automation_concurrency", 1, 16, ui_message("config.eb01fdb623")),
     _Range("automation_queue_size", 16, 4096, ui_message("config.06a50be80c")),
     _Range("automation_max_input_tokens", 128, 128000, ui_message("config.58c82bd901")),
@@ -3369,6 +3359,22 @@ def load_config(path: Path | None = None) -> Config:
             legacy_lexicon = raw.get("tts_lexicon")
             if isinstance(legacy_lexicon, dict):
                 cfg.tts_kokoro_lexicon = dict(legacy_lexicon)
+        if source_schema < 37 and raw.get("agent_schedule_hourly_budget") == 6:
+            # Schema 37 raised the hourly agent-schedule budget from 6 to 60, when it
+            # became the only brake on an agent author rather than one of four. Every
+            # config stores every field, so a stored 6 is the old default written back
+            # and not a decision: nothing offered the key before the build that
+            # shipped it at 6, and that build never reached a release. Without this
+            # lift the new default would reach only brand-new installs. Any other
+            # stored value is somebody's choice and is left alone.
+            #
+            # The same schema dropped `scheduled_runs_max_concurrent`,
+            # `agent_schedule_daily_fire_limit`, `agent_schedules_per_project` and
+            # `agent_schedule_max_days`. They need no code here: the field-copy loop
+            # reads only known fields, so a stored value is ignored and the re-save
+            # this migration triggers writes the file without it.
+            cfg.agent_schedule_hourly_budget = 60
+            migrated = True
         if source_schema < 36:
             # The built-in observers became per-Project automations: the
             # install-wide `observer_titler_enabled` and `attention_observers_enabled`

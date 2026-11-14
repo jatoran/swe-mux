@@ -26,7 +26,6 @@ type AutomationConfig={
   automation_max_output_tokens:number;automation_retention_days:number
   project_card_daily_budget:Budget;project_card_max_input_tokens:number;project_card_max_output_tokens:number
   project_card_model:string
-  scheduled_runs_max_concurrent:number
   scheduled_runs_poll_seconds:number;scheduled_run_retention_days:number
   land_hourly_budget:number;land_hold_timeout_seconds:number
   land_retry_verification:boolean;land_verify_memo_seconds:number
@@ -85,7 +84,6 @@ export function AutomationPolicyView({initialSetting,revealToken=0}:{initialSett
     </section>
     <section class="usage-table"><h3 data-heading-message="AutomationPolicyView.19110a1000">{t("AutomationPolicyView.19110a1000")}</h3>
       <p>{t("AutomationPolicyView.28955da325")}</p>
-      <label>{rich("AutomationPolicyView.e8082d5c72", { value1: <input type="number" min="0" max="50" value={draft.scheduled_runs_max_concurrent} onInput={event=>change('scheduled_runs_max_concurrent',Number(event.currentTarget.value))}/> })}</label>
       <label>{rich("AutomationPolicyView.745cdaea3f", { value1: <input type="number" min="1" max="300" value={draft.scheduled_runs_poll_seconds} onInput={event=>change('scheduled_runs_poll_seconds',Number(event.currentTarget.value))}/> })}</label>
       <label>{rich("AutomationPolicyView.6418cabca1", { value1: <input type="number" min="1" max="3650" value={draft.scheduled_run_retention_days} onInput={event=>change('scheduled_run_retention_days',Number(event.currentTarget.value))}/> })}</label>
     </section>

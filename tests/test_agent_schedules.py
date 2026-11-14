@@ -2,11 +2,12 @@
 
 Organised by the three places the rules are enforced:
 
-- **The verdict** (`schedules.fires_per_day`, `schedules.agent_schedule_verdict`) - pure
-  functions of the definition and the Project's `schedule_grant`.
-- **Writing** (`schedule_authoring.ScheduleAuthoringService`) - the bounds persistence
-  needs: lifetime, the per-Project cap, the hourly budget, duplicate suppression, and
-  who may withdraw what.
+- **The verdict** (`schedules.agent_schedule_verdict`) - a pure function of the
+  Project's `schedule_grant`, beside `schedules.fires_per_day`, which measures a
+  trigger for display and decides nothing.
+- **Writing** (`schedule_authoring.ScheduleAuthoringService`) - that an agent's
+  schedule may be whatever a person's may be, plus the hourly request budget, duplicate
+  suppression, and who may withdraw what.
 - **Firing** (`scheduler.ScheduleService`) - the authority re-check, expiry, the
   attributed seed, and a resume of the author's own conversation delivered into the pane
   that already holds it.
@@ -23,6 +24,7 @@ import pytest
 from swe_mux.agent_authority import AUTHORITY_FIELDS, resolve_authority
 from swe_mux.config import Config
 from swe_mux.project_files import (
+    RETIRED_SCHEDULE_GRANTS,
     SCHEDULE_GRANTS,
     parse_project_config,
     serialize_project_config,
@@ -33,6 +35,8 @@ from swe_mux.schedule_store import ScheduleAuthor, ScheduleStore
 from swe_mux.scheduler import ScheduleService, spec_from_row
 from swe_mux.schedules import (
     FREQUENCY_COUNT_CEILING,
+    MAX_EXPIRY_HORIZON_SECONDS,
+    MAX_ONCE_HORIZON_SECONDS,
     ScheduleError,
     agent_schedule_verdict,
     fires_per_day,
@@ -88,39 +92,32 @@ def test_frequency_stops_counting_past_the_ceiling() -> None:
 
 
 def test_the_verdict_at_each_level() -> None:
-    once = parse_spec(spawn_body(trigger_kind="once", run_at=NOW + 600, cron=""), now=NOW)
-    daily = parse_spec(spawn_body(), now=NOW)
-    hourly = parse_spec(spawn_body(cron="0 * * * *"), now=NOW)
-
-    def verdict(level: str, spec: Any, frequency: int, *, opted_in: bool = True) -> Any:
-        return agent_schedule_verdict(
-            level, spec, frequency=frequency, daily_limit=2, opted_in=opted_in
-        )
-
-    assert verdict("limited", once, 1).direct
-    assert verdict("limited", daily, 1).direct
-    held = verdict("limited", hourly, 24)
+    granted = agent_schedule_verdict("granted", opted_in=True)
+    assert granted.direct and granted.reason == ""
+    held = agent_schedule_verdict("draft", opted_in=True)
     assert not held.direct
-    assert "24 times a day" in held.reason and "2 a day" in held.reason
-    assert verdict("granted", hourly, 24).direct
-    assert not verdict("draft", once, 1).direct
+    assert "approve every schedule" in held.reason
     # Not opted in collapses to draft whatever the level, the way an agent spawn does
     # when `session_control` is off: the request still has somewhere to go.
-    assert not verdict("granted", once, 1, opted_in=False).direct
-    # An unknown level fails closed.
-    assert not verdict("bogus", once, 1).direct
+    unopted = agent_schedule_verdict("granted", opted_in=False)
+    assert not unopted.direct
+    assert "opted into scheduled runs" in unopted.reason
+    # An unknown level fails closed, and so does the retired one should it ever reach
+    # the verdict unnormalized.
+    assert not agent_schedule_verdict("bogus", opted_in=True).direct
+    assert not agent_schedule_verdict("limited", opted_in=True).direct
 
 
-def test_the_grant_field_is_three_levels_narrowest_first(tmp_path: Path) -> None:
+def test_the_grant_field_is_two_levels_and_starts_wide(tmp_path: Path) -> None:
     field_spec = AUTHORITY_FIELDS["schedule_grant"]
-    assert field_spec.levels == ("draft", "limited", "granted") == SCHEDULE_GRANTS
-    assert field_spec.builtin == "limited"
+    assert field_spec.levels == ("draft", "granted") == SCHEDULE_GRANTS
+    assert field_spec.builtin == "granted"
     assert field_spec.gated_by == "scheduled_runs"
     root = tmp_path / "repo"
     (root / ".swe-mux").mkdir(parents=True)
     (root / ".swe-mux" / "config.toml").write_text("version = 1\n", encoding="utf-8")
     config = Config(data_dir=tmp_path / "data")
-    assert resolve_authority(config, root, "schedule_grant") == "limited"
+    assert resolve_authority(config, root, "schedule_grant") == "granted"
     (root / ".swe-mux" / "config.toml").write_text("version = 1\nschedule_grant = [[[\n")
     # Corruption resolves to the narrow end, never to the permissive default.
     assert resolve_authority(config, root, "schedule_grant") == "draft"
@@ -131,6 +128,38 @@ def test_the_project_field_round_trips_and_refuses_an_unknown_level() -> None:
     assert parsed["schedule_grant"] == "granted"
     with pytest.raises(ValueError):
         parse_project_config(b'version = 1\nschedule_grant = "sometimes"\n')
+
+
+def test_the_retired_limited_level_still_parses_and_reads_as_granted(tmp_path: Path) -> None:
+    # The file is committed content in somebody's repository. A value that stopped
+    # parsing would make the whole config unreadable, which fails *every* authority
+    # field in that Project closed - so the retired level has to keep loading.
+    stored = b'version = 1\nschedule_grant = "limited"\nspawn_grant = "granted"\n'
+    parsed = parse_project_config(stored)
+    assert parsed["schedule_grant"] == "granted"
+    assert set(RETIRED_SCHEDULE_GRANTS.values()) <= set(SCHEDULE_GRANTS)
+    assert not set(RETIRED_SCHEDULE_GRANTS) & set(SCHEDULE_GRANTS)
+    root = tmp_path / "repo"
+    (root / ".swe-mux").mkdir(parents=True)
+    (root / ".swe-mux" / "config.toml").write_bytes(stored)
+    config = Config(data_dir=tmp_path / "data")
+    assert resolve_authority(config, root, "schedule_grant") == "granted"
+    # The neighbouring field is what proves the config stayed readable.
+    assert resolve_authority(config, root, "spawn_grant") == "granted"
+    # Written back, the retired spelling is gone.
+    assert b"limited" not in serialize_project_config(parsed)
+
+
+def test_an_install_map_naming_the_retired_level_loads_without_it(tmp_path: Path) -> None:
+    config = Config(
+        data_dir=tmp_path / "data",
+        agent_authority_default={"schedule_grant": "limited", "spawn_grant": "draft"},
+        agent_authority_ceiling={"schedule_grant": "limited"},
+    )
+    # Dropped, so the built-in `granted` applies and no ceiling narrows it; the entry
+    # beside it is untouched.
+    assert config.agent_authority_default == {"spawn_grant": "draft"}
+    assert config.agent_authority_ceiling == {}
 
 
 def test_the_new_definition_fields_are_validated() -> None:
@@ -333,7 +362,11 @@ class World:
         return frozenset() if root in self.opted_out else frozenset({"scheduled_runs"})
 
     def _grant(self, root: str) -> str:
-        return self.levels.get(root, "limited")
+        return self.levels.get(root, "granted")
+
+    def require_approval(self, project_id: str = "p1") -> None:
+        """Lower one Project to `draft`, the only level that files a request."""
+        self.levels[self.root(project_id)] = "draft"
 
     async def _enqueue(self, **kwargs: Any) -> dict[str, Any]:
         self.queued.append(kwargs)
@@ -380,18 +413,39 @@ async def test_a_one_off_spawn_is_armed_and_records_its_author(world: World) -> 
     assert "created" in world.events.actions()
 
 
-async def test_a_low_frequency_recurring_schedule_is_armed_and_expires(world: World) -> None:
+async def test_a_recurring_schedule_is_armed_with_no_end_date(world: World) -> None:
     result = await world.ask(cron="0 9,21 * * *")
     assert result["status"] == "scheduled"
     row = await world.store.get(result["schedule_id"])
     assert row is not None
+    assert row["enabled"] is True
     assert row["fires_per_day"] == 2
-    assert row["expires_at"] == pytest.approx(NOW + world.config.agent_schedule_max_days * 86_400)
+    # An end date is the author's choice, as it is for a person: unset means it runs
+    # until it is cancelled, and the result says so.
+    assert row["expires_at"] is None
+    assert result["expires_at"] is None
+    assert "no end date" in result["note"]
     assert row["catch_up"] is False
 
 
-async def test_a_busy_recurring_schedule_waits_for_a_person(world: World) -> None:
-    result = await world.ask(cron="0 * * * *")
+async def test_frequency_is_the_authors_decision(world: World) -> None:
+    # Nothing judges how often an agent's schedule fires. The busiest trigger the
+    # grammar allows is armed directly, with its measured frequency recorded for the
+    # person reading the row.
+    hourly = await world.ask(cron="0 * * * *")
+    assert hourly["status"] == "scheduled"
+    every_five = await world.ask(every_minutes=5, prompt="poll the queue")
+    assert every_five["status"] == "scheduled"
+    row = await world.store.get(every_five["schedule_id"])
+    assert row is not None
+    assert row["enabled"] is True and row["approval_state"] == "granted"
+    assert row["fires_per_day"] == FREQUENCY_COUNT_CEILING + 1
+    assert every_five["fires_per_day"] == f"more than {FREQUENCY_COUNT_CEILING}"
+
+
+async def test_a_draft_project_files_every_agent_schedule_for_a_person(world: World) -> None:
+    world.require_approval()
+    result = await world.ask(cron="0 9 * * *")
     assert result["status"] == "awaiting_approval"
     row = await world.store.get(result["schedule_id"])
     assert row is not None
@@ -399,18 +453,15 @@ async def test_a_busy_recurring_schedule_waits_for_a_person(world: World) -> Non
     assert row["next_fire_at"] is None
     assert row["approval_state"] == "pending"
     assert row["disabled_reason"] == "awaiting_approval"
-    assert "24 times a day" in row["approval_reason"]
+    assert "approve every schedule" in row["approval_reason"]
     assert "requested" in world.events.actions()
-
-
-async def test_the_project_level_decides(world: World) -> None:
-    world.levels[world.root("p1")] = "granted"
-    assert (await world.ask(cron="0 * * * *"))["status"] == "scheduled"
-    world.levels[world.root("p1")] = "draft"
+    # A one-off waits too: `draft` puts a person in front of all of them.
     assert (await world.ask(in_minutes=10, prompt="another"))["status"] == "awaiting_approval"
-    world.levels[world.root("p1")] = "granted"
+
+
+async def test_a_project_that_has_not_opted_in_files_the_request(world: World) -> None:
     world.opted_out.add(world.root("p1"))
-    held = await world.ask(in_minutes=20, prompt="third")
+    held = await world.ask(in_minutes=20)
     assert held["status"] == "awaiting_approval"
     assert "opted into scheduled runs" in held["approval_reason"]
 
@@ -422,19 +473,82 @@ async def test_a_schedule_follows_its_target_projects_rules(world: World) -> Non
     assert result["project_name"] == "Beta"
 
 
-async def test_lifetime_and_horizon_are_bounded(world: World) -> None:
-    max_days = world.config.agent_schedule_max_days
+async def test_an_agents_horizons_are_a_persons_horizons(world: World) -> None:
+    # Far past the 30 days an agent used to be held to, and armed.
+    far = await world.ask(in_minutes=200 * 1440)
+    assert far["status"] == "scheduled"
+    long_lived = await world.ask(cron="0 9 * * *", expires_in_days=300, prompt="long")
+    assert long_lived["expires_at"]["epoch"] == pytest.approx(NOW + 300 * 86_400)
+    shorter = await world.ask(cron="0 9 * * *", expires_in_days=3, prompt="short")
+    assert shorter["expires_at"]["epoch"] == pytest.approx(NOW + 3 * 86_400)
+    assert "expires on its own" in shorter["note"]
+    # What refuses is `parse_spec`, with the codes a person's write gets.
     with pytest.raises(QueueError) as failure:
-        await world.ask(cron="0 9 * * *", expires_in_days=max_days + 1)
-    assert failure.value.code == "invalid_expiry"
+        await world.ask(in_minutes=(MAX_ONCE_HORIZON_SECONDS // 60) + 1440, prompt="too far")
+    assert failure.value.code == "invalid_run_at"
     with pytest.raises(QueueError) as failure:
-        await world.ask(in_minutes=(max_days + 1) * 1440)
-    assert failure.value.code == "beyond_horizon"
+        await world.ask(
+            cron="0 9 * * *",
+            expires_in_days=(MAX_EXPIRY_HORIZON_SECONDS // 86_400) + 1,
+            prompt="too long",
+        )
+    assert failure.value.code == "invalid_expires_at"
+    # A resume keeps its shorter horizon, for the reason it always had: the CLI
+    # prunes transcripts mux does not own.
+    with pytest.raises(QueueError) as failure:
+        await world.ask(action="resume", in_minutes=30 * 1440)
+    assert failure.value.code == "invalid_run_at"
     with pytest.raises(QueueError) as failure:
         await world.ask(at="2001-01-01T09:00")
     assert failure.value.code == "too_soon"
-    shorter = await world.ask(cron="0 9 * * *", expires_in_days=3)
-    assert shorter["expires_at"]["epoch"] == pytest.approx(NOW + 3 * 86_400)
+
+
+async def test_an_end_date_belongs_to_a_recurring_schedule(world: World) -> None:
+    with pytest.raises(QueueError) as failure:
+        await world.ask(in_minutes=30, expires_in_days=2)
+    assert failure.value.code == "invalid_expiry"
+    for bad in (0, -1, True, "soon"):
+        with pytest.raises(QueueError) as failure:
+            await world.ask(cron="0 9 * * *", expires_in_days=bad)
+        assert failure.value.code == "invalid_expiry"
+
+
+async def test_an_agent_chooses_the_overlap_policy_of_its_spawn(world: World) -> None:
+    default = await world.ask(cron="0 9 * * *")
+    kept = await world.store.get(default["schedule_id"])
+    assert kept is not None and kept["overlap"] == "skip"
+    assert "skipped while the session" in default["note"]
+
+    piling = await world.ask(cron="0 9 * * *", overlap="allow", prompt="one pane per run")
+    row = await world.store.get(piling["schedule_id"])
+    assert row is not None and row["overlap"] == "allow"
+    assert "Every fire starts a new session" in piling["note"]
+    # The two differ only in the policy, and are two schedules rather than one retry.
+    assert piling["schedule_id"] != default["schedule_id"]
+
+    with pytest.raises(QueueError) as failure:
+        await world.ask(cron="0 9 * * *", overlap="sometimes", prompt="bad")
+    assert failure.value.code == "invalid_overlap"
+    # A CLI opens a conversation once, so a resume has no `allow` for anybody.
+    with pytest.raises(QueueError) as failure:
+        await world.ask(action="resume", cron="0 9 * * *", overlap="allow")
+    assert failure.value.code == "invalid_overlap"
+
+
+async def test_overlap_allow_starts_a_session_while_the_last_is_still_open(world: World) -> None:
+    skipping = await world.ask(every_minutes=10, prompt="skip")
+    allowing = await world.ask(every_minutes=10, overlap="allow", prompt="allow")
+    world.now += 600
+    first = await world.scheduler.tick(now=world.now)
+    assert sorted(item["outcome"] for item in first) == ["spawned", "spawned"]
+    # Both panes are still open at the next fire. Nothing closes a session, and no
+    # install-wide ceiling exists to stop the second schedule on the first's account.
+    world.now += 600
+    second = await world.scheduler.tick(now=world.now)
+    outcomes = {item["schedule_id"]: item["outcome"] for item in second}
+    assert outcomes[skipping["schedule_id"]] == "skipped"
+    assert outcomes[allowing["schedule_id"]] == "spawned"
+    assert len(world.spawned) == 3
 
 
 async def test_exactly_one_trigger_is_required(world: World) -> None:
@@ -455,30 +569,47 @@ async def test_a_retry_returns_the_schedule_it_already_made(world: World) -> Non
 async def test_a_dry_run_writes_nothing_and_says_what_would_happen(world: World) -> None:
     preview = await world.ask(cron="0 * * * *", dry_run=True)
     assert preview["status"] == "dry_run"
-    assert preview["would"] == "file for approval"
+    assert preview["would"] == "arm"
+    assert preview["approval_reason"] is None
     assert preview["fires_per_day"] == 24
+    assert preview["overlap"] == "skip"
+    assert preview["expires_at"] is None
     assert len(preview["next_fires"]) == 3
+    assert preview["requests_left_this_hour"] == world.config.agent_schedule_hourly_budget - 1
+    world.require_approval()
+    filed = await world.ask(cron="0 * * * *", dry_run=True)
+    assert filed["would"] == "file for approval"
     assert await world.store.list_schedules() == []
 
 
-async def test_the_standing_cap_and_the_hourly_budget(world: World) -> None:
-    world.config.agent_schedules_per_project = 2
-    await world.ask(in_minutes=10, prompt="one")
-    await world.ask(in_minutes=20, prompt="two")
-    with pytest.raises(QueueError) as failure:
-        await world.ask(in_minutes=30, prompt="three")
-    assert failure.value.code == "schedule_cap_reached"
-    assert len(failure.value.payload["standing"]) == 2
+async def test_nothing_caps_how_many_schedules_a_project_holds(world: World) -> None:
+    # More than the ten a Project used to be held to, all armed.
+    for index in range(15):
+        result = await world.ask(in_minutes=10 + index, prompt=f"job {index}")
+        assert result["status"] == "scheduled"
+    assert len(await world.store.list_schedules("p1")) == 15
 
-    world.config.agent_schedules_per_project = 50
+
+async def test_the_hourly_budget_is_the_one_brake_on_an_agent_author(world: World) -> None:
+    assert world.config.agent_schedule_hourly_budget == 60
     world.config.agent_schedule_hourly_budget = 3
-    await world.ask(in_minutes=40, prompt="four")
+    for index in range(3):
+        await world.ask(in_minutes=10 + index, prompt=f"job {index}")
     with pytest.raises(QueueError) as failure:
-        await world.ask(in_minutes=50, prompt="five")
+        await world.ask(in_minutes=50, prompt="one too many")
+    assert failure.value.code == "origin_budget_exhausted"
+    # A dry run meets the same refusal a real call would.
+    with pytest.raises(QueueError) as failure:
+        await world.ask(in_minutes=55, prompt="would it work", dry_run=True)
     assert failure.value.code == "origin_budget_exhausted"
     # Counted from the table, so an hour later the budget has come back.
     world.now += 3601
-    await world.ask(in_minutes=60, prompt="six")
+    await world.ask(in_minutes=60, prompt="after the hour")
+    # Zero is how an install stops agents scheduling altogether, and it says so.
+    world.config.agent_schedule_hourly_budget = 0
+    with pytest.raises(QueueError) as failure:
+        await world.ask(in_minutes=70, prompt="never")
+    assert failure.value.code == "agent_schedules_disabled"
 
 
 async def test_install_off_refuses_rather_than_filing(world: World) -> None:
@@ -536,12 +667,14 @@ async def test_only_the_author_may_cancel(world: World) -> None:
     assert row is not None and row["enabled"] is False and row["disabled_reason"] == "cancelled"
     # The same author, after its pane resumed into a new session, still owns it.
     resumed = FakeSession(FakeRecord(id="pty-resumed", agent_run_id="run_me"))
+    world.require_approval()
     pending = await world.ask(cron="0 * * * *", prompt="hourly")
     withdrawn = await world.authoring.cancel(resumed, pending["schedule_id"])
     assert withdrawn["state"] == "dismissed"
 
 
 async def test_approval_arms_it_tells_the_author_and_cannot_win_twice(world: World) -> None:
+    world.require_approval()
     pending = await world.ask(cron="0 * * * *")
     approved = await world.authoring.decide(pending["schedule_id"], "approve", decided_by="user")
     assert approved["enabled"] is True
@@ -558,14 +691,17 @@ async def test_approval_arms_it_tells_the_author_and_cannot_win_twice(world: Wor
     assert failure.value.code == "already_decided"
 
 
-async def test_dismissal_keeps_the_record_and_frees_the_slot(world: World) -> None:
-    world.config.agent_schedules_per_project = 1
+async def test_dismissal_keeps_the_record(world: World) -> None:
+    world.require_approval()
     pending = await world.ask(cron="0 * * * *")
     dismissed = await world.authoring.decide(pending["schedule_id"], "dismiss", decided_by="user")
     assert dismissed["enabled"] is False
     assert dismissed["approval_state"] == "dismissed"
     assert await world.store.get(pending["schedule_id"]) is not None
-    await world.ask(in_minutes=10, prompt="fits now")
+    # The author is told, in the conversation that asked, and told not to ask again.
+    notice = world.queued[-1]
+    assert notice["solicited_by"] == pending["schedule_id"]
+    assert "dismissed" in notice["body"]
 
 
 async def test_an_approved_one_off_whose_moment_passed_fires_next(world: World) -> None:
@@ -583,10 +719,15 @@ async def test_listing_reports_the_rules_and_filters_to_yours(world: World) -> N
     assert len(listing["schedules"]) == 2
     mine = await world.authoring.list_for_agent(world.caller, {"mine": True})
     assert [item["yours"] for item in mine["schedules"]] == [True]
-    policy = listing["policy"]
-    assert policy["schedule_grant"] == "limited"
-    assert policy["daily_fire_limit"] == world.config.agent_schedule_daily_fire_limit
-    assert policy["slots_left"] == world.config.agent_schedules_per_project - 1
+    # The policy is exactly the facts that still decide something, and no number an
+    # agent would plan around that no longer exists.
+    assert listing["policy"] == {
+        "project_name": "Alpha",
+        "schedule_grant": "granted",
+        "scheduled_runs_opted_in": True,
+        "install_enabled": True,
+        "requests_left_this_hour": world.config.agent_schedule_hourly_budget - 1,
+    }
 
 
 async def test_a_person_editing_an_agent_schedule_vouches_for_it(world: World) -> None:
@@ -597,6 +738,7 @@ async def test_a_person_editing_an_agent_schedule_vouches_for_it(world: World) -
     )
     assert replaced is not None and replaced["approval_state"] == "approved"
     # Editing a pending request is not approving it.
+    world.require_approval()
     pending = await world.ask(cron="0 * * * *", prompt="hourly")
     edited = await world.store.replace(
         pending["schedule_id"], spec=spec, next_fire_at=NOW + 60, now=NOW, fires_per_day=1
@@ -671,9 +813,9 @@ async def test_an_agent_spawn_fires_with_an_attributed_seed(world: World) -> Non
 async def test_lowering_the_level_turns_an_armed_schedule_back_into_a_request(
     world: World,
 ) -> None:
-    world.levels[world.root("p1")] = "granted"
     armed = await world.ask(cron="0 * * * *")
-    world.levels[world.root("p1")] = "limited"
+    assert armed["status"] == "scheduled"
+    world.require_approval()
     await due(world, armed["schedule_id"])
     settled = await world.scheduler.tick(now=world.now)
     assert settled[0]["outcome"] == "skipped"
@@ -686,6 +828,9 @@ async def test_lowering_the_level_turns_an_armed_schedule_back_into_a_request(
 
 
 async def test_an_approved_schedule_is_not_re_judged(world: World) -> None:
+    # Approved while the Project is at `draft`, and fired while it still is: a person's
+    # approval is that person's authority, and the level is not asked again.
+    world.require_approval()
     pending = await world.ask(cron="0 * * * *")
     await world.authoring.decide(pending["schedule_id"], "approve", decided_by="user")
     await due(world, pending["schedule_id"])

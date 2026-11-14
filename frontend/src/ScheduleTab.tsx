@@ -8,11 +8,12 @@ import {
   branchModeFor, branchPointEligible, branchPointPreview, branchPointsEmptyMessage,
   orderedBranchPoints, type BranchPoint, type HistoryBranchPoints,
 } from './branchPoints'
+import type { ProjectScope } from './processFleet'
 import {
   BLOCKED_LABELS, CRON_PRESETS, OUTCOME_LABELS, TARGET_KIND_COPY, absoluteLabel, actionLabel,
-  authorLabel, cadenceLabel, draftFromSchedule, draftToBody, emptyDraft, frequencyLabel,
-  inactiveLabel, isAgentAuthored, isAwaitingApproval, needsAttention, orderSchedules,
-  presetForCron, targetIsMissing, untilLabel,
+  advancedOptionsSet, attentionReason, authorLabel, cadenceLabel, draftFromSchedule, draftToBody,
+  emptyDraft, frequencyLabel, groupByProject, inactiveLabel, isAgentAuthored, isAwaitingApproval,
+  presetForCron, scheduleSections, targetIsMissing, untilLabel,
   type Schedule, type ScheduleDraft, type ScheduleStatus, type ScheduleTargetKind,
   type ScheduleWhenLive,
 } from './schedules'
@@ -27,6 +28,12 @@ import type { LaunchProfile, Project } from './types'
 // modal because the decisions it offers (pause this, run it now, is last night's
 // session still open) are judgements about live sessions, which are legible in the
 // workspace behind the drawer.
+//
+// The list is three sections - what needs the reader, what is armed, and what is off -
+// and a folded row is two lines. Everything a row has to say beyond that waits for the
+// row to be opened, except the one thing it must not hide: that it cannot fire, that it
+// failed, or that an agent is waiting on a decision. A list where every row is quiet is
+// what lets the row with a problem be seen.
 //
 // Two things it deliberately does not do:
 //
@@ -52,9 +59,13 @@ type Props = {
   projects: Project[]
   /** Every enabled launch profile; the editor filters to the chosen harness. */
   profiles: LaunchProfile[]
-  /** '' = every Project. Owned by the caller so the scope survives a tab switch. */
-  scope: string
-  onScope: (scope: string) => void
+  /** '' = every Project, anything else that Project. Already resolved by the caller,
+   *  which owns it so the scope survives a tab switch. */
+  scope: ProjectScope
+  /** `null` hands the scope back: "the Project the drawer sits beside", which follows a
+   *  Project switch. '' asks for every Project, and has to stay distinct from `null` -
+   *  collapsing the two is what once made "All projects" snap straight back. */
+  onScope: (scope: ProjectScope | null) => void
   onOpenSession: (sessionId: string) => void
   /** A resume seeded from elsewhere, opened straight into the editor. Consumed once:
    *  the caller clears it, so re-opening the tab does not reopen the form. */
@@ -78,6 +89,13 @@ export function ScheduleTab({
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState<ScheduleDraft>(emptyDraft)
   const [expanded, setExpanded] = useState<string | null>(null)
+  // A delete takes the run history with it and cannot be undone, so it is two presses
+  // rather than one. Held per row, and dropped when the row folds or anything else is
+  // pressed, so a confirmation never outlives the moment it was asked in.
+  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null)
+  // Paused and finished schedules are a record rather than something to act on, so
+  // they start folded. Per mount on purpose: reopening the tab leads with what is live.
+  const [showOff, setShowOff] = useState(false)
   const generation = useRef(0)
 
   const load = async () => {
@@ -101,7 +119,8 @@ export function ScheduleTab({
     setLoading(true)
     void load()
     // One cheap GET while the tab is open. Nothing here polls the daemon's process
-    // tree or its transcripts, so an open tab costs a query per half minute.
+    // tree or its transcripts, so an open tab costs a query per half minute. There is
+    // no refresh button because there is nothing for one to do that this does not.
     const timer = setInterval(() => void load(), REFRESH_MS)
     // And one more whenever a schedule changes or fires anywhere, so an agent's new
     // request, a decision taken on the phone, or an expiry shows without the wait.
@@ -123,8 +142,9 @@ export function ScheduleTab({
     onSeedConsumed?.()
   }, [seed])
 
-  const ordered = useMemo(() => orderSchedules(schedules), [schedules, uiLocale.value, catalogRevision.value])
-  const attention = useMemo(() => needsAttention(schedules), [schedules, uiLocale.value, catalogRevision.value])
+  const sections = useMemo(() => scheduleSections(schedules), [schedules, uiLocale.value, catalogRevision.value])
+  // The Project the list is scoped to, or - while it shows every Project - the one the
+  // drawer sits beside, which is where a new schedule would be written.
   const activeProject = projects.find(item => item.id === scope) || project
 
   const act = async <T,>(key: string, operation: () => Promise<T>): Promise<T | null> => {
@@ -179,102 +199,81 @@ export function ScheduleTab({
     />
   }
 
-  return <div class="schedule-tab">
-    <div class="schedule-filters">
-      <Dropdown
-        ariaLabel={t("ScheduleTab.b57822813c")}
-        value={scope}
-        onChange={onScope}
-        options={[
-          { value: project?.id || '', label: project ? project.name : t("ScheduleTab.f34c2be0d1"), disabled: !project },
-          { value: '', get label() { return t("ScheduleTab.4b87271b6b") } },
-        ]}
-      />
-      <button title={t("ScheduleTab.beecf40080")} onClick={() => void load()}>{t("ScheduleTab.d6cc0a088c")}</button>
-      <button class="primary" disabled={!scope && !project} onClick={startNew}>{t("ScheduleTab.d74acc791a")}</button>
-    </div>
-    <p class="schedule-summary">
-      {status ? t("ScheduleTab.c3110d0cf4", { armed: status.armed, live_sessions: status.live_sessions, max_concurrent: status.max_concurrent, value4: (status.enabled) ? 'yes' : 'no' }) : t("ScheduleTab.10646fb3fb")}
-      {attention.length ? t("ScheduleTab.78a61e1bb9", { length: attention.length, value2: (attention.length === 1) ? 'yes' : 'no' }) : ''}
-    </p>
-    {/* The install stop is not a row-level condition — it silences every schedule in every
-        Project at once — so it is stated once above the list rather than repeated on each
-        row that happens to be loaded. */}
-    {status && !status.enabled && <CompactGrantFlag id="schedules.install"
-      heading={t("ScheduleTab.b98637f58f")}
-      consequence={t("ScheduleTab.5463ec94b3")}
-      onGranted={load}/>}
-    <div class="schedule-body">
-      {loading && !ordered.length && <p class="schedule-empty">{t("ScheduleTab.10646fb3fb")}</p>}
-      {error && <p class="schedule-error" role="alert">{error}</p>}
-      {!loading && !ordered.length && <p class="schedule-empty">
-        {scope ? t("ScheduleTab.2f5f825f0d") : t("ScheduleTab.beb4d49009")}
-      </p>}
-      {ordered.map(schedule => <section
-        class={`schedule-row ${schedule.enabled ? '' : 'paused'} ${schedule.blocked || targetIsMissing(schedule) ? 'blocked' : ''} ${isAwaitingApproval(schedule) ? 'awaiting' : ''}`}
-        key={schedule.id}
-      >
-        <button
-          class="schedule-heading"
-          aria-expanded={expanded === schedule.id}
-          onClick={() => setExpanded(current => current === schedule.id ? null : schedule.id)}
-        >
+  const toggle = (schedule: Schedule) => {
+    setConfirmingDelete(null)
+    setExpanded(current => current === schedule.id ? null : schedule.id)
+  }
+
+  const openSession = (sessionId: string) => { onOpenSession(sessionId); onDone() }
+
+  // One schedule. Folded, it is two lines: the switch, its name and when it next
+  // fires, then what the trigger is and what it does. A third line appears only for the
+  // row that has something to say - a request to decide, a reason it cannot fire, a
+  // run that failed - which is what lets a problem stand out in a list where every
+  // other row is quiet. Everything else waits for the row to be opened.
+  const row = (schedule: Schedule) => {
+    const open = expanded === schedule.id
+    const pending = isAwaitingApproval(schedule)
+    const missing = targetIsMissing(schedule)
+    // The install-wide stop silences every schedule at once and is stated once, above
+    // the list, with its switch. Repeating it on each row would bury the rows that have
+    // a problem of their own.
+    const blocked = schedule.blocked !== '' && schedule.blocked !== 'install_disabled'
+    const failed = attentionReason(schedule) === 'failed'
+    const confirming = confirmingDelete === schedule.id
+    // A request is not paused: nobody decided to stop it, it is waiting on a decision.
+    // Dimming it like a paused row would make the one row that needs reading the
+    // faintest in the list.
+    return <section
+      class={`schedule-row ${schedule.enabled || pending ? '' : 'paused'} ${blocked || missing ? 'blocked' : ''} ${pending ? 'awaiting' : ''} ${failed ? 'failed' : ''}`}
+      key={schedule.id}
+    >
+      <div class="schedule-line">
+        {/* An agent's pending request has no switch. Arming one is approving it, and
+            that is offered as a button naming the act rather than as a toggle a stray
+            press could flip. */}
+        {pending ? <span class="schedule-switch-gap" aria-hidden="true" /> : <button
+          type="button"
+          role="switch"
+          class="schedule-switch"
+          aria-checked={schedule.enabled}
+          aria-label={t("ScheduleTab.switchLabel", { label: schedule.label })}
+          title={schedule.enabled ? t("ScheduleTab.switchPause") : t("ScheduleTab.switchArm")}
+          disabled={busy !== ''}
+          onClick={() => void act(`arm:${schedule.id}`, () => api('PATCH', `/api/schedules/${schedule.id}`, { enabled: !schedule.enabled }))}
+        ><span /></button>}
+        <button type="button" class="schedule-heading" aria-expanded={open} onClick={() => toggle(schedule)}>
           <span>
             <strong>{schedule.label}</strong>
-            {!scope && <em class="schedule-project">{schedule.project_name}</em>}
+            {/* Said before the next fire is skipped for it, rather than left for the
+                run history to explain afterwards. */}
+            {schedule.run_in_progress && <i
+              class="schedule-open"
+              title={schedule.overlap === 'skip' ? t("ScheduleTab.sessionOpenSkips") : t("ScheduleTab.sessionOpenAllows")}
+            >{t("ScheduleTab.sessionOpen")}</i>}
+            <em class="schedule-when">{schedule.enabled ? untilLabel(schedule.next_fire_at) : inactiveLabel(schedule)}</em>
           </span>
           <small>
             {cadenceLabel(schedule)}
             {' · '}
-            {schedule.enabled ? untilLabel(schedule.next_fire_at) : inactiveLabel(schedule)}
-            {' · '}
             {actionLabel(schedule)}
           </small>
         </button>
-        {/* Who wrote it, when it was not the reader. An agent's schedule carries the
-            authority its Project granted agents, which is worth knowing before pausing
-            or editing it, and its stated reason is the one piece of context a person
-            reviewing it cannot get anywhere else. */}
-        {isAgentAuthored(schedule) && <p class="schedule-author">
-          <span>{authorLabel(schedule)}</span>
-          {schedule.request_reason && <em>{schedule.request_reason}</em>}
-        </p>}
-        {isAwaitingApproval(schedule) && <p class="schedule-approval">
+      </div>
+      {/* Who wrote it and why, on the row itself while it waits: an agent's stated
+          reason is the one piece of context the person deciding cannot get anywhere
+          else. Once decided it moves into the opened row with everything else. */}
+      {pending && <>
+        <p class="schedule-approval">
           <strong>{t("ScheduleTab.approvalHeading")}</strong>
           {' '}
           <small>{schedule.approval_reason}{schedule.trigger_kind !== 'once' ? ` (${frequencyLabel(schedule.fires_per_day)})` : ''}</small>
-        </p>}
-        {/* A resume against a conversation that has been deleted reads armed and can
-            never fire, which is the same lie `blocked` exists to prevent. Said on the
-            row rather than left for the run history, because the next fire that would
-            record it may be a week away. */}
-        {targetIsMissing(schedule) && <p class="schedule-blocked">{t("ScheduleTab.c40ee4fea2")}</p>}
-        {/* Both blocked reasons are switches, and each row offers the one that is holding
-            it: the Project's own opt-in, or the install-wide stop that overrides every
-            Project. The install case previously stated the reason and left the reader to
-            find the switch. */}
-        {schedule.blocked && <p class="schedule-blocked">
-          {BLOCKED_LABELS[schedule.blocked] || schedule.blocked}
-          {' '}
-          {schedule.blocked === 'automation_disabled' && <GrantButton
-            id="project.scheduledRuns" projectId={schedule.project_id} onGranted={load}
-          >{t("ScheduleTab.2d70ba1a2d")}</GrantButton>}
-          {schedule.blocked === 'install_disabled' && <GrantButton
-            id="schedules.install" onGranted={load}
-          >{t("ScheduleTab.e679ca0953")}</GrantButton>}
-        </p>}
-        <div class="schedule-meta">
-          <span title={schedule.last_reason || undefined}>
-            {schedule.last_outcome ? t("ScheduleTab.4040b7c06c", { value1: OUTCOME_LABELS[schedule.last_outcome] || schedule.last_outcome, value2: absoluteLabel(schedule.last_fire_at) }) : t("ScheduleTab.de5f9d00b8")}
-          </span>
-          {schedule.last_session_id && <button
-            class="link"
-            title={t("ScheduleTab.5a8c65ccf7")}
-            onClick={() => { onOpenSession(schedule.last_session_id as string); onDone() }}
-          >{t("ScheduleTab.bf8caf6677")}</button>}
-          {schedule.expires_at && <span class="schedule-expiry">{t("ScheduleTab.endsAt", { when: absoluteLabel(schedule.expires_at) })}</span>}
-        </div>
-        {isAwaitingApproval(schedule) ? <div class="schedule-actions">
+        </p>
+        <p class="schedule-author">
+          <span>{authorLabel(schedule)}</span>
+          {schedule.request_reason && <em>{schedule.request_reason}</em>}
+        </p>
+        <div class="schedule-actions">
           <button
             class="primary"
             disabled={busy !== ''}
@@ -284,49 +283,159 @@ export function ScheduleTab({
             disabled={busy !== ''}
             onClick={() => void act(`decide:${schedule.id}`, () => api('POST', `/api/schedules/${schedule.id}/decide`, { decision: 'dismiss' }))}
           >{t("ScheduleTab.dismiss")}</button>
-          <button disabled={busy !== ''} onClick={() => startEdit(schedule)}>{t("ScheduleTab.262121c537")}</button>
-        </div> : <div class="schedule-actions">
-          <button
-            disabled={busy !== ''}
-            title={t("ScheduleTab.755ae1c9b1")}
-            onClick={() => void act(`run:${schedule.id}`, () => api('POST', `/api/schedules/${schedule.id}/run`))}
-          >{busy === `run:${schedule.id}` ? t("ScheduleTab.407944301e") : t("ScheduleTab.2bb215f2a2")}</button>
-          <button
-            disabled={busy !== ''}
-            onClick={() => void act(`arm:${schedule.id}`, () => api('PATCH', `/api/schedules/${schedule.id}`, { enabled: !schedule.enabled }))}
-          >{schedule.enabled ? t("ScheduleTab.6210c0bf05") : t("ScheduleTab.a83a31320d")}</button>
-          <button disabled={busy !== ''} onClick={() => startEdit(schedule)}>{t("ScheduleTab.262121c537")}</button>
-          <button
-            class="danger"
-            disabled={busy !== ''}
-            onClick={() => void act(`delete:${schedule.id}`, () => api('DELETE', `/api/schedules/${schedule.id}`))}
-          >{t("ScheduleTab.6197595503")}</button>
-        </div>}
-        {expanded === schedule.id && <div class="schedule-detail">
-          {schedule.action === 'resume' && schedule.target && !schedule.target.missing && <p class="schedule-target">
-            <strong>{TARGET_KIND_COPY[schedule.target_kind].label}</strong>
-            <small>
-              {t("ScheduleTab.1770faf36f", { backend: schedule.target.backend, name: schedule.target.name })}
-              {/* Only worth a second line when the two differ, which is exactly when
-                  the pinned row is no longer where the work is. */}
-              {schedule.target_kind === 'latest_of_session'
-                && schedule.target.resolved_run_id !== schedule.target.run_id && t("ScheduleTab.d50db6315d", { resolved_name: schedule.target.resolved_name })}
-              {schedule.context_ceiling_pct > 0 && t("ScheduleTab.4043075b82", { value1: Math.round(schedule.context_ceiling_pct * 100) })}
-            </small>
-          </p>}
-          <p class="schedule-prompt">{schedule.prompt}</p>
-          {schedule.follow_ups.length > 0 && <p class="schedule-followups">{rich("ScheduleTab.0267b83808", { length: schedule.follow_ups.length, value2: (schedule.follow_ups.length === 1) ? 'yes' : 'no' })}</p>}
-          <ol class="schedule-runs">
-            {!schedule.runs.length && <li class="schedule-empty">{t("ScheduleTab.c13e0702db")}</li>}
-            {schedule.runs.map(run => <li key={run.id} class={`schedule-run ${run.outcome}`}>
-              <span>{OUTCOME_LABELS[run.outcome] || run.outcome}</span>
-              <small>{absoluteLabel(run.started_at)}{run.origin === 'manual' ? t("ScheduleTab.c79d3fa09e") : ''}</small>
-              {run.reason && <em title={run.reason}>{run.reason}</em>}
-              {run.session_id && <button class="link" onClick={() => { onOpenSession(run.session_id as string); onDone() }}>{t("ScheduleTab.3f3af1eceb")}</button>}
-            </li>)}
-          </ol>
-        </div>}
-      </section>)}
+        </div>
+      </>}
+      {/* A resume against a conversation that has been deleted reads armed and can
+          never fire, which is the same lie `blocked` exists to prevent. Said on the
+          row rather than left for the run history, because the next fire that would
+          record it may be a week away. */}
+      {missing && <p class="schedule-blocked">{t("ScheduleTab.c40ee4fea2")}</p>}
+      {blocked && <p class="schedule-blocked">
+        {BLOCKED_LABELS[schedule.blocked] || schedule.blocked}
+        {' '}
+        {schedule.blocked === 'automation_disabled' && <GrantButton
+          id="project.scheduledRuns" projectId={schedule.project_id} onGranted={load}
+        >{t("ScheduleTab.2d70ba1a2d")}</GrantButton>}
+      </p>}
+      {failed && <p class="schedule-failed">
+        <span>{t("ScheduleTab.lastFailed", { when: absoluteLabel(schedule.last_fire_at) })}</span>
+        {schedule.last_reason && <em title={schedule.last_reason}>{schedule.last_reason}</em>}
+      </p>}
+      {open && <div class="schedule-detail">
+        <div class="schedule-actions">
+          {confirming ? <>
+            <span class="schedule-confirm">{t("ScheduleTab.deletePrompt")}</span>
+            <button
+              class="danger armed"
+              disabled={busy !== ''}
+              onClick={() => { setConfirmingDelete(null); void act(`delete:${schedule.id}`, () => api('DELETE', `/api/schedules/${schedule.id}`)) }}
+            >{t("ScheduleTab.deleteConfirm")}</button>
+            <button disabled={busy !== ''} onClick={() => setConfirmingDelete(null)}>{t("ScheduleTab.deleteKeep")}</button>
+          </> : <>
+            {!pending && <button
+              disabled={busy !== ''}
+              title={t("ScheduleTab.755ae1c9b1")}
+              onClick={() => void act(`run:${schedule.id}`, () => api('POST', `/api/schedules/${schedule.id}/run`))}
+            >{busy === `run:${schedule.id}` ? t("ScheduleTab.407944301e") : t("ScheduleTab.2bb215f2a2")}</button>}
+            <button disabled={busy !== ''} onClick={() => startEdit(schedule)}>{t("ScheduleTab.262121c537")}</button>
+            <button
+              class="danger"
+              disabled={busy !== ''}
+              onClick={() => setConfirmingDelete(schedule.id)}
+            >{t("ScheduleTab.6197595503")}</button>
+          </>}
+        </div>
+        <dl class="schedule-facts">
+          {schedule.enabled && !!schedule.next_fire_at && <div>
+            <dt>{t("ScheduleTab.factNext")}</dt>
+            <dd>{absoluteLabel(schedule.next_fire_at)}</dd>
+          </div>}
+          <div>
+            <dt>{t("ScheduleTab.factLast")}</dt>
+            <dd>
+              <span title={schedule.last_reason || undefined}>
+                {schedule.last_outcome ? t("ScheduleTab.4040b7c06c", { value1: OUTCOME_LABELS[schedule.last_outcome] || schedule.last_outcome, value2: absoluteLabel(schedule.last_fire_at) }) : t("ScheduleTab.de5f9d00b8")}
+              </span>
+              {schedule.last_session_id && <button
+                class="link"
+                title={t("ScheduleTab.5a8c65ccf7")}
+                onClick={() => openSession(schedule.last_session_id as string)}
+              >{t("ScheduleTab.bf8caf6677")}</button>}
+            </dd>
+          </div>
+          {!!schedule.expires_at && <div>
+            <dt>{t("ScheduleTab.factEnds")}</dt>
+            <dd>{absoluteLabel(schedule.expires_at)}</dd>
+          </div>}
+        </dl>
+        {/* An agent's schedule carries the authority its Project granted agents, which
+            is worth knowing before pausing or editing it. */}
+        {!pending && isAgentAuthored(schedule) && <p class="schedule-author">
+          <span>{authorLabel(schedule)}</span>
+          {schedule.request_reason && <em>{schedule.request_reason}</em>}
+        </p>}
+        {schedule.action === 'resume' && schedule.target && !schedule.target.missing && <p class="schedule-target">
+          <strong>{TARGET_KIND_COPY[schedule.target_kind].label}</strong>
+          <small>
+            {t("ScheduleTab.1770faf36f", { backend: schedule.target.backend, name: schedule.target.name })}
+            {/* Only worth a second line when the two differ, which is exactly when
+                the pinned row is no longer where the work is. */}
+            {schedule.target_kind === 'latest_of_session'
+              && schedule.target.resolved_run_id !== schedule.target.run_id && t("ScheduleTab.d50db6315d", { resolved_name: schedule.target.resolved_name })}
+            {schedule.context_ceiling_pct > 0 && t("ScheduleTab.4043075b82", { value1: Math.round(schedule.context_ceiling_pct * 100) })}
+          </small>
+        </p>}
+        <p class="schedule-prompt">{schedule.prompt}</p>
+        {schedule.follow_ups.length > 0 && <p class="schedule-followups">{rich("ScheduleTab.0267b83808", { length: schedule.follow_ups.length, value2: (schedule.follow_ups.length === 1) ? 'yes' : 'no' })}</p>}
+        <ol class="schedule-runs">
+          {!schedule.runs.length && <li class="schedule-empty">{t("ScheduleTab.c13e0702db")}</li>}
+          {schedule.runs.map(run => <li key={run.id} class={`schedule-run ${run.outcome}`}>
+            <span>{OUTCOME_LABELS[run.outcome] || run.outcome}</span>
+            <small>{absoluteLabel(run.started_at)}{run.origin === 'manual' ? t("ScheduleTab.c79d3fa09e") : ''}</small>
+            {run.reason && <em title={run.reason}>{run.reason}</em>}
+            {run.session_id && <button class="link" onClick={() => openSession(run.session_id as string)}>{t("ScheduleTab.3f3af1eceb")}</button>}
+          </li>)}
+        </ol>
+      </div>}
+    </section>
+  }
+
+  // One Project's rows are a flat list. Every Project's are grouped under the Project
+  // they belong to, in the order the list arrived in, so the Project whose schedule
+  // fires soonest leads and a name is said once instead of on every row.
+  const rows = (items: Schedule[]) => scope
+    ? items.map(row)
+    : groupByProject(items).map(group => <div class="schedule-group" key={group.project_id}>
+        <h5>{group.project_name || group.project_id}</h5>
+        {group.rows.map(row)}
+      </div>)
+
+  const empty = !schedules.length
+
+  return <div class="schedule-tab">
+    <div class="schedule-filters">
+      {/* Two states, so two buttons: one Project or all of them. The first names the
+          Project being shown, and choosing it again after "All" follows the Project
+          the drawer sits beside rather than pinning whichever was active then. */}
+      <div class="schedule-scope" role="group" aria-label={t("ScheduleTab.b57822813c")}>
+        <button
+          type="button"
+          aria-pressed={scope !== ''}
+          disabled={!activeProject}
+          title={activeProject?.name}
+          onClick={() => onScope(null)}
+        >{activeProject ? activeProject.name : t("ScheduleTab.f34c2be0d1")}</button>
+        <button type="button" aria-pressed={scope === ''} onClick={() => onScope('')}>{t("ScheduleTab.4b87271b6b")}</button>
+      </div>
+      <button class="primary" disabled={!scope && !project} onClick={startNew}>{t("ScheduleTab.d74acc791a")}</button>
+    </div>
+    {/* The install stop is not a row-level condition - it silences every schedule in
+        every Project at once - so it is stated once above the list rather than repeated
+        on each row that happens to be loaded. */}
+    {status && !status.enabled && <CompactGrantFlag id="schedules.install"
+      heading={t("ScheduleTab.b98637f58f")}
+      consequence={t("ScheduleTab.5463ec94b3")}
+      onGranted={load}/>}
+    <div class="schedule-body">
+      {loading && empty && <p class="schedule-empty">{t("ScheduleTab.10646fb3fb")}</p>}
+      {error && <p class="schedule-error" role="alert">{error}</p>}
+      {!loading && empty && <p class="schedule-empty">
+        {scope ? t("ScheduleTab.2f5f825f0d") : t("ScheduleTab.beb4d49009")}
+      </p>}
+      {sections.attention.length > 0 && <section class="schedule-section attention">
+        <h4>{t("ScheduleTab.sectionAttention", { count: sections.attention.length })}</h4>
+        {rows(sections.attention)}
+      </section>}
+      {sections.armed.length > 0 && <section class="schedule-section armed">
+        <h4>{t("ScheduleTab.sectionArmed", { count: sections.armed.length })}</h4>
+        {rows(sections.armed)}
+      </section>}
+      {sections.off.length > 0 && <section class="schedule-section off">
+        <h4><button type="button" aria-expanded={showOff} onClick={() => setShowOff(value => !value)}>
+          {t("ScheduleTab.sectionOff", { count: sections.off.length })}
+        </button></h4>
+        {showOff && rows(sections.off)}
+      </section>}
     </div>
   </div>
 }
@@ -453,6 +562,10 @@ function ScheduleEditor({ draft, onDraft, profiles, busy, error, projectName, on
   const [previewError, setPreviewError] = useState('')
   const harnesses = promptDeliveryHarnesses()
   const resuming = draft.action === 'resume'
+  const advancedSet = advancedOptionsSet(draft)
+  // Open from the start when the schedule being edited already uses one of them, and
+  // from then on wherever the person leaves it: closing it by hand is their call.
+  const [advancedOpen, setAdvancedOpen] = useState(advancedSet > 0)
   // Matched from the expression rather than remembered from the click, so an edit that
   // lands back on a preset is recognised and a hand-written one reads as Custom.
   const preset = presetForCron(draft.cron)
@@ -535,22 +648,9 @@ function ScheduleEditor({ draft, onDraft, profiles, busy, error, projectName, on
       value={draft.run_at_local}
       onInput={event => change('run_at_local', event.currentTarget.value)}
     /> })}</label>}
-    <label>{rich("ScheduleTab.5a784e199d", { value1: <em>{t("ScheduleTab.ec91fdd925")}</em>, value2: <input
-      value={draft.timezone}
-      spellcheck={false}
-      placeholder={t("ScheduleTab.49144769a4")}
-      onInput={event => change('timezone', event.currentTarget.value)}
-    />, value3: <small>{t("ScheduleTab.1dbfa8e49a")}</small> })}</label>
     <p class={`schedule-preview ${previewError ? 'bad' : ''}`}>
       {previewError || (fires.length ? t("ScheduleTab.634d8b810d", { value1: fires.slice(0, 3).map(absoluteLabel).join(' · ') }) : t("ScheduleTab.e58b9f1484"))}
     </p>
-    {/* An end date belongs to a recurring trigger: a one-off ends by firing. Agents'
-        recurring schedules always carry one, and a person may set or clear it here. */}
-    {draft.trigger_kind !== 'once' && <label>{rich("ScheduleTab.endsField", { value1: <em>{t("ScheduleTab.ec91fdd925")}</em>, value2: <input
-      type="datetime-local"
-      value={draft.expires_local}
-      onInput={event => change('expires_local', event.currentTarget.value)}
-    />, value3: <small>{t("ScheduleTab.endsHint")}</small> })}</label>}
     {/* A resume runs the harness the conversation belongs to, with `--resume <id>` as
         its arguments, in the Project root the conversation resolves from. The daemon
         refuses a backend or a profile on one rather than ignoring it, so offering
@@ -574,6 +674,30 @@ function ScheduleEditor({ draft, onDraft, profiles, busy, error, projectName, on
       placeholder={t("ScheduleTab.modelPlaceholder")}
       onInput={event => change('model', event.currentTarget.value)}
     />, value3: <small>{t("ScheduleTab.modelHint")}</small> })}</label>}
+    {/* What, when and who lead the form; everything a schedule works without is folded
+        here. The fold says how many of its options are set and opens itself when any
+        is, because an option that is set and out of sight is how a schedule surprises
+        the person who wrote it. */}
+    <details
+      class="schedule-advanced"
+      open={advancedOpen}
+      onToggle={event => setAdvancedOpen(event.currentTarget.open)}
+    >
+    <summary>{t("ScheduleTab.moreOptions", { count: advancedSet, set: advancedSet > 0 ? 'yes' : 'no' })}</summary>
+    <div class="schedule-advanced-body">
+    <label>{rich("ScheduleTab.5a784e199d", { value1: <em>{t("ScheduleTab.ec91fdd925")}</em>, value2: <input
+      value={draft.timezone}
+      spellcheck={false}
+      placeholder={t("ScheduleTab.49144769a4")}
+      onInput={event => change('timezone', event.currentTarget.value)}
+    />, value3: <small>{t("ScheduleTab.1dbfa8e49a")}</small> })}</label>
+    {/* An end date belongs to a recurring trigger: a one-off ends by firing. It is
+        the author's choice for a person and an agent alike, and empty means none. */}
+    {draft.trigger_kind !== 'once' && <label>{rich("ScheduleTab.endsField", { value1: <em>{t("ScheduleTab.ec91fdd925")}</em>, value2: <input
+      type="datetime-local"
+      value={draft.expires_local}
+      onInput={event => change('expires_local', event.currentTarget.value)}
+    />, value3: <small>{t("ScheduleTab.endsHint")}</small> })}</label>}
     <label>{rich("ScheduleTab.2bd076e3aa", { value1: <em>{t("ScheduleTab.ec91fdd925")}</em>, value2: <input
       value={draft.session_name}
       maxLength={80}
@@ -620,6 +744,8 @@ function ScheduleEditor({ draft, onDraft, profiles, busy, error, projectName, on
         onClick={() => change('follow_ups', [...draft.follow_ups, ''])}
       >{t("ScheduleTab.bef78f4933")}</button>}
     </fieldset>
+    </div>
+    </details>
     <div class="schedule-editor-actions">
       <button type="button" onClick={onCancel}>{t("ScheduleTab.19766ed6cc")}</button>
       {/* A fork schedule with no chosen point has nothing to cut at, and the daemon

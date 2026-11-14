@@ -4556,48 +4556,96 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .processes-footnote button:hover{background:var(--panel)}
 :where(:root[data-workspace-layout="mobile"]) .processes-footnote button{min-height:38px}
 /* Schedule tab: the same column shape as Processes, because it answers the same question
-   one step later. Rows are collapsed to label + cadence + countdown; the prompt and the run
-   history open on demand, since a column this narrow cannot show five schedules at once with
-   their bodies expanded. */
+   one step later. The list is three sections - what needs the reader, what is armed, what is
+   off - and a folded row is two lines: its switch, name and countdown, then its cadence and
+   what it does. Everything else opens on demand, since a column this narrow cannot show five
+   schedules at once with their bodies expanded, and a list where every row is quiet is what
+   lets the row with a problem be seen. */
 .schedule-tab{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
-.schedule-filters{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;padding:6px 9px;border-bottom:1px solid var(--line)}
-.schedule-filters select,.schedule-filters .dropdown-trigger{min-width:0;height:calc(30px*var(--ui-scale));padding:0 7px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
-.schedule-filters select:focus,.schedule-filters .dropdown-trigger:focus{outline:0;border-color:var(--green)}
-.schedule-filters button{min-height:calc(30px*var(--ui-scale));padding:0 9px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font:inherit;cursor:pointer}
-.schedule-filters button:hover{color:var(--text)}
+.schedule-filters{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:6px 9px;border-bottom:1px solid var(--line)}
+.schedule-filters button{min-width:0;min-height:calc(30px*var(--ui-scale));padding:0 9px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font:inherit;cursor:pointer}
+.schedule-filters button:hover:not(:disabled){color:var(--text)}
+.schedule-filters button:disabled{opacity:.5;cursor:default}
 .schedule-filters button.primary{border-color:var(--green);color:var(--text)}
-.schedule-summary{flex:none;margin:0;padding:5px 9px;border-bottom:1px solid var(--line);background:var(--panel2);color:var(--muted);font-size:8px}
+/* One Project or all of them: two states, so two buttons sharing a border rather than a
+   dropdown holding two options. The pressed one is the scope being shown. */
+.schedule-scope{min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto}
+.schedule-scope button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.schedule-scope button+button{margin-left:-1px}
+.schedule-scope button[aria-pressed="true"]{position:relative;border-color:var(--green);background:var(--bg);color:var(--text)}
 .schedule-body{flex:1 1 auto;min-height:0;overflow:auto}
 .schedule-empty{padding:14px 10px;color:var(--muted);font-size:9px;line-height:1.5;text-align:center}
 .schedule-error{margin:0;padding:7px 9px;border-bottom:1px solid var(--line);color:var(--red,#e06c75);font-size:9px}
+.schedule-tab button.link{padding:0;border:0;background:transparent;color:var(--green);font:inherit;font-size:8px;text-decoration:underline;cursor:pointer}
+.schedule-section>h4{margin:0;padding:5px 9px;border-bottom:1px solid var(--line);background:var(--panel2);color:var(--muted);font-size:8px;font-weight:400;letter-spacing:.06em;text-transform:uppercase}
+.schedule-section.attention>h4{color:var(--amber)}
+/* Paused and finished schedules are a record rather than something to act on, so their
+   section is a fold and starts closed. */
+.schedule-section>h4>button{width:100%;display:flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;cursor:pointer}
+.schedule-section>h4>button:hover{color:var(--text)}
+.schedule-section>h4>button::before{content:'';flex:none;border-left:4px solid currentColor;border-top:3px solid transparent;border-bottom:3px solid transparent;transition:transform .12s}
+.schedule-section>h4>button[aria-expanded="true"]::before{transform:rotate(90deg)}
+/* In the every-Project view a Project's name is said once, over its rows, instead of on
+   each of them. */
+.schedule-group>h5{margin:0;padding:6px 9px 1px;color:var(--muted);font-size:8px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .schedule-row{border-bottom:1px solid var(--line)}
-.schedule-row.paused{opacity:.7}
-/* A schedule that cannot fire is marked at the row, not only in a summary line: the whole
-   failure mode this surface exists to prevent is an armed-looking row that is inert. */
-.schedule-row.blocked{border-left:2px solid var(--red,#e06c75)}
-.schedule-heading{width:100%;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:3px;border:0;background:transparent;color:var(--text);padding:7px 9px 4px;text-align:left;cursor:pointer}
-.schedule-heading:hover,.schedule-heading:focus-visible{background:var(--panel2)}
-.schedule-heading>span{min-width:0;display:flex;align-items:center;gap:6px;max-width:100%}
-.schedule-heading strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;font-weight:500}
-.schedule-heading small{color:var(--muted);font-size:8px}
-.schedule-project{font-style:normal;padding:0 4px;border:1px solid var(--line);border-radius:8px;font-size:8px;color:var(--muted)}
-.schedule-blocked{margin:0;padding:0 9px 5px;color:var(--red,#e06c75);font-size:8px;line-height:1.5}
-.schedule-blocked button{margin-left:6px}
+.schedule-row.paused .schedule-heading{opacity:.7}
+/* A schedule that cannot fire is marked at the row: the whole failure mode this surface
+   exists to prevent is an armed-looking row that is inert. A failed run is marked the same
+   way, because it is the other thing a quiet list must not hide. */
+.schedule-row.blocked,.schedule-row.failed{border-left:2px solid var(--red,#e06c75)}
 /* An agent's request waiting on the reader: marked like a blocked row, in the attention
    colour rather than the failure one, because nothing is wrong - it is waiting on a yes. */
-.schedule-row.awaiting{border-left:2px solid var(--amber);opacity:1}
+.schedule-row.awaiting{border-left:2px solid var(--amber)}
+.schedule-line{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch}
+/* The switch is its own control beside the heading, never inside it: arming and opening are
+   different acts, and a toggle nested in the row's fold would do both on one press. */
+.schedule-switch{flex:none;display:flex;align-items:center;justify-content:center;width:calc(40px*var(--ui-scale));padding:0;border:0;background:transparent;cursor:pointer}
+.schedule-switch-gap{width:9px}
+.schedule-switch>span{position:relative;width:22px;height:12px;border:1px solid var(--line);border-radius:7px;background:var(--bg);transition:border-color .12s}
+.schedule-switch>span::after{content:'';position:absolute;top:1px;left:1px;width:8px;height:8px;border-radius:50%;background:var(--muted);transition:transform .12s,background .12s}
+.schedule-switch[aria-checked="true"]>span{border-color:var(--green)}
+.schedule-switch[aria-checked="true"]>span::after{transform:translateX(10px);background:var(--green)}
+.schedule-switch:hover:not(:disabled)>span{border-color:var(--text)}
+.schedule-switch:focus-visible{outline:0}
+.schedule-switch:focus-visible>span{outline:1px solid var(--green);outline-offset:2px}
+.schedule-switch:disabled{cursor:default;opacity:.6}
+.schedule-heading{min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:2px;border:0;background:transparent;color:var(--text);padding:6px 9px 6px 0;text-align:left;cursor:pointer}
+.schedule-heading:hover,.schedule-heading:focus-visible{background:var(--panel2)}
+.schedule-heading>span{min-width:0;display:flex;align-items:baseline;gap:6px}
+.schedule-heading strong{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;font-weight:500}
+.schedule-when{flex:none;margin-left:auto;font-style:normal;color:var(--text);font-size:8px;white-space:nowrap}
+.schedule-row.paused .schedule-when,.schedule-row.awaiting .schedule-when{color:var(--muted)}
+.schedule-open{flex:none;padding:0 4px;border:1px solid var(--green);border-radius:8px;font-style:normal;color:var(--green);font-size:7px;white-space:nowrap}
+.schedule-heading small{color:var(--muted);font-size:8px;line-height:1.4;overflow-wrap:anywhere}
+/* Whatever a row says under its two lines starts where its name does. */
+.schedule-row>p,.schedule-row>.schedule-actions{padding-left:calc(40px*var(--ui-scale))}
+.schedule-row.awaiting>p,.schedule-row.awaiting>.schedule-actions{padding-left:9px}
+.schedule-blocked{margin:0;padding:0 9px 5px;color:var(--red,#e06c75);font-size:8px;line-height:1.5}
+.schedule-blocked button{margin-left:6px}
+.schedule-failed{margin:0;padding:0 9px 5px;display:flex;flex-wrap:wrap;gap:6px;color:var(--red,#e06c75);font-size:8px;line-height:1.5}
+.schedule-failed em{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;color:var(--muted)}
 .schedule-author{margin:0;padding:0 9px 4px;display:flex;flex-wrap:wrap;gap:6px;color:var(--muted);font-size:8px;line-height:1.5}
 .schedule-author em{min-width:0;color:var(--text);overflow-wrap:anywhere}
 .schedule-approval{margin:0;padding:0 9px 5px;color:var(--amber);font-size:8px;line-height:1.5;overflow-wrap:anywhere}
 .schedule-approval strong{font-weight:500}
 .schedule-approval small{color:var(--muted);font-size:8px}
-.schedule-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 9px 5px;color:var(--muted);font-size:8px}
-.schedule-actions button.primary{border-color:var(--green);color:var(--text)}
-.schedule-actions{display:flex;flex-wrap:wrap;gap:5px;padding:0 9px 7px}
+.schedule-actions{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:0 9px 7px}
 .schedule-actions button{min-height:24px;padding:0 7px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:8px;cursor:pointer}
+.schedule-actions button.primary{border-color:var(--green);color:var(--text)}
 .schedule-actions button:hover:not(:disabled){background:var(--panel2);color:var(--text)}
-.schedule-actions button.danger:hover:not(:disabled){border-color:var(--red,#e06c75);color:var(--red,#e06c75)}
-.schedule-detail{padding:0 9px 8px;border-top:1px solid var(--line)}
+.schedule-actions button.danger:hover:not(:disabled),.schedule-actions button.danger.armed{border-color:var(--red,#e06c75);color:var(--red,#e06c75)}
+.schedule-actions button:disabled{opacity:.5;cursor:default}
+/* A delete takes the run history with it, so it asks once more, in the row, in words. */
+.schedule-confirm{flex:1 0 100%;color:var(--text);font-size:8px;line-height:1.5}
+.schedule-detail{padding:7px 9px 8px calc(40px*var(--ui-scale));border-top:1px solid var(--line)}
+.schedule-row.awaiting .schedule-detail{padding-left:9px}
+.schedule-detail>.schedule-actions{padding:0 0 7px}
+.schedule-detail>.schedule-author{padding:0 0 4px}
+.schedule-facts{margin:0 0 6px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;font-size:8px;line-height:1.5}
+.schedule-facts>div{display:contents}
+.schedule-facts dt{color:var(--muted)}
+.schedule-facts dd{min-width:0;margin:0;display:flex;flex-wrap:wrap;gap:6px;color:var(--text);overflow-wrap:anywhere}
 .schedule-prompt{margin:6px 0;color:var(--text);font-size:9px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
 .schedule-followups{margin:0 0 6px;color:var(--muted);font-size:8px}
 .schedule-runs{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px}
@@ -4626,6 +4674,13 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .schedule-editor label.schedule-check{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px}
 .schedule-editor label.schedule-check input{flex:none}
 .schedule-editor label.schedule-check small{flex:1 0 100%;min-width:0}
+/* What a schedule works without, folded under what, when and who. The summary reads as
+   one more field label and says how many of its options are set, so closing it cannot hide
+   a decision. */
+.schedule-advanced>summary{padding:2px 0;color:var(--muted);font-size:9px;cursor:pointer}
+.schedule-advanced>summary:hover,.schedule-advanced[open]>summary{color:var(--text)}
+.schedule-advanced-body{display:flex;flex-direction:column;gap:8px;padding-top:8px}
+:where(:root[data-workspace-layout="mobile"]) .schedule-advanced>summary{min-height:38px;display:flex;align-items:center;gap:6px}
 .schedule-preview{margin:0;padding:5px 7px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font-size:8px;line-height:1.5}
 .schedule-preview.bad{border-color:var(--red,#e06c75);color:var(--red,#e06c75)}
 .schedule-followup-editor{display:flex;flex-direction:column;gap:6px;margin:0;padding:7px;border:1px solid var(--line)}
@@ -4658,8 +4713,15 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .schedule-editor label.schedule-branch-point small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .schedule-editor label.schedule-branch-point.active{border-color:var(--green);background:var(--panel2)}
 .schedule-editor label.schedule-branch-point.blocked{opacity:.45;cursor:default}
-:where(:root[data-workspace-layout="mobile"]) .schedule-filters select,:where(:root[data-workspace-layout="mobile"]) .schedule-filters button,:where(:root[data-workspace-layout="mobile"]) .schedule-filters .dropdown-trigger{height:calc(38px*var(--ui-scale));min-height:calc(38px*var(--ui-scale))}
-:where(:root[data-workspace-layout="mobile"]) .schedule-heading{min-height:48px}
+:where(:root[data-workspace-layout="mobile"]) .schedule-filters button{height:calc(38px*var(--ui-scale));min-height:calc(38px*var(--ui-scale))}
+:where(:root[data-workspace-layout="mobile"]) .schedule-heading{min-height:48px;justify-content:center}
+/* The switch keeps its drawn size and grows the area that answers a thumb. It follows
+   --ui-scale like its desktop width, and never drops under a 44 px target when that scale
+   is below one. */
+:where(:root[data-workspace-layout="mobile"]) .schedule-switch{width:max(44px,calc(48px*var(--ui-scale)));min-height:48px}
+:where(:root[data-workspace-layout="mobile"]) .schedule-row>p,:where(:root[data-workspace-layout="mobile"]) .schedule-row>.schedule-actions,:where(:root[data-workspace-layout="mobile"]) .schedule-detail{padding-left:max(44px,calc(48px*var(--ui-scale)))}
+:where(:root[data-workspace-layout="mobile"]) .schedule-row.awaiting>p,:where(:root[data-workspace-layout="mobile"]) .schedule-row.awaiting>.schedule-actions,:where(:root[data-workspace-layout="mobile"]) .schedule-row.awaiting .schedule-detail{padding-left:9px}
+:where(:root[data-workspace-layout="mobile"]) .schedule-section>h4>button{min-height:38px}
 :where(:root[data-workspace-layout="mobile"]) .schedule-actions button,:where(:root[data-workspace-layout="mobile"]) .schedule-followup-editor button{min-height:38px}
 :where(:root[data-workspace-layout="mobile"]) .schedule-editor-actions button{min-height:42px}
 :where(:root[data-workspace-layout="mobile"]) .schedule-editor label.schedule-branch-point{min-height:44px}

@@ -30,8 +30,12 @@ What this module owns is the decision to fire, and every guard around it:
   a nightly job becomes a fleet of forgotten panes burning subscription quota.
   A resume has no other option: a CLI opens a conversation once, so `allow` is
   refused at write time rather than discovered as a nightly skip.
-- **Caps.** A per-schedule daily cap and an install-wide concurrency cap, both
-  checked at fire time rather than trusted from the definition.
+  This is the only bound on how many scheduled sessions are alive at once, and it
+  is per schedule on purpose. An install-wide ceiling existed and was removed: it
+  counted panes that had finished and were merely still open, so a few idle panes
+  in one Project silently stopped every schedule in every other.
+- **Daily cap.** An optional per-schedule cap, checked at fire time rather than
+  trusted from the definition.
 - **Enablement.** The Project must have opted into the `scheduled_runs`
   automation, and the install-wide switch must be on. Permission is checked at
   every fire, not at write time, so revoking it takes effect immediately.
@@ -79,7 +83,6 @@ from .schedules import (
     FollowUp,
     ScheduleSpec,
     agent_schedule_verdict,
-    fires_per_day,
     first_occurrence,
     next_occurrence,
     occurrence_key,
@@ -106,7 +109,6 @@ REASON_LABELS = {
     "automation_disabled": "this Project has not opted into scheduled runs",
     "overlap": "the previous run's session is still live",
     "daily_cap": "this schedule reached its daily run cap",
-    "concurrency_cap": "too many scheduled sessions are already running",
     "missed_window": "the daemon was not running when this was due",
     "target_missing": "the conversation this schedule resumes has no History entry any more",
     "history_unavailable": "history is not available to this daemon",
@@ -439,7 +441,7 @@ class ScheduleService:
         if "scheduled_runs" not in enabled:
             return "skipped", REASON_LABELS["automation_disabled"], None, 0
 
-        if (withheld := await self._agent_authority(schedule, spec, project, moment, origin)):
+        if (withheld := await self._agent_authority(schedule, project, moment, origin)):
             return "skipped", withheld, None, 0
 
         cap = int(spec.daily_run_cap or 0)
@@ -450,9 +452,9 @@ class ScheduleService:
                 return "skipped", REASON_LABELS["daily_cap"], None, 0
 
         # A resume that may deliver into an open conversation is decided before the
-        # overlap and concurrency guards, because both exist to stop a schedule
-        # *opening* a pane - and delivering opens none. The overlap guard is the coarse
-        # version of a question `claim_refusal` answers exactly for a resume.
+        # overlap guard, because that guard exists to stop a schedule *opening* a
+        # pane - and delivering opens none. The overlap guard is the coarse version
+        # of a question `claim_refusal` answers exactly for a resume.
         delivering = spec.action == "resume" and spec.when_live == "deliver"
         if delivering and (early := await self._deliver_if_live(schedule, spec, run)):
             return early
@@ -463,11 +465,6 @@ class ScheduleService:
             and self._session_live(schedule.get("last_session_id"))
         ):
             return "skipped", REASON_LABELS["overlap"], None, 0
-
-        concurrent = await self._live_scheduled_sessions()
-        limit = int(getattr(self.config, "scheduled_runs_max_concurrent", 2))
-        if limit and len(concurrent) >= limit:
-            return "skipped", REASON_LABELS["concurrency_cap"], None, 0
 
         if spec.action == "resume":
             return await self._resume(schedule, spec, run, project=project, moment=moment)
@@ -519,7 +516,6 @@ class ScheduleService:
     async def _agent_authority(
         self,
         schedule: dict[str, Any],
-        spec: ScheduleSpec,
         project: Any,
         moment: float,
         origin: str,
@@ -529,9 +525,8 @@ class ScheduleService:
         A person's schedule, and an agent's a person approved, carry that person's
         authority and are never re-judged. One an agent armed under its Project's
         grant is judged against the grant as it stands *now*: a Project lowered to
-        `draft` - or an install that lowered the daily limit - turns it back into a
-        pending request in the Fleet Queue, rather than letting it keep firing on an
-        authority nobody would grant it today.
+        `draft` turns it back into a pending request in the Fleet Queue, rather than
+        letting it keep firing on an authority nobody would grant it today.
 
         A manual Run now is a person's own press and is never withheld here.
         """
@@ -547,15 +542,8 @@ class ScheduleService:
         if self._schedule_grant is None:
             return None
         level = self._schedule_grant(str(project.root))
-        frequency = int(schedule.get("fires_per_day") or 0) or fires_per_day(spec, now=moment)
-        verdict = agent_schedule_verdict(
-            level,
-            spec,
-            frequency=frequency,
-            daily_limit=int(getattr(self.config, "agent_schedule_daily_fire_limit", 2)),
-            # The opt-in was checked a moment ago by the caller, with its own reason.
-            opted_in=True,
-        )
+        # The opt-in was checked a moment ago by the caller, with its own reason.
+        verdict = agent_schedule_verdict(level, opted_in=True)
         if verdict.direct:
             return None
         updated = await self.store.set_approval(
@@ -932,12 +920,14 @@ class ScheduleService:
             return False
         return str(getattr(session.record, "state", "")) not in {"exited", "crashed"}
 
-    async def _live_scheduled_sessions(self) -> list[str]:
-        return [
-            session_id
-            for session_id in await self.store.active_sessions()
-            if self._session_live(session_id)
-        ]
+    def run_in_progress(self, schedule: dict[str, Any]) -> bool:
+        """Whether the session this schedule last started is still open.
+
+        The same reading the overlap guard takes, exposed so the Schedule tab can say
+        "still open" on the row *before* the next fire is skipped for it, rather than
+        leaving the reader to find that out from a run row afterwards.
+        """
+        return self._session_live(schedule.get("last_session_id"))
 
     # ------------------------------------------------------------- lifecycle
 
@@ -974,11 +964,8 @@ class ScheduleService:
 
     async def status(self) -> dict[str, Any]:
         schedules = await self.store.list_schedules()
-        live = await self._live_scheduled_sessions()
         return {
             "enabled": bool(getattr(self.config, "scheduled_runs_enabled", True)),
             "total": len(schedules),
             "armed": sum(1 for item in schedules if item.get("enabled")),
-            "live_sessions": len(live),
-            "max_concurrent": int(getattr(self.config, "scheduled_runs_max_concurrent", 2)),
         }
