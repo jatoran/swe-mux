@@ -503,6 +503,62 @@ def test_enabled_observer_switches_migrate_into_the_default_template(tmp_path: P
     assert "attention_observers_enabled" not in persisted
 
 
+def test_schema_37_drops_the_retired_schedule_limits_and_lifts_the_old_budget(
+    tmp_path: Path,
+) -> None:
+    # Schema 37 removed the install-wide ceiling on live scheduled sessions and three
+    # of the four bounds on agent-authored schedules. A config still naming them must
+    # load, and must be written back without them - a daemon that refused to start
+    # over a limit that no longer exists would be the worst possible upgrade.
+    path = tmp_path / "config.toml"
+    path.write_text(
+        "schema_version = 36\n"
+        "scheduled_runs_max_concurrent = 3\n"
+        "agent_schedule_daily_fire_limit = 2\n"
+        "agent_schedules_per_project = 10\n"
+        "agent_schedule_max_days = 30\n"
+        "agent_schedule_hourly_budget = 6\n"
+        "\n[agent_authority_default]\n"
+        'schedule_grant = "limited"\n'
+        'spawn_grant = "draft"\n',
+        encoding="utf-8",
+    )
+
+    config = load_config(path)
+
+    # A stored 6 is the previous default written back, not a decision, so it is lifted.
+    assert config.agent_schedule_hourly_budget == 60
+    for retired in (
+        "scheduled_runs_max_concurrent",
+        "agent_schedule_daily_fire_limit",
+        "agent_schedules_per_project",
+        "agent_schedule_max_days",
+    ):
+        assert not hasattr(config, retired)
+    # The retired `limited` level is dropped from the install map, so the built-in
+    # `granted` applies; the entry beside it is somebody's decision and survives.
+    assert config.agent_authority_default == {"spawn_grant": "draft"}
+    persisted = tomllib.loads(path.read_text(encoding="utf-8"))
+    assert persisted["schema_version"] == SCHEMA_VERSION
+    assert persisted["agent_schedule_hourly_budget"] == 60
+    assert "scheduled_runs_max_concurrent" not in persisted
+    assert "agent_schedule_daily_fire_limit" not in persisted
+    assert "agent_schedules_per_project" not in persisted
+    assert "agent_schedule_max_days" not in persisted
+    assert persisted["agent_authority_default"] == {"spawn_grant": "draft"}
+
+
+def test_schema_37_leaves_a_chosen_schedule_budget_alone(tmp_path: Path) -> None:
+    # Any value other than the old default is somebody's choice, in either direction.
+    for chosen in (0, 3, 200):
+        path = tmp_path / f"config-{chosen}.toml"
+        path.write_text(
+            f"schema_version = 36\nagent_schedule_hourly_budget = {chosen}\n",
+            encoding="utf-8",
+        )
+        assert load_config(path).agent_schedule_hourly_budget == chosen
+
+
 def test_disabled_observer_switches_are_not_pinned_into_the_template(tmp_path: Path) -> None:
     # Off is the registry's own default, so it is not written down: a Project's
     # later opt-in must not have to fight a template entry nobody chose.

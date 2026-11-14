@@ -4,8 +4,8 @@ A schedule is a *deferred spawn or resume*: the same `SpawnRequest` the Run menu
 builds, plus a trigger and an author. A person's schedule carries their authority,
 exactly as if they had pressed Run later themselves. An agent's schedule carries the
 authority its target Project granted agents (`schedule_grant`), decided by
-`agent_schedule_verdict` - the same grant model an agent's immediate spawn already
-answers to, with persistence bounded on top because a schedule outlives its author.
+`agent_schedule_verdict` - the same two-level grant an agent's immediate spawn already
+answers to.
 
 This module is deliberately pure. It owns the answer to "when does this next
 fire", nothing else: no storage, no spawning, no I/O. `schedule_store.py`
@@ -56,11 +56,12 @@ missed occurrence or records that it was skipped. Either way the window is
 visible; nothing is silently dropped.
 
 **Agent-authored schedules** (`schedule_authoring.py`) are decided here too, because
-the decision is a pure function of the definition and the Project's level:
-`fires_per_day` measures how often a trigger actually fires, and
-`agent_schedule_verdict` says whether an agent may arm it directly or a human has to
-approve it first. Both run at write time and again at every fire, so lowering a
-Project's `schedule_grant` reaches schedules that already exist.
+the decision is a pure function of the Project's level: `agent_schedule_verdict` says
+whether an agent may arm a schedule directly or a human has to approve it first. It
+runs at write time and again at every fire, so lowering a Project's `schedule_grant`
+reaches schedules that already exist. `fires_per_day` measures how often a trigger
+actually fires; it decides nothing, and exists so a person reading a request or a row
+sees a number instead of having to evaluate a cron expression.
 """
 
 from __future__ import annotations
@@ -93,9 +94,8 @@ CUT_MODES: tuple[str, ...] = ("before", "after")
 #: asked for, arriving through the ordinary prompt queue instead of a new pane.
 WHEN_LIVE_POLICIES: tuple[str, ...] = ("skip", "deliver")
 
-#: The three `schedule_grant` levels, narrowest first (`agent_authority.py`).
+#: The two `schedule_grant` levels, narrowest first (`agent_authority.py`).
 SCHEDULE_GRANT_DRAFT = "draft"
-SCHEDULE_GRANT_LIMITED = "limited"
 SCHEDULE_GRANT_GRANTED = "granted"
 
 # Bounds. Every one of these is a "a typo must not become a standing cost"
@@ -130,9 +130,9 @@ DEFAULT_CONTEXT_CEILING_PCT = 0.7
 # How far ahead a schedule's end date may be set. A year and a day, so "stop after a
 # year" is expressible without arithmetic about leap years.
 MAX_EXPIRY_HORIZON_SECONDS = 366 * 86_400.0
-# How a trigger's frequency is measured: the most fires inside any rolling 24 hours,
-# over the next eight days. Eight rather than one so a weekday-only or a
-# Monday-heavy expression is judged on its busiest day rather than on today.
+# How a trigger's frequency is measured for display: the most fires inside any rolling
+# 24 hours, over the next eight days. Eight rather than one so a weekday-only or a
+# Monday-heavy expression is described by its busiest day rather than by today.
 FREQUENCY_WINDOW_SECONDS = 86_400.0
 FREQUENCY_HORIZON_SECONDS = 8 * 86_400.0
 # The measurement stops counting past this, which is also what bounds its cost: a
@@ -750,7 +750,7 @@ def parse_spec(body: dict[str, Any], *, now: float | None = None) -> ScheduleSpe
     if not isinstance(cap, int) or isinstance(cap, bool) or cap < 0 or cap > 500:
         raise ScheduleError(
             "invalid_field",
-            "daily_run_cap must be between 0 (the global cap only) and 500",
+            "daily_run_cap must be between 0 (no cap) and 500",
             fields={"daily_run_cap": "must be between 0 and 500"},
         )
     when_live = str(body.get("when_live") or "skip").strip()
@@ -890,34 +890,31 @@ class AgentScheduleVerdict:
     """Whether an agent may arm a schedule itself, and if not, why not.
 
     `reason` is written for the human who will approve it and for the agent that
-    asked, so it names the rule and the number rather than the branch taken.
+    asked, so it names the rule rather than the branch taken.
     """
 
     direct: bool
     reason: str = ""
 
 
-def agent_schedule_verdict(
-    level: str,
-    spec: ScheduleSpec,
-    *,
-    frequency: int,
-    daily_limit: int,
-    opted_in: bool,
-) -> AgentScheduleVerdict:
+def agent_schedule_verdict(level: str, *, opted_in: bool) -> AgentScheduleVerdict:
     """Decide an agent-authored schedule against its Project's `schedule_grant`.
 
+    - ``granted`` (the default): armed directly, whatever its trigger. An agent's
+      schedule is bounded by exactly what a person's is - the trigger grammar, the
+      per-schedule overlap policy, the Project opt-in and the install switch - plus
+      the hourly request budget that stops a looping author
+      (`schedule_authoring.py`).
     - ``draft``: every agent schedule waits for a human.
-    - ``limited`` (the default): a one-off is armed directly, and so is a recurring
-      schedule that fires at most `daily_limit` times in any 24 hours. Anything busier
-      waits for a human, who sees the measured frequency on the card.
-    - ``granted``: armed directly. The install bounds (expiry, the per-Project cap, the
-      hourly budget, the concurrency ceiling) still apply; they are not this verdict.
 
     A Project that has not opted into scheduled runs collapses to ``draft``, the way an
     agent spawn collapses when `session_control` is off: the request still has
     somewhere to go, and approving it is where a person turns the opt-in on. An
     unknown level fails closed to the same place.
+
+    The verdict does not read the definition. A level that judged frequency existed
+    and was retired (`project_files.RETIRED_SCHEDULE_GRANTS`): how often a schedule
+    may fire is the author's decision, for an agent as for a person.
     """
     if not opted_in:
         return AgentScheduleVerdict(
@@ -927,21 +924,6 @@ def agent_schedule_verdict(
         )
     if level == SCHEDULE_GRANT_GRANTED:
         return AgentScheduleVerdict(True)
-    if level == SCHEDULE_GRANT_LIMITED:
-        if not spec.recurring:
-            return AgentScheduleVerdict(True)
-        if frequency <= daily_limit:
-            return AgentScheduleVerdict(True)
-        shown = (
-            f"more than {FREQUENCY_COUNT_CEILING}"
-            if frequency > FREQUENCY_COUNT_CEILING
-            else str(frequency)
-        )
-        return AgentScheduleVerdict(
-            False,
-            f"it fires up to {shown} times a day, and agents may arm a recurring "
-            f"schedule here only up to {daily_limit} a day without approval",
-        )
     return AgentScheduleVerdict(
         False, "this Project asks a person to approve every schedule an agent writes"
     )

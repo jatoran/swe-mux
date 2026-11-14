@@ -131,7 +131,7 @@ def build_app(tmp_path: Path, *, enabled: frozenset[str]) -> tuple[web.Applicati
         config=config,
         events=app[keys.EVENTS],
         automation_gate=gate,
-        schedule_grant=lambda _root: "limited",
+        schedule_grant=lambda _root: "granted",
         history=app[keys.HISTORY],
         enqueue=enqueue,
     )
@@ -239,12 +239,22 @@ async def test_run_now_spawns_and_records_the_run(app_and_spawns) -> None:  # ty
     app, spawned = app_and_spawns
     async with TestClient(TestServer(app)) as client:
         row = await (await client.post("/api/projects/p1/schedules", json=definition())).json()
+        assert row["run_in_progress"] is False
         result = await (await client.post(f"/api/schedules/{row['id']}/run")).json()
         assert result["run"]["outcome"] == "spawned"
         assert result["run"]["origin"] == "manual"
         assert spawned[0]["seed_text"] == "Check the deployment and report."
+        # The session that run started is still open, which is what the next fire's
+        # overlap guard will read, so the row says so before that fire is skipped.
+        assert result["schedule"]["run_in_progress"] is True
         runs = await (await client.get(f"/api/schedules/{row['id']}/runs")).json()
         assert [item["outcome"] for item in runs["runs"]] == ["spawned"]
+        # Closing that session clears it, read live rather than stored.
+        app[keys.SCHEDULES].sessions.sessions["pty-1"].record.state = "exited"
+        listed = await (await client.get("/api/schedules")).json()
+        assert listed["schedules"][0]["run_in_progress"] is False
+        # The status block carries no ceiling: there is none.
+        assert listed["status"] == {"enabled": True, "total": 1, "armed": 1}
 
 
 async def test_a_project_without_the_opt_in_reads_blocked(tmp_path: Path) -> None:

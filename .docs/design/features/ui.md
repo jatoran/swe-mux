@@ -3062,9 +3062,12 @@ The app-wide answer to "what is this", and the recovery path for the tour.
   navigation, and on a phone it cost 40 px of a bar that also has to fit the session name and
   path. The session context menu and the palette still open the inspector directly.
 - **Schedule** is where a Project's scheduled agent runs are written, watched, paused, and run
-  on demand (`scheduled-runs.md`). Rows collapse to label, cadence, and countdown; the prompt
-  and the run history open on demand, because a 380 px column cannot show five schedules with
-  their bodies expanded. Three rules the surface keeps:
+  on demand (`scheduled-runs.md`, "The Schedule tab"). The list is three sections - what needs
+  the reader, what is armed, and what is off and folded - and a row folds to an arm/pause
+  switch, its name, a countdown, its cadence and what it does. The actions, the prompt and the
+  run history open on demand, because a 380 px column cannot show five schedules with their
+  bodies expanded, and a list where every row is quiet is what lets the row with a problem be
+  seen. Three rules the surface keeps:
   **it never computes a fire time** (cron plus a timezone plus daylight saving has one
   implementation, in the daemon, and the editor previews through it, so what is promised before
   saving is what will happen);

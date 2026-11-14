@@ -140,8 +140,8 @@ has to stay sayable, and the file is the only place it can be said.
 - **`scheduled_runs`** gates a capability rather than a read, like `session_control`, so it
   depends on no substrate (`requires ()`) and is off by default. Permission alone starts
   nothing: the schedules themselves are machine-local rows in the daemon's database, so a
-  clone that inherits this opt-in has none of them, and the install-wide switch and
-  concurrency ceiling still bound what does fire (`scheduled-runs.md`).
+  clone that inherits this opt-in has none of them, and the install-wide switch still
+  decides whether anything fires (`scheduled-runs.md`).
 - **Consumer that spends**: `model_narration` and `continuous_title` are the consumers that cost
   model calls. Both, and the `scan_timeline` substrate under them, are also the whole of
   `needs_llm`, so they are exactly what an unverified provider holds back. `model_narration` depends on `attention_ranking`, so with ranking off there is
@@ -316,7 +316,7 @@ already had (`automation.md`, `projects.md`).
 |---|---|---|---|
 | `session_control_grant` | `granted` - acts directly | `draft`: a human approves each | `session_control` |
 | `spawn_grant` | `granted` - creates sessions directly | `draft` | `session_control` |
-| `schedule_grant` | `limited` - arms one-offs and recurring schedules up to the daily fire limit; busier ones wait | `draft`: a human approves each (`granted` arms all) | `scheduled_runs` |
+| `schedule_grant` | `granted` - arms an agent's schedule directly | `draft`: a human approves each | `scheduled_runs` |
 | `land_grant` | `draft` - a human approves each | - (`granted` raises it) | `land_queue` |
 | `land_verify_grant` | `granted` - gate edits made on this machine run | `draft`: every digest is approved by hand | `land_queue` |
 | `interject_grant` | `granted` - may write mid-turn | `off`: waits for the queue | (delivery readiness) |

@@ -741,9 +741,14 @@
   definitions stay machine-local, because a schedule committed to a repository would arm itself
   in every clone and worktree.
   Every schedule is written through `schedule_authoring.py`, for a person and an agent alike.
-  An agent's carries its target Project's `schedule_grant` and the bounds persistence needs
-  (frequency, lifetime, per-Project cap, hourly budget), is re-judged at every fire, and a
-  pending one is the row itself rather than a copy; how its messages are armed follows the
+  An agent's carries its target Project's `schedule_grant` and is otherwise bounded by exactly
+  what a person's is, plus an hourly request budget that stops a looping author. Do not add a
+  limit an agent's schedule meets and a person's does not: a frequency line, a forced expiry and
+  a per-Project cap all shipped and were removed, because each refused a schedule its author
+  meant. Nothing caps live scheduled sessions across the install either; each schedule's overlap
+  policy is the bound, and the install-wide ceiling was removed because it counted finished panes
+  and let one Project's idle sessions stop another's schedules. An agent's schedule is re-judged
+  at every fire, and a pending one is the row itself rather than a copy; how its messages are armed follows the
   receiver-side consent rule in `agent-messaging.md` and must never grow a sender-claimed form.
 - Changing per-project automation opt-in, the enablement dependency graph, or its toggle
   surface: `design/features/automation-enablement.md`,

@@ -7,24 +7,26 @@ granted agents - `schedule_grant`, resolved through the same four layers every o
 agent authority field uses (`agent_authority.py`) - decided by
 `schedules.agent_schedule_verdict`.
 
-What an agent's schedule adds over an agent's immediate spawn is persistence: it keeps
-firing after its author has gone, so the per-origin spawn budget, which is counted
-while the author is alive, cannot bound it. The bounds here are the ones persistence
-needs, and each one is checked at write time *and* again where it can drift:
+An agent's schedule may be anything a person's may be. The definition is validated by
+the same `parse_spec`, so the trigger grammar, the horizons and the overlap policy are
+one set of rules for both authors, and nothing here limits how often an agent's
+schedule fires, how long it lives, or how many of them a Project holds. Bounds of that
+kind existed (a frequency line, a forced expiry, a per-Project cap) and were removed:
+each one refused a schedule its author meant, and none of them protected anything the
+Project's own level does not.
 
-- **Frequency.** At the default `limited` level a one-off is armed directly, and so is a
-  recurring schedule that fires at most `agent_schedule_daily_fire_limit` times in any
-  24 hours, measured over the real occurrences (`schedules.fires_per_day`). Anything
-  busier is written as a pending request a person approves.
-- **Lifetime.** Nothing an agent schedules lives longer than `agent_schedule_max_days`:
-  a recurring one carries an end date, a one-off may be parked at most that far ahead.
-- **Accumulation.** At most `agent_schedules_per_project` agent schedules stand in one
-  Project, armed or pending.
-- **Rate.** At most `agent_schedule_hourly_budget` requests per agent session per hour,
-  counted from the table so the budget survives a daemon restart.
+What is left is authority and one brake:
+
+- **Authority.** The target Project's `schedule_grant` says whether the schedule is
+  armed directly (`granted`, the default) or written as a pending request a person
+  approves (`draft`).
 - **Revocation.** `scheduler.py` re-judges an agent-armed schedule at every fire, so
   lowering the Project's level converts it back into a pending request instead of
   letting it keep the authority it was armed under.
+- **Rate.** At most `agent_schedule_hourly_budget` requests per agent session per hour,
+  counted from the table so the budget survives a daemon restart. This bounds a
+  *looping* author, not a busy one: it is set far above anything a working agent asks
+  for, and it is the only thing between a retry loop and a table of schedules.
 
 A pending request is the schedule row itself (`schedule_store.py`), never a second copy
 of the definition: the Fleet Queue and the Schedule tab both read the row, and
@@ -328,18 +330,10 @@ class ScheduleAuthoringService:
         else:
             project = self._spawn_project(caller, args)
         trigger = self._trigger(args, now=now)
-        recurring = trigger["trigger_kind"] != "once"
-        max_days = int(getattr(self.config, "agent_schedule_max_days", 30))
         body = self._body(args, action=action, trigger=trigger, resume_row=resume_row)
-        if recurring:
-            body["expires_at"] = now + self._lifetime_days(args, max_days) * 86_400.0
-        elif float(trigger["run_at"]) > now + max_days * 86_400.0:
-            raise QueueError(
-                "beyond_horizon",
-                f"an agent may schedule at most {max_days} days ahead on this install; "
-                "pick an earlier time",
-                status=400,
-            )
+        lifetime_days = self._lifetime_days(args, recurring=trigger["trigger_kind"] != "once")
+        if lifetime_days is not None:
+            body["expires_at"] = now + lifetime_days * 86_400.0
         try:
             spec = parse_spec(body, now=now)
         except ScheduleError as exc:
@@ -349,10 +343,7 @@ class ScheduleAuthoringService:
         frequency = fires_per_day(spec, now=now)
         level = self._grant(str(project.root))
         opted_in = "scheduled_runs" in await self._gate(str(project.root))
-        daily_limit = int(getattr(self.config, "agent_schedule_daily_fire_limit", 2))
-        verdict = agent_schedule_verdict(
-            level, spec, frequency=frequency, daily_limit=daily_limit, opted_in=opted_in
-        )
+        verdict = agent_schedule_verdict(level, opted_in=opted_in)
         existing = await self._duplicate(caller, project, spec)
         if existing is not None:
             return await self._agent_view(
@@ -361,7 +352,7 @@ class ScheduleAuthoringService:
                     "was created. Cancel it with cancel_schedule if it is no longer wanted.",
                 },
             )
-        slots = await self._check_capacity(caller, project, dry_run=dry_run, now=now)
+        requests_left = await self._check_budget(caller, now=now)
         fires = [_instant(moment) for moment in upcoming_fires(spec, now=now)]
         if dry_run:
             return {
@@ -374,7 +365,8 @@ class ScheduleAuthoringService:
                 "fires_per_day": frequency,
                 "next_fires": fires,
                 "expires_at": _instant(spec.expires_at),
-                "slots_left": slots,
+                "overlap": spec.overlap,
+                "requests_left_this_hour": requests_left,
                 "note": "Nothing was written. Repeat the call without dry_run to create it.",
             }
         author = ScheduleAuthor(
@@ -400,7 +392,8 @@ class ScheduleAuthoringService:
         )
         log.info(
             "agent_schedule_created schedule_id=%s project_id=%s author_session=%s "
-            "author_run=%s action=%s trigger=%s fires_per_day=%s level=%s verdict=%s",
+            "author_run=%s action=%s trigger=%s fires_per_day=%s overlap=%s expires_at=%s "
+            "level=%s verdict=%s",
             row["id"],
             project.id,
             author.session_id,
@@ -408,6 +401,8 @@ class ScheduleAuthoringService:
             spec.action,
             spec.trigger_kind,
             frequency,
+            spec.overlap,
+            spec.expires_at,
             level,
             "armed" if verdict.direct else "pending",
         )
@@ -685,19 +680,24 @@ class ScheduleAuthoringService:
             raise QueueError(exc.code, str(exc), status=400) from exc
 
     @staticmethod
-    def _lifetime_days(args: dict[str, Any], max_days: int) -> float:
+    def _lifetime_days(args: dict[str, Any], *, recurring: bool) -> float | None:
+        """How long a recurring schedule runs, or None for "until someone stops it".
+
+        An end date is the author's choice, exactly as it is for a person: unset means
+        the schedule runs until it is cancelled or paused. How far ahead one may be
+        set is `parse_spec`'s rule (`MAX_EXPIRY_HORIZON_SECONDS`), not a second one.
+        """
         raw = args.get("expires_in_days")
         if raw in (None, ""):
-            return float(max_days)
+            return None
         if isinstance(raw, bool) or not isinstance(raw, int | float) or raw <= 0:
             raise QueueError(
                 "invalid_expiry", "expires_in_days must be a positive number", status=400
             )
-        if float(raw) > max_days:
+        if not recurring:
             raise QueueError(
                 "invalid_expiry",
-                f"a recurring agent schedule may run for at most {max_days} days on this "
-                "install; ask for fewer, and schedule again if it is still needed",
+                "expires_in_days applies to a recurring schedule; a one-off ends by firing",
                 status=400,
             )
         return float(raw)
@@ -743,6 +743,11 @@ class ScheduleAuthoringService:
         else:
             body["backend"] = str(args.get("backend") or "")
             body["model"] = str(args.get("model") or "")
+        if args.get("overlap") not in (None, ""):
+            # Passed through for both actions and judged by `parse_spec`, which is
+            # where a resume's `allow` is refused with the reason: one rule about what
+            # a legal overlap is, for a person's schedule and an agent's alike.
+            body["overlap"] = str(args.get("overlap"))
         return body
 
     async def _resolve_model(self, spec: ScheduleSpec, caller: Any) -> ScheduleSpec:
@@ -807,48 +812,37 @@ class ScheduleAuthoringService:
             values.get("model") or "",
         )
 
-    async def _check_capacity(
-        self, caller: Any, project: Any, *, dry_run: bool, now: float
-    ) -> int:
-        """Enforce the standing cap and the hourly budget. Returns the slots left.
+    async def _check_budget(self, caller: Any, *, now: float) -> int:
+        """Enforce the hourly request budget. Returns the requests left after this one.
 
-        A dry run reports the same refusal a real call would meet, so an agent can ask
-        "would this work" and get the honest answer.
+        The one brake on an agent author, and it bounds a loop rather than a workload:
+        the default is far above what a working agent asks for. A budget of ``0`` is
+        how an install stops agents writing schedules at all, and says so. A dry run
+        reports the same refusal a real call would meet, so an agent can ask "would
+        this work" and get the honest answer.
         """
-        cap = int(getattr(self.config, "agent_schedules_per_project", 10))
-        if cap <= 0:
+        budget = int(getattr(self.config, "agent_schedule_hourly_budget", 60))
+        if budget <= 0:
             raise QueueError(
                 "agent_schedules_disabled",
                 "this install does not let agents write schedules; ask the operator",
                 status=403,
             )
-        standing = await self.store.active_agent_schedules(str(project.id))
-        if len(standing) >= cap:
-            raise QueueError(
-                "schedule_cap_reached",
-                f"Project {project.name!r} already holds {len(standing)} agent schedules "
-                f"(the most this install allows); cancel one you no longer need with "
-                "cancel_schedule, or ask the operator",
-                status=409,
-                standing=[
-                    {
-                        "schedule_id": row["id"],
-                        "label": row["label"],
-                        "yours": self._owns(caller, row),
-                    }
-                    for row in standing
-                ],
-            )
-        budget = int(getattr(self.config, "agent_schedule_hourly_budget", 6))
         used = await self.store.agent_created_since(str(caller.record.id), now - 3600.0)
-        if budget <= 0 or used >= budget:
+        if used >= budget:
+            log.warning(
+                "agent_schedule_budget_exhausted session_id=%s used=%d budget=%d",
+                caller.record.id,
+                used,
+                budget,
+            )
             raise QueueError(
                 "origin_budget_exhausted",
                 f"this session has written {used} schedule requests in the last hour, the "
                 "most this install allows; wait, or ask the operator",
                 status=429,
             )
-        return cap - len(standing)
+        return budget - used - 1
 
     def _owns(self, caller: Any, row: dict[str, Any]) -> bool:
         if str(row.get("author_kind")) != AUTHOR_AGENT:
@@ -860,19 +854,14 @@ class ScheduleAuthoringService:
         )
 
     async def _policy(self, caller: Any, project: Any, *, now: float) -> dict[str, Any]:
-        """The rules an agent schedule meets in one Project, as numbers it can plan with."""
-        cap = int(getattr(self.config, "agent_schedules_per_project", 10))
-        standing = await self.store.active_agent_schedules(str(project.id))
-        budget = int(getattr(self.config, "agent_schedule_hourly_budget", 6))
+        """The rules an agent schedule meets in one Project, as facts it can plan with."""
+        budget = int(getattr(self.config, "agent_schedule_hourly_budget", 60))
         used = await self.store.agent_created_since(str(caller.record.id), now - 3600.0)
         return {
             "project_name": str(project.name),
             "schedule_grant": self._grant(str(project.root)),
             "scheduled_runs_opted_in": "scheduled_runs" in await self._gate(str(project.root)),
             "install_enabled": bool(getattr(self.config, "scheduled_runs_enabled", True)),
-            "daily_fire_limit": int(getattr(self.config, "agent_schedule_daily_fire_limit", 2)),
-            "max_days": int(getattr(self.config, "agent_schedule_max_days", 30)),
-            "slots_left": max(0, cap - len(standing)),
             "requests_left_this_hour": max(0, budget - used),
         }
 
@@ -920,8 +909,20 @@ class ScheduleAuthoringService:
                     "The prompt is attributed to you, and is sent automatically only if "
                     "that conversation accepts agent-authored messages."
                 )
+        if spec.action == "spawn" and spec.recurring:
+            parts.append(
+                "A fire is skipped while the session its previous fire started is still "
+                "open."
+                if spec.overlap == "skip"
+                else "Every fire starts a new session, whether or not earlier ones are "
+                "still open."
+            )
         if spec.recurring:
-            parts.append("It expires on its own at the end date shown.")
+            parts.append(
+                "It expires on its own at the end date shown."
+                if spec.expires_at is not None
+                else "It has no end date, so it runs until it is cancelled."
+            )
         parts.append("Cancel it with cancel_schedule; see it with list_schedules.")
         return " ".join(parts)
 

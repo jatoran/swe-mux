@@ -1,16 +1,27 @@
-import { expect, test } from 'playwright/test'
+import { expect, test, type Page } from 'playwright/test'
 import { chooseDropdown, dropdownValue } from './dropdown'
 
 /**
- * The Schedule tab lives in the narrowest column in the app and puts a label, a cron
- * expression, a countdown, a verdict and four buttons in it. Everything here is CSS plus
- * one class, which no unit test can see: `schedules.test.ts` proves the strings, this
- * proves they fit and that a schedule which cannot fire says so where it is read.
+ * The Schedule tab lives in the narrowest column in the app. A folded row is two lines -
+ * a switch, a name and a countdown, then a cadence and what it does - and everything else
+ * opens on demand, in three sections. Most of that is CSS plus a class, which no unit test
+ * can see: `schedules.test.ts` proves the strings and the sectioning, this proves they
+ * fit, that a schedule which needs the reader says so where it is read, and that what a
+ * press does reaches the daemon.
  */
 
 const ROW = '.schedule-row'
+/** Every Project, which is what most of these read: the long rows live in the second one. */
+const ALL = '/schedule-harness.html?scope='
+/** Unscoped, the way the tab opens: it follows the Project the drawer sits beside. */
+const UNSCOPED = '/schedule-harness.html'
 
-async function geometry(page: import('playwright/test').Page) {
+const row = (page: Page, label: string) => page.locator(ROW).filter({ hasText: label })
+
+const calls = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __scheduleCalls: string[] }).__scheduleCalls)
+
+async function geometry(page: Page) {
   return page.evaluate(() => {
     const column = document.querySelector('#drawer-column') as HTMLElement
     const body = document.querySelector('.schedule-body') as HTMLElement
@@ -24,76 +35,225 @@ async function geometry(page: import('playwright/test').Page) {
       // must never grow.
       overflow: body.scrollWidth - body.clientWidth,
       rows: [...document.querySelectorAll('.schedule-row')].map(box),
-      headings: [...document.querySelectorAll('.schedule-heading strong')].map(element => ({
-        ...box(element),
-        clipped: (element as HTMLElement).scrollWidth > (element as HTMLElement).clientWidth,
-      })),
       details: document.querySelectorAll('.schedule-detail').length,
     }
   })
 }
 
-test('every row fits the drawer column, and a long label ellipsizes rather than widening it', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await page.goto('/schedule-harness.html')
+async function open(page: Page, url: string, width = 1200, height = 900) {
+  await page.setViewportSize({ width, height })
+  await page.goto(url)
   await page.waitForSelector(ROW)
+}
+
+test('every row fits the drawer column, and a long label ellipsizes rather than widening it', async ({ page }) => {
+  await open(page, ALL)
   const g = await geometry(page)
 
-  expect(g.rows).toHaveLength(4)
+  // Five of the six: the paused one is in the folded section.
+  expect(g.rows).toHaveLength(5)
   expect(g.overflow).toBeLessThanOrEqual(1)
-  for (const row of g.rows) expect(row.right).toBeLessThanOrEqual(g.columnRight + 0.5)
-  // One schedule's label is far longer than the column; it must be the part that clips.
-  // Found by its text rather than by position, because the order is the daemon's sort
-  // and a new row landing between two others is not this test's subject.
+  for (const item of g.rows) expect(item.right).toBeLessThanOrEqual(g.columnRight + 0.5)
+  // One schedule's label is far longer than the column; it must be the part that clips,
+  // so the countdown beside it stays whole. Found by its text rather than by position,
+  // because the order is the list's sort and a new row landing between two others is not
+  // this test's subject.
   const long = await page.evaluate(() => {
     const heading = [...document.querySelectorAll('.schedule-heading strong')]
       .find(element => element.textContent?.startsWith('Weekly dependency')) as HTMLElement
-    return { clipped: heading.scrollWidth > heading.clientWidth, overflow: getComputedStyle(heading).textOverflow }
+    const when = heading.parentElement!.querySelector('.schedule-when') as HTMLElement
+    return {
+      clipped: heading.scrollWidth > heading.clientWidth,
+      overflow: getComputedStyle(heading).textOverflow,
+      whenClipped: when.scrollWidth > when.clientWidth,
+    }
   })
   expect(long.clipped).toBe(true)
   expect(long.overflow).toBe('ellipsis')
-  // Collapsed means collapsed: no prompt body and no run history until asked for.
+  expect(long.whenClipped).toBe(false)
+  // Folded means folded: no prompt body and no run history until asked for.
   expect(g.details).toBe(0)
 })
 
+test('the list leads with what needs the reader, and folds what is off', async ({ page }) => {
+  await open(page, ALL)
+
+  const headings = page.locator('.schedule-section > h4')
+  await expect(headings).toHaveText(['Needs you · 3', 'Armed · 2', 'Paused and finished · 1'])
+  // An agent's request leads what needs the reader, whenever it would fire.
+  await expect(page.locator('.schedule-section.attention ' + ROW).first()).toContainText('Watch the deploy queue')
+  // The paused schedule is a record rather than something to act on, so it is not drawn
+  // until its section is opened.
+  await expect(row(page, 'Hourly smoke test')).toHaveCount(0)
+  const fold = page.locator('.schedule-section.off > h4 > button')
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await expect(row(page, 'Hourly smoke test')).toHaveCount(1)
+  await expect(page.locator('.schedule-row.paused .schedule-when')).toHaveText('paused')
+})
+
+test('the scope is one Project or all of them, and "All projects" stays chosen', async ({ page }) => {
+  await open(page, UNSCOPED)
+  const scope = page.getByRole('group', { name: 'Filter schedules by project' })
+  const project = scope.getByRole('button', { name: 'swe-mux' })
+  const all = scope.getByRole('button', { name: 'All projects' })
+
+  // Unscoped follows the Project the drawer sits beside: its rows only, and no Project
+  // headings, because one Project's list has nothing to group.
+  await expect(project).toHaveAttribute('aria-pressed', 'true')
+  await expect(all).toHaveAttribute('aria-pressed', 'false')
+  await expect(row(page, 'Nightly health check')).toHaveCount(1)
+  await expect(row(page, 'Weekly dependency')).toHaveCount(0)
+  await expect(page.locator('.schedule-group')).toHaveCount(0)
+  expect((await calls(page)).at(-1)).toBe('GET /api/schedules?project_id=p1')
+
+  // The regression this exists for: choosing All stored the value that meant "unscoped"
+  // and the list snapped straight back to the active Project.
+  await all.click()
+  await expect(all).toHaveAttribute('aria-pressed', 'true')
+  await expect(project).toHaveAttribute('aria-pressed', 'false')
+  await expect(row(page, 'Weekly dependency')).toHaveCount(1)
+  expect((await calls(page)).at(-1)).toBe('GET /api/schedules')
+  // Every Project's rows are grouped under the Project they belong to, so a name is said
+  // once instead of on each row.
+  await expect(page.locator('.schedule-section.attention .schedule-group > h5')).toHaveText(['swe-mux', 'vaultspaces'])
+  // It stays chosen across the tab's own refresh, which is the half a click test misses.
+  await page.evaluate(() => window.dispatchEvent(new Event('mux:schedules-changed')))
+  await expect(all).toHaveAttribute('aria-pressed', 'true')
+  await expect(row(page, 'Weekly dependency')).toHaveCount(1)
+
+  await project.click()
+  await expect(project).toHaveAttribute('aria-pressed', 'true')
+  await expect(row(page, 'Weekly dependency')).toHaveCount(0)
+  await expect(page.locator('.schedule-group')).toHaveCount(0)
+})
+
 test('a schedule that cannot fire says so on its own row, with the way to fix it', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await page.goto('/schedule-harness.html')
-  await page.waitForSelector(ROW)
+  await open(page, ALL)
 
   const blocked = page.locator('.schedule-row.blocked')
   await expect(blocked).toHaveCount(1)
   await expect(blocked.locator('.schedule-blocked')).toContainText('Scheduled runs is off for this Project')
-  // The control on the row now *grants* the opt-in rather than linking to the Projects
+  // The control on the row *grants* the opt-in rather than linking to the Projects
   // registry, so it names what it will do to this Project instead of naming a switch the
   // reader would have to go and find. Its title carries the scope disclosure.
   const fix = blocked.locator('.schedule-blocked button')
   await expect(fix).toHaveText('Permit them here')
   await expect(fix).toHaveAttribute('title', /travels with the checkout/)
   // The paused one is dimmed but not marked as broken: someone chose that.
+  await page.locator('.schedule-section.off > h4 > button').click()
   await expect(page.locator('.schedule-row.paused')).toHaveCount(1)
   await expect(page.locator('.schedule-row.paused.blocked')).toHaveCount(0)
 })
 
-test('expanding one row reveals its prompt and its run history, and only that row', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await page.goto('/schedule-harness.html')
-  await page.waitForSelector(ROW)
-  await page.locator('.schedule-heading').first().click()
+test('a failed run and a session still open are said on the folded row', async ({ page }) => {
+  await open(page, ALL)
+
+  const failed = page.locator('.schedule-row.failed')
+  await expect(failed).toHaveCount(1)
+  await expect(failed.locator('.schedule-failed')).toContainText('Last run failed')
+  await expect(failed.locator('.schedule-failed')).toContainText('no such profile')
+  // The blocked row failed too, and gives its more urgent reason only: one line a row.
+  await expect(page.locator('.schedule-row.blocked .schedule-failed')).toHaveCount(0)
+
+  // Said before the next fire is skipped for it, with the consequence in the title.
+  const pill = row(page, 'Nightly health check').locator('.schedule-open')
+  await expect(pill).toHaveText('session open')
+  await expect(pill).toHaveAttribute('title', /next run is skipped/)
+  await expect(row(page, 'Pick the migration back up').locator('.schedule-open')).toHaveCount(0)
+})
+
+test('the switch pauses a schedule without opening its row', async ({ page }) => {
+  await open(page, ALL)
+  const nightly = row(page, 'Nightly health check')
+  const toggle = nightly.getByRole('switch')
+
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await expect(toggle).toHaveAccessibleName('Armed: Nightly health check')
+  await toggle.click()
+
+  // Arming and opening are different acts, so the press did one of them.
+  await expect(page.locator('.schedule-detail')).toHaveCount(0)
+  expect(await calls(page)).toContain('PATCH /api/schedules/sch_1 {"enabled":false}')
+  // And the row went where a paused schedule lives.
+  await expect(page.locator('.schedule-section > h4')).toHaveText(['Needs you · 3', 'Armed · 1', 'Paused and finished · 2'])
+  await page.locator('.schedule-section.off > h4 > button').click()
+  await expect(row(page, 'Nightly health check').getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+})
+
+test('an agent request shows who asked and why, and approving it arms it', async ({ page }) => {
+  await open(page, ALL)
+  const request = page.locator('.schedule-row.awaiting')
+
+  await expect(request).toHaveCount(1)
+  await expect(request.locator('.schedule-when')).toHaveText('awaiting approval')
+  // Arming a request is approving it, which is offered as a button naming the act rather
+  // than as a toggle a stray press could flip.
+  await expect(request.getByRole('switch')).toHaveCount(0)
+  await expect(request.locator('.schedule-author')).toContainText('set up by agent planner')
+  await expect(request.locator('.schedule-author')).toContainText('CI needs a second look after each deploy')
+  await expect(request.locator('.schedule-approval')).toContainText('approve every schedule an agent writes')
+  await expect(request.locator('.schedule-approval')).toContainText('up to 24 times a day')
+
+  await request.getByRole('button', { name: 'Approve' }).click()
+  expect(await calls(page)).toContain('POST /api/schedules/sch_5/decide {"decision":"approve"}')
+  await expect(page.locator('.schedule-row.awaiting')).toHaveCount(0)
+  await expect(page.locator('.schedule-section.armed ' + ROW).filter({ hasText: 'Watch the deploy queue' })).toHaveCount(1)
+})
+
+test('expanding one row reveals its facts, prompt and run history, and only that row', async ({ page }) => {
+  await open(page, ALL)
+  const nightly = row(page, 'Nightly health check')
+  await nightly.locator('.schedule-heading').click()
 
   await expect(page.locator('.schedule-detail')).toHaveCount(1)
+  await expect(nightly.locator('.schedule-facts dt')).toHaveText(['Next run', 'Last run'])
+  await expect(nightly.locator('.schedule-facts')).toContainText('open session')
   await expect(page.locator('.schedule-prompt')).toContainText('report PASS')
   expect(await page.locator('.schedule-run').count()).toBe(2)
   await expect(page.locator('.schedule-run').nth(1)).toContainText('still live')
+  // What a person does to a schedule is here rather than on every row.
+  await expect(nightly.locator('.schedule-detail .schedule-actions button')).toHaveText(['run now', 'edit', 'delete'])
+  const overflow = await page.evaluate(() => {
+    const body = document.querySelector('.schedule-body') as HTMLElement
+    return body.scrollWidth - body.clientWidth
+  })
+  expect(overflow).toBeLessThanOrEqual(1)
 
-  await page.locator('.schedule-heading').first().click()
+  await nightly.locator('.schedule-heading').click()
   await expect(page.locator('.schedule-detail')).toHaveCount(0)
 })
 
-test('the editor replaces the list and previews the next fires from the daemon', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await page.goto('/schedule-harness.html')
-  await page.waitForSelector(ROW)
+test('deleting a schedule asks once more before anything is sent', async ({ page }) => {
+  await open(page, ALL)
+  const nightly = row(page, 'Nightly health check')
+  await nightly.locator('.schedule-heading').click()
+
+  await nightly.getByRole('button', { name: 'delete', exact: true }).click()
+  // It takes the run history with it, so the first press only asks, in words.
+  await expect(nightly.locator('.schedule-confirm')).toHaveText('Delete this schedule and its run history?')
+  await expect(nightly.locator('.schedule-detail .schedule-actions button')).toHaveText(['delete it', 'keep it'])
+  expect((await calls(page)).filter(call => call.startsWith('DELETE'))).toEqual([])
+
+  await nightly.getByRole('button', { name: 'keep it' }).click()
+  await expect(nightly.locator('.schedule-confirm')).toHaveCount(0)
+  await expect(nightly).toHaveCount(1)
+
+  // A confirmation does not outlive the moment it was asked in: folding the row drops it.
+  await nightly.getByRole('button', { name: 'delete', exact: true }).click()
+  await nightly.locator('.schedule-heading').click()
+  await nightly.locator('.schedule-heading').click()
+  await expect(nightly.locator('.schedule-confirm')).toHaveCount(0)
+
+  await nightly.getByRole('button', { name: 'delete', exact: true }).click()
+  await nightly.getByRole('button', { name: 'delete it' }).click()
+  await expect(row(page, 'Nightly health check')).toHaveCount(0)
+  expect((await calls(page)).filter(call => call.startsWith('DELETE'))).toEqual(['DELETE /api/schedules/sch_1'])
+})
+
+test('the editor replaces the list, leads with what and when, and folds the rest', async ({ page }) => {
+  await open(page, ALL)
   await page.getByRole('button', { name: 'new…' }).click()
 
   await expect(page.locator('.schedule-editor')).toBeVisible()
@@ -101,6 +261,19 @@ test('the editor replaces the list and previews the next fires from the daemon',
   // The preview is the only thing that makes a cron field usable, and it comes from the
   // daemon rather than from a second implementation in the browser.
   await expect(page.locator('.schedule-preview')).toContainText('Next:')
+
+  // Everything a schedule works without is folded, and the fold says nothing is set.
+  const advanced = page.locator('details.schedule-advanced')
+  await expect(advanced).not.toHaveAttribute('open', '')
+  await expect(advanced.locator('summary')).toHaveText('More options')
+  await expect(page.getByLabel(/^Timezone/)).not.toBeVisible()
+  await advanced.locator('summary').click()
+  await expect(page.getByLabel(/^Timezone/)).toBeVisible()
+  // An option that is set says so on the fold, so closing it cannot hide a decision.
+  await page.getByLabel(/^Timezone/).fill('Europe/Oslo')
+  await page.getByLabel(/Run it late if this computer was off/).check()
+  await expect(advanced.locator('summary')).toHaveText('More options · 2 set')
+
   const overflow = await page.evaluate(() => {
     const editor = document.querySelector('.schedule-editor') as HTMLElement
     return editor.scrollWidth - editor.clientWidth
@@ -109,14 +282,12 @@ test('the editor replaces the list and previews the next fires from the daemon',
 })
 
 test('the cron field and its presets share one row, and a preset fills the field', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await page.goto('/schedule-harness.html')
-  await page.waitForSelector(ROW)
+  await open(page, ALL)
   await page.getByRole('button', { name: 'new…' }).click()
 
-  const row = page.locator('.schedule-cron-row')
-  const input = row.locator('input')
-  const select = row.locator('.dropdown-trigger')
+  const cron = page.locator('.schedule-cron-row')
+  const input = cron.locator('input')
+  const select = cron.locator('.dropdown-trigger')
   // One row means one row: a picker that pushed itself onto a second line would take the
   // width the expression needs, which is the whole reason both columns shrink.
   const [inputBox, selectBox] = await Promise.all([input.boundingBox(), select.boundingBox()])
@@ -132,7 +303,7 @@ test('the cron field and its presets share one row, and a preset fills the field
   // the piece of syntax that expression demonstrates.
   await chooseDropdown(page, select, '0 13 1,15 * *')
   await expect(input).toHaveValue('0 13 1,15 * *')
-  await expect(page.locator('.schedule-editor label', { has: row }).locator('small'))
+  await expect(page.locator('.schedule-editor label', { has: cron }).locator('small'))
     .toContainText('A comma is a list')
   // And the daemon is still the only thing that says when it fires.
   await expect(page.locator('.schedule-preview')).toContainText('Next:')
@@ -145,13 +316,11 @@ test('the cron field and its presets share one row, and a preset fills the field
 })
 
 test('a resume row says what it reopens and where that conversation has got to', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await page.goto('/schedule-harness.html')
-  await page.waitForSelector(ROW)
+  await open(page, ALL)
 
   // The cadence alone does not say what a schedule does once two actions exist, so the
-  // heading carries both.
-  const resume = page.locator(ROW).filter({ hasText: 'Pick the migration back up' })
+  // folded row carries both.
+  const resume = row(page, 'Pick the migration back up')
   await expect(resume.locator('.schedule-heading small')).toContainText('continues Storage migration (continued)')
 
   await resume.locator('.schedule-heading').click()
@@ -170,11 +339,10 @@ test('a resume row says what it reopens and where that conversation has got to',
 })
 
 test('editing a resume offers the three target kinds and never a backend', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await page.goto('/schedule-harness.html')
-  await page.waitForSelector(ROW)
-  await page.locator(ROW).filter({ hasText: 'Pick the migration back up' })
-    .getByRole('button', { name: 'edit' }).click()
+  await open(page, ALL)
+  const resume = row(page, 'Pick the migration back up')
+  await resume.locator('.schedule-heading').click()
+  await resume.getByRole('button', { name: 'edit' }).click()
 
   await expect(page.locator('.schedule-target-summary')).toContainText('[claude] Storage migration')
   // A resume runs the harness the conversation belongs to. Offering an Agent select
@@ -182,7 +350,7 @@ test('editing a resume offers the three target kinds and never a backend', async
   await expect(page.getByLabel('Agent', { exact: true })).toHaveCount(0)
   const kind = page.locator('label', { hasText: 'What to reopen' }).locator('.dropdown-trigger')
   expect(await dropdownValue(kind)).toBe('latest_of_session')
-  // The rows are portalled to the body, so counting them means opening the list — and
+  // The rows are portalled to the body, so counting them means opening the list - and
   // Escape closing it again is the same key a native select answered to.
   await kind.click()
   await expect(page.locator('.dropdown-list .dropdown-option')).toHaveCount(3)
@@ -195,11 +363,10 @@ test('editing a resume offers the three target kinds and never a backend', async
 })
 
 test('a fork schedule cannot be saved until a legal cut point is chosen', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 900 })
-  await page.goto('/schedule-harness.html')
-  await page.waitForSelector(ROW)
-  await page.locator(ROW).filter({ hasText: 'Pick the migration back up' })
-    .getByRole('button', { name: 'edit' }).click()
+  await open(page, ALL)
+  const resume = row(page, 'Pick the migration back up')
+  await resume.locator('.schedule-heading').click()
+  await resume.getByRole('button', { name: 'edit' }).click()
   await chooseDropdown(page, page.locator('label', { hasText: 'What to reopen' }).locator('.dropdown-trigger'), 'fork_point')
 
   const points = page.locator('.schedule-branch-point')
@@ -215,18 +382,35 @@ test('a fork schedule cannot be saved until a legal cut point is chosen', async 
 })
 
 test('at phone width the rows still fit and the controls stay tappable', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 800 })
-  await page.goto('/schedule-harness.html')
-  await page.waitForSelector(ROW)
+  await open(page, ALL, 390, 800)
   await page.evaluate(() => {
     const column = document.querySelector('#drawer-column') as HTMLElement
     column.style.width = '100vw'
   })
+  await row(page, 'Nightly health check').locator('.schedule-heading').click()
   const g = await geometry(page)
 
   expect(g.overflow).toBeLessThanOrEqual(1)
-  for (const row of g.rows) expect(row.right).toBeLessThanOrEqual(g.columnRight + 0.5)
-  const heights = await page.evaluate(() =>
-    [...document.querySelectorAll('.schedule-actions button')].map(button => button.getBoundingClientRect().height))
-  for (const height of heights) expect(height).toBeGreaterThanOrEqual(36)
+  for (const item of g.rows) expect(item.right).toBeLessThanOrEqual(g.columnRight + 0.5)
+  const sizes = await page.evaluate(() => {
+    const heights = (selector: string) =>
+      [...document.querySelectorAll(selector)].map(element => element.getBoundingClientRect().height)
+    return {
+      // The request's Approve and Dismiss, and the opened row's run now, edit and delete.
+      actions: heights('.schedule-actions button'),
+      switches: [...document.querySelectorAll('.schedule-switch')].map(element => {
+        const rect = element.getBoundingClientRect()
+        return Math.min(rect.width, rect.height)
+      }),
+      scope: heights('.schedule-scope button'),
+      fold: heights('.schedule-section.off > h4 > button'),
+    }
+  })
+  expect(sizes.actions.length).toBeGreaterThanOrEqual(5)
+  for (const height of sizes.actions) expect(height).toBeGreaterThanOrEqual(36)
+  // A switch is drawn small and answers a thumb: its hit area is the row's height.
+  expect(sizes.switches.length).toBeGreaterThanOrEqual(4)
+  for (const side of sizes.switches) expect(side).toBeGreaterThanOrEqual(44)
+  for (const height of sizes.scope) expect(height).toBeGreaterThanOrEqual(36)
+  for (const height of sizes.fold) expect(height).toBeGreaterThanOrEqual(36)
 })

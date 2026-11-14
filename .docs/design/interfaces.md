@@ -993,11 +993,12 @@ also carried by the typed portable Project options (`features/automation-enablem
 
 The schedule routes are the scheduled-run surface (`features/scheduled-runs.md`).
 A definition belongs to exactly one Project, because a spawn does; the unscoped `GET` exists because "what fires tonight" spans Projects and is what the Schedule tab's fleet toggle reads.
-Writing one is always allowed and firing it is what permission gates, so every row carries `blocked` - a live answer (`project_missing`, `automation_disabled`, `install_disabled`), recomputed per request rather than stored, plus the recent `runs` behind it.
+Writing one is always allowed and firing it is what permission gates, so every row carries `blocked` - a live answer (`project_missing`, `automation_disabled`, `install_disabled`), recomputed per request rather than stored, `run_in_progress` - whether the session its last fire started is still open, which is what the overlap policy reads at the next fire - and the recent `runs` behind it.
 `PATCH` with only `enabled` is the pause switch and keeps the definition; any other body is a full replacement validated exactly like a create, with `409 revision_conflict` on a stale revision.
 A rejected definition answers `400` with a machine `code` (`invalid_cron`, `invalid_interval`, `invalid_timezone`, `invalid_run_at`, `invalid_backend`, `invalid_follow_ups`, `invalid_action`, `invalid_target`, `invalid_overlap`) and a `fields` map, so the editor can mark the field rather than print a sentence.
 `POST /schedules/preview` answers the next five fire times for an unsaved definition: cron plus a timezone plus daylight saving has one implementation, in the daemon, and the editor must not grow a second one that disagrees with it twice a year.
-`POST .../run` is subject to every fire-time guard except lateness, so it cannot walk around the Project opt-in, the overlap policy, or the concurrency ceiling.
+`POST .../run` is subject to every fire-time guard except lateness, so it cannot walk around the Project opt-in or the overlap policy.
+The list's `status` block is `{enabled, total, armed}`; it carries no session ceiling because none exists.
 A definition may also carry `expires_at` (epoch seconds, in the future and within 366 days; `invalid_expires_at` otherwise) and, on a spawn, `model`.
 Every row carries its authorship (`author_kind`, `author_name`, `author_session_id`, `request_reason`) and, for an agent's, `approval_state`, `approval_reason`, `decided_by` and `fires_per_day` (`features/scheduled-runs.md`, "Agent-authored schedules").
 `POST .../decide` approves or dismisses an agent's pending request in one conditional update: a request already decided answers `409 already_decided`, one whose end date passed while it waited answers `409 expired`, and a person's own schedule answers `404`.

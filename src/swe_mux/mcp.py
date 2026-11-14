@@ -927,11 +927,11 @@ TOOLS: list[dict[str, Any]] = [
             "prompt (action spawn), or reopen an existing conversation - your own by "
             "default - and hand it your prompt (action resume). Name exactly one of "
             "in_minutes or at for a one-off, or cron or every_minutes for a recurring "
-            "run. A one-off is armed immediately. A recurring schedule is armed "
-            "immediately if it fires only a few times a day (list_schedules reports "
-            "the limit for the Project); a busier one is filed for a person to "
-            "approve, and a message tells you when they decide. Recurring schedules "
-            "expire on their own after a bounded number of days. Resuming yourself is "
+            "run. It is armed immediately unless the target Project asks a person to "
+            "approve agent schedules (list_schedules reports which), in which case it "
+            "is filed and a message tells you when they decide. A recurring schedule "
+            "runs until it is cancelled unless you give it an end date, so cancel what "
+            "you no longer need. Resuming yourself is "
             "the 'pick this up later' case: when it fires your conversation is "
             "reopened in a new pane, or - if it is still open then - the prompt is "
             "queued into it as a message you asked for, so 'continue at 9 tomorrow' "
@@ -1032,8 +1032,20 @@ TOOLS: list[dict[str, Any]] = [
                 "expires_in_days": {
                     "type": "number",
                     "description": (
-                        "Recurring: stop after this many days (default and maximum: "
-                        "the install's limit, reported by list_schedules)"
+                        "Recurring: stop after this many days, up to 366 (default: no "
+                        "end date - it runs until cancelled)"
+                    ),
+                },
+                "overlap": {
+                    "type": "string",
+                    "enum": ["skip", "allow"],
+                    "description": (
+                        "For a recurring spawn, when the session its previous fire "
+                        "started is still open: skip (the default) skips that fire, so "
+                        "sessions cannot pile up; allow starts a new session every "
+                        "fire regardless. Sessions are not closed automatically, so "
+                        "choose allow only when each run should get its own pane. A "
+                        "resume is always skip."
                     ),
                 },
                 "daily_run_cap": {
@@ -1107,9 +1119,9 @@ TOOLS: list[dict[str, Any]] = [
             "who wrote it, whether it is armed or waiting for a person's approval, and "
             "how its last run went. Scoped to your Project by default; with one Project "
             "in scope the result also carries the rules an agent schedule meets there "
-            "(the schedule_grant level, how many times a day a recurring schedule may "
-            "fire and still be armed directly, the most days it may run, and how many "
-            "slots and hourly requests you have left). Pass mine:true for only yours, "
+            "(whether the schedule_grant level arms it directly or files it for "
+            "approval, whether the Project has scheduled runs switched on, and how "
+            "many requests you have left this hour). Pass mine:true for only yours, "
             'include_inactive:true for paused, expired and cancelled ones, project:"fleet" '
             "for every Project."
         ),
@@ -5475,10 +5487,9 @@ class McpService:
     async def request_schedule(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         """`mux.request_schedule`: a caller over the schedule write path.
 
-        Every bound - the grant, the frequency measurement, the lifetime, the
-        per-Project cap, the hourly budget, duplicate suppression - lives in the
-        service; this translates nothing but the transport. The author is the token's
-        session, never an argument.
+        Everything that decides - the grant, the hourly budget, duplicate
+        suppression - lives in the service; this translates nothing but the
+        transport. The author is the token's session, never an argument.
         """
         self.writes += 1
         return dict(await self._schedules().request(caller, args))

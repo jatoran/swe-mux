@@ -77,12 +77,12 @@ PROJECT_CONFIG_FIELDS = {
     "spawn_grant",
     # The authority level for an agent scheduling a run INTO this Project
     # (`mux.request_schedule`), once the `scheduled_runs` automation is opted in.
-    # "limited" (the default when unset) arms a one-off, and a recurring schedule
-    # that fires at most `agent_schedule_daily_fire_limit` times a day, directly;
-    # anything busier waits for a person. "draft" puts a person in front of every
-    # agent schedule, "granted" in front of none. Its own field rather than a level
-    # of `spawn_grant`, because what a schedule adds over a spawn is that it keeps
-    # firing after the agent that wrote it has gone.
+    # "granted" (the default when unset) arms an agent's schedule directly; "draft"
+    # puts a person in front of every one. Its own field rather than a level of
+    # `spawn_grant`, because what a schedule adds over a spawn is that it keeps
+    # firing after the agent that wrote it has gone, and a Project may want a
+    # person in front of that and not in front of a spawn. A retired middle value,
+    # "limited", still parses and reads as "granted" (`parse_project_config`).
     "schedule_grant",
     # Phase 14: the authority level for agent-initiated landing of a worktree branch
     # into this Project's trunk, once the `land_queue` automation is opted in.
@@ -151,7 +151,14 @@ PROJECT_CONFIG_FIELDS = {
 SESSION_CONTROL_GRANTS = ("draft", "granted")
 #: What `schedule_grant` may hold, narrowest first, matching
 #: `agent_authority.AUTHORITY_FIELDS["schedule_grant"].levels` (pinned by a test).
-SCHEDULE_GRANTS = ("draft", "limited", "granted")
+SCHEDULE_GRANTS = ("draft", "granted")
+#: A `schedule_grant` value this build no longer offers, and what it reads as. It
+#: must keep parsing: this file is committed content in somebody's repository, and
+#: a value that stopped parsing would make the *whole* config unreadable, which
+#: fails every authority field in the Project closed to its narrowest level.
+#: "limited" armed agent schedules directly and only put a person in front of busy
+#: recurring ones, so "granted" is the level it was nearest to.
+RETIRED_SCHEDULE_GRANTS = {"limited": "granted"}
 #: What `message_envelope` may hold, **widest disclosure first** so it reads in
 #: the order a person thinks about it. `agent_authority.AUTHORITY_FIELDS` holds
 #: the same three in the opposite order, because comparison there is by
@@ -1610,6 +1617,9 @@ def parse_project_config(data: bytes) -> dict[str, Any]:
         raise ValueError(ui_message("project_files.dc03c24323"))
     if parsed.get("spawn_grant") not in {None, *SESSION_CONTROL_GRANTS}:
         raise ValueError(ui_message("project_files.2fd9b74913"))
+    stored_schedule_grant = parsed.get("schedule_grant")
+    if isinstance(stored_schedule_grant, str) and stored_schedule_grant in RETIRED_SCHEDULE_GRANTS:
+        parsed["schedule_grant"] = RETIRED_SCHEDULE_GRANTS[stored_schedule_grant]
     if parsed.get("schedule_grant") not in {None, *SCHEDULE_GRANTS}:
         raise ValueError(ui_message("project_files.schedule_grant_invalid"))
     if parsed.get("land_grant") not in {None, *SESSION_CONTROL_GRANTS}:

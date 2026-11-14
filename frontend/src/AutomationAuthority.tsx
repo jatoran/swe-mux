@@ -51,11 +51,7 @@ const AUTHORITY_COPY:{setting:string;levels:Record<string,string>;note:string}[]
   },
   {
     setting: 'schedule_grant',
-    levels:{
-      get draft() { return t("AutomationAuthority.505b3bb691") },
-      get limited() { return t("AutomationAuthority.scheduleLimited") },
-      get granted() { return t("AutomationAuthority.002c7c6846") },
-    },
+    levels:{get draft() { return t("AutomationAuthority.505b3bb691") },get granted() { return t("AutomationAuthority.002c7c6846") }},
     get note() { return t("AutomationAuthority.scheduleNote") },
   },
   {
