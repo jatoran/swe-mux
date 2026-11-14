@@ -1651,3 +1651,300 @@ async def test_rename_route_takes_alias_and_the_older_label_field(tmp_path: Path
 
 async def _resolved(value: Any) -> Any:
     return value
+
+
+class _RecordingTelemetry:
+    """The durable store's two calls this module makes when an account goes away."""
+
+    def __init__(self) -> None:
+        self.purged: list[tuple[str, str, float | None]] = []
+
+    async def purge_account(
+        self, provider: str, account_id: str, *, since: float | None = None
+    ) -> dict[str, int]:
+        self.purged.append((provider, account_id, since))
+        return {"quota_samples": 3}
+
+
+def _polling(manager: ProviderAccountManager) -> list[str]:
+    """Swap the provider round trip for a record of which accounts were polled."""
+    polled: list[str] = []
+
+    async def record_poll(self: ProviderAccountManager, account: dict[str, Any]) -> None:
+        polled.append(str(account["id"]))
+
+    manager.refresh = ProviderAccountManager.refresh.__get__(manager)  # type: ignore[method-assign]
+    manager._refresh_one = MethodType(record_poll, manager)  # type: ignore[method-assign]
+    return polled
+
+
+@pytest.mark.asyncio
+async def test_an_inactive_account_keeps_everything_and_is_left_alone(tmp_path: Path) -> None:
+    """Setting an account aside is not a smaller removal: nothing it has is deleted."""
+    manager, system_auth = _alias_manager(tmp_path)
+    first = await _saved(manager, system_auth, "one", "one@example.com")
+    second = await _saved(manager, system_auth, "two", "two@example.com")
+    await manager.rename("claude", first, "Personal")
+    snapshot_file = manager._managed_auth_path("claude", first)
+    credential = snapshot_file.read_bytes()
+
+    snapshot = await manager.set_inactive("claude", first, True)
+
+    account = _account(snapshot, first)
+    assert account["inactive"] is True
+    assert account["inactive_at"] is not None
+    assert account["label"] == "Personal"
+    assert _account(snapshot, second)["inactive"] is False
+    assert snapshot["selected"]["claude"] == second
+    assert snapshot_file.read_bytes() == credential
+    assert manager.audit_entries()[-1]["action"] == "set_inactive"
+
+    # Nothing reaches the provider with its credential: not the poll of everything,
+    # and not a whole-install identity check.
+    polled = _polling(manager)
+    verified: list[str] = []
+
+    async def record_verify(
+        self: ProviderAccountManager, account: dict[str, Any], *, force: bool = False
+    ) -> None:
+        verified.append(str(account["id"]))
+
+    manager._verify_account_identity = MethodType(record_verify, manager)  # type: ignore[method-assign]
+    await manager.refresh()
+    await manager.verify_identities()
+    assert polled == [second]
+    assert verified == [second]
+
+    # Restoring it reads its quota once, because what it holds is as old as the day
+    # it was set aside.
+    polled.clear()
+    restored = await manager.set_inactive("claude", first, False)
+    assert _account(restored, first)["inactive"] is False
+    assert _account(restored, first)["inactive_at"] is None
+    assert polled == [first]
+    assert manager.audit_entries()[-1]["action"] == "reactivated"
+
+    # And it survives a restart of the daemon, like every other fact about a slot.
+    await manager.set_inactive("claude", first, True)
+    reloaded = offline(ProviderAccountManager(tmp_path / "mux", EventBus(), home=tmp_path / "home"))
+    assert _account(reloaded.snapshot(), first)["inactive"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_live_login_cannot_be_set_inactive(tmp_path: Path) -> None:
+    manager, system_auth = _alias_manager(tmp_path)
+    await _saved(manager, system_auth, "one", "one@example.com")
+    live = await _saved(manager, system_auth, "two", "two@example.com")
+
+    with pytest.raises(ProviderAccountConflict, match="live login"):
+        await manager.set_inactive("claude", live, True)
+    assert _account(manager.snapshot(), live)["inactive"] is False
+
+
+@pytest.mark.asyncio
+async def test_an_inactive_account_that_becomes_the_live_login_is_restored(
+    tmp_path: Path,
+) -> None:
+    """Selected and inactive is not a state, however the account came to be live."""
+    manager, system_auth = _alias_manager(tmp_path)
+    first = await _saved(manager, system_auth, "one", "one@example.com")
+    second = await _saved(manager, system_auth, "two", "two@example.com")
+
+    # A switch to it.
+    await manager.set_inactive("claude", first, True)
+    switched = await manager.select("claude", first)
+    assert switched["selected"]["claude"] == first
+    assert _account(switched, first)["inactive"] is False
+
+    # A login made outside mux: the credential file simply holds that account again.
+    await manager.set_inactive("claude", second, True)
+    system_auth.write_text(json.dumps(claude_auth("two", "two@example.com")), encoding="utf-8")
+    reconciled = manager.snapshot()
+    assert reconciled["selected"]["claude"] == second
+    assert _account(reconciled, second)["inactive"] is False
+    assert manager.audit_entries()[-1]["action"] == "reactivated"
+    assert manager.audit_entries()[-1]["detail"] == "became the live login"
+
+
+@pytest.mark.asyncio
+async def test_an_inactive_duplicate_never_becomes_the_polled_primary(tmp_path: Path) -> None:
+    """The older slot is the primary unless it has been set aside.
+
+    An inactive primary would leave the account with no readings at all: it is not
+    polled, and its in-use duplicate would sit suspended behind it.
+    """
+    manager, system_auth = _alias_manager(tmp_path)
+    older = await _saved(manager, system_auth, "one", "one@example.com")
+    await _saved(manager, system_auth, "two", "two@example.com")
+    newer = await _saved(manager, system_auth, "three", "three@example.com")
+    live = await _saved(manager, system_auth, "four", "four@example.com")
+
+    def identity(auth: dict[str, Any]) -> dict[str, Any]:
+        token = auth["claudeAiOauth"]["accessToken"]
+        shared = token in {"one", "three"}
+        return token_identity(f"{token}@example.com", "acct-shared" if shared else f"acct-{token}")
+
+    offline(manager, identity)
+    await manager.verify_identities()
+    assert manager.snapshot()["selected"]["claude"] == live
+    assert _account(manager.snapshot(), newer)["conflict"]["primary_id"] == older
+
+    await manager.set_inactive("claude", older, True)
+    conflict = _account(manager.snapshot(), newer)["conflict"]
+    assert conflict["primary_id"] == newer
+    assert conflict["is_primary"] is True
+
+
+@pytest.mark.asyncio
+async def test_removing_an_account_keeps_its_quota_history_and_its_name(tmp_path: Path) -> None:
+    """Removal forgets the login. The readings it left are not the login."""
+    manager, system_auth = _alias_manager(tmp_path)
+    telemetry = _RecordingTelemetry()
+    manager.telemetry = telemetry
+    first = await _saved(manager, system_auth, "one", "one@example.com")
+    await _saved(manager, system_auth, "two", "two@example.com")
+    await manager.rename("claude", first, "Personal")
+    account_dir = manager._managed_auth_path("claude", first).parent
+    assert account_dir.is_dir()
+
+    snapshot = await manager.remove("claude", first)
+
+    assert telemetry.purged == []
+    assert not account_dir.exists()
+    assert all(item["id"] != first for item in snapshot["accounts"])
+    removed = snapshot["removed_accounts"]
+    assert [(item["id"], item["label"], item["email"]) for item in removed] == [
+        (first, "Personal", "one@example.com")
+    ]
+    assert removed[0]["removed_at"] is not None
+    # Nothing a credential could be rebuilt from is kept beside the name.
+    assert set(removed[0]) == {
+        "id", "provider", "label", "email", "organization", "provider_account_id", "removed_at"
+    }
+
+    # Deleting that history is its own act, and it takes the name with it.
+    purged = await manager.purge_telemetry("claude", first)
+    assert telemetry.purged == [("claude", first, None)]
+    assert purged["removed_accounts"] == []
+    with pytest.raises(ProviderAccountError, match="not found"):
+        await manager.purge_telemetry("claude", first)
+
+
+@pytest.mark.asyncio
+async def test_removal_purges_only_when_asked_or_when_the_readings_are_mirrored(
+    tmp_path: Path,
+) -> None:
+    manager, system_auth = _alias_manager(tmp_path)
+    telemetry = _RecordingTelemetry()
+    manager.telemetry = telemetry
+    asked = await _saved(manager, system_auth, "one", "one@example.com")
+    original = await _saved(manager, system_auth, "two", "two@example.com")
+    duplicate = await _saved(manager, system_auth, "three", "three@example.com")
+    await _saved(manager, system_auth, "four", "four@example.com")
+
+    snapshot = await manager.remove("claude", asked, purge_telemetry=True)
+    assert telemetry.purged == [("claude", asked, None)]
+    assert snapshot["removed_accounts"] == []
+
+    # Two slots, one provider account: the newer one's readings are the older one's,
+    # filed a second time, and are not history worth keeping under a second name.
+    def identity(auth: dict[str, Any]) -> dict[str, Any]:
+        token = auth["claudeAiOauth"]["accessToken"]
+        shared = token in {"two", "three"}
+        return token_identity(f"{token}@example.com", "acct-shared" if shared else f"acct-{token}")
+
+    offline(manager, identity)
+    await manager.verify_identities()
+    assert _account(manager.snapshot(), duplicate)["conflict"]["primary_id"] == original
+
+    snapshot = await manager.remove("claude", duplicate)
+    assert telemetry.purged[-1] == ("claude", duplicate, None)
+    assert snapshot["removed_accounts"] == []
+
+    # The primary is a real account and keeps what it recorded.
+    snapshot = await manager.remove("claude", original)
+    assert len(telemetry.purged) == 2
+    assert [item["id"] for item in snapshot["removed_accounts"]] == [original]
+
+
+@pytest.mark.asyncio
+async def test_a_removed_account_returns_under_the_slot_its_history_is_filed_under(
+    tmp_path: Path,
+) -> None:
+    """Signing back in to a removed account continues its history rather than forking it."""
+    home = tmp_path / "home"
+    system_auth = home / ".claude" / ".credentials.json"
+    system_auth.parent.mkdir(parents=True)
+
+    def identity(auth: dict[str, Any]) -> dict[str, Any]:
+        token = auth["claudeAiOauth"]["accessToken"]
+        return token_identity(f"{token.split('-')[0]}@example.com", f"acct-{token.split('-')[0]}")
+
+    manager = offline(ProviderAccountManager(tmp_path / "mux", EventBus(), home=home), identity)
+    manager._status_identity = MethodType(no_status, manager)  # type: ignore[method-assign]
+    manager.refresh = MethodType(fake_refresh, manager)  # type: ignore[method-assign]
+    manager.telemetry = _RecordingTelemetry()
+    first = await _saved(manager, system_auth, "one", "one@example.com")
+    await _saved(manager, system_auth, "two", "two@example.com")
+    await manager.remove("claude", first)
+
+    # A different credential for the same verified account, months later.
+    returned = await _saved(manager, system_auth, "one-again", "one@example.com")
+    assert returned == first
+    assert manager.snapshot()["removed_accounts"] == []
+
+    # A credential nobody could verify is a new slot: a weaker reading may name the
+    # wrong owner, and reuse would hand it that owner's history.
+    await manager.remove("claude", first)
+    offline(manager, None)
+    unverified = await _saved(manager, system_auth, "one-unverified", "one@example.com")
+    assert unverified != first
+    assert [item["id"] for item in manager.snapshot()["removed_accounts"]] == [first]
+
+
+@pytest.mark.asyncio
+async def test_inactive_route_leaves_the_name_alone_and_delete_can_purge(tmp_path: Path) -> None:
+    from aiohttp import web
+
+    from swe_mux import app_keys as keys
+    from swe_mux.routes.usage import patch_provider_account, remove_provider_account
+
+    manager, system_auth = _alias_manager(tmp_path)
+    telemetry = _RecordingTelemetry()
+    manager.telemetry = telemetry
+    account_id = await _saved(manager, system_auth, "one", "one@example.com")
+    await _saved(manager, system_auth, "two", "two@example.com")
+    app = web.Application()
+    app[keys.PROVIDER_ACCOUNTS] = manager
+    app[keys.TELEMETRY] = SimpleNamespace(  # type: ignore[assignment]
+        latest_quota_by_account=lambda: _resolved({}),
+        reset_summary=lambda: _resolved(None),
+    )
+
+    def request(body: object = None, query: dict[str, str] | None = None) -> Any:
+        async def read() -> object:
+            return body
+
+        return SimpleNamespace(
+            app=app,
+            json=read,
+            query=query or {},
+            match_info={"provider": "claude", "account_id": account_id},
+        )
+
+    async def patch(body: object) -> dict[str, Any]:
+        response = await patch_provider_account(request(body))
+        return _account(json.loads(response.body), account_id)  # type: ignore[arg-type]
+
+    assert (await patch({"alias": "Personal"}))["label"] == "Personal"
+    # Only `inactive`: an absent alias here must not read as "clear the name".
+    set_aside = await patch({"inactive": True})
+    assert (set_aside["inactive"], set_aside["label"]) == (True, "Personal")
+    both = await patch({"inactive": False, "alias": "Renamed"})
+    assert (both["inactive"], both["label"]) == (False, "Renamed")
+    with pytest.raises(ValueError, match="true or false"):
+        await patch({"inactive": "yes"})
+
+    response = await remove_provider_account(request(query={"purge_telemetry": "1"}))
+    assert telemetry.purged == [("claude", account_id, None)]
+    assert json.loads(response.body)["removed_accounts"] == []  # type: ignore[arg-type]

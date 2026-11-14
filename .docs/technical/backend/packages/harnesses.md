@@ -118,7 +118,13 @@ A `mux_shim` or `windows_interop` refusal now raises rather than exec'ing the co
 Every failure on that path is logged before it is raised - unstartable at ERROR with the resolution, timeout and nonzero exit at WARNING - because until 2026-08-28 none of them were, and a provider CLI that could not start existed only in the HTTP response body of whoever happened to ask.
 What is logged is the resolution and the failure: the exit code and a `DIAGNOSTIC_TAIL_CHARS`-bounded **stderr** tail, never stdout, because stdout is where a token or a credential blob would be even when it is the only thing a failure printed.
 
-**Not:** concurrent provider homes, or logging any provider payload.
+An account's lifecycle has three verbs with three different reaches, and each is one method so no caller composes them.
+`set_inactive` changes one field and deletes nothing; the bulk poll (`refresh()` with no id) and `verify_identities` skip the account, and `_reconcile_current` clears the field when the account becomes the live login, which is the only place "selected is never inactive" is enforced.
+`remove` deletes the slot and its snapshot directory and keeps the durable quota rows, appending a removed account record to the manifest's `removed` list so the rows stay named; it purges instead when asked (`purge_telemetry=True`) or when the slot is a non-primary duplicate.
+`purge_telemetry` is the only deleter of quota history and accepts a saved or a removed id.
+`capture_current` reuses a removed record's id when the captured credential verifies as that provider account.
+
+**Not:** concurrent provider homes, logging any provider payload, or deleting anything outside the provider-accounts directory and the four quota tables.
 
 ## `usage.py`
 

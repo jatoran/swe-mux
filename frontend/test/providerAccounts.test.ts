@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { accountAbbreviation, accountPopoverStyle, formatResetRemaining, hasFableWindow, loginCommand, loginOf, loginRunning, providerQuotaWindows, quotaGridSegments, quotaRowCells, quotaSummary, shownUsageBand, signInTitle, spawnedSessionCount, strandedNoticeKey, strandedSessionNotice, strandedSessionRows, strandedSessionSummary, strandedSessions, usageBand, visibleProviders } from '../src/providerAccountDisplay.ts'
+import { accountAbbreviation, accountPopoverStyle, formatResetRemaining, hasFableWindow, loginCommand, loginOf, loginRunning, providerQuotaWindows, quotaGridSegments, quotaRowCells, quotaSummary, shownUsageBand, signInTitle, spawnedSessionCount, strandedNoticeKey, strandedSessionNotice, strandedSessionRows, strandedSessionSummary, strandedSessions, switcherAccounts, usageBand, visibleProviders, accountsInUse, inactiveAccounts, inactiveCountLabel } from '../src/providerAccountDisplay.ts'
 
 test('quota windows come from the selected account of each provider, never another slot',()=>{
   const accounts=[
@@ -246,4 +246,33 @@ test('stranded sessions name the accounts a switch left behind, and only those',
   assert.equal(strandedNoticeKey('codex',{label:'Work',count:17}),strandedNoticeKey('codex',{label:'Work',count:16}))
   assert.notEqual(strandedNoticeKey('codex',{label:'Work',count:1}),strandedNoticeKey('claude',{label:'Work',count:1}))
   assert.notEqual(strandedNoticeKey('codex',{label:'Work',count:1}),strandedNoticeKey('codex',{label:'Home',count:1}))
+})
+
+test('an inactive account is folded out of every list, and stays in the switcher only while sessions run on it',()=>{
+  const accounts=[
+    {id:'a',provider:'claude'},
+    {id:'b',provider:'claude',inactive:true},
+    {id:'c',provider:'codex',inactive:true},
+    // A daemon predating the field reports nothing, which reads as in use.
+    {id:'d',provider:'codex',inactive:null},
+  ]
+  assert.deepEqual(accountsInUse(accounts).map(account=>account.id),['a','d'])
+  assert.deepEqual(inactiveAccounts(accounts).map(account=>account.id),['b','c'])
+  // The switcher is a list of what can be chosen now, so the set-aside ones leave it...
+  assert.deepEqual(switcherAccounts(accounts,null).map(account=>account.id),['a','d'])
+  assert.deepEqual(switcherAccounts(accounts,{by_account:{a:2}}).map(account=>account.id),['a','d'])
+  // ...except one that live sessions were spawned under: its count is the only place
+  // that says a CLI is still spending it, and hiding the row would hide that.
+  assert.deepEqual(switcherAccounts(accounts,{by_account:{c:1}}).map(account=>account.id),['a','c','d'])
+  assert.equal(inactiveCountLabel(1),'1 inactive account')
+  assert.equal(inactiveCountLabel(3),'3 inactive accounts')
+})
+
+test('a provider whose only saved accounts are inactive earns no row of its own',()=>{
+  const providers=['claude','codex']
+  // Set aside and signed out: nothing here is in use, so nothing is drawn for it.
+  assert.deepEqual(visibleProviders({providers,accounts:[{provider:'codex',inactive:true}],current:{claude:{state:'signed_out'},codex:{state:'signed_out'}}}),[])
+  // A live login is still a credential on this host, whatever the saved slots are marked.
+  assert.deepEqual(visibleProviders({providers,accounts:[{provider:'codex',inactive:true}],current:{codex:{state:'external'}}}),['codex'])
+  assert.deepEqual(visibleProviders({providers,accounts:[{provider:'codex',inactive:true},{provider:'codex'}],current:{}}),['codex'])
 })

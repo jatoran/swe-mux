@@ -5,7 +5,7 @@ import { api } from './api'
 import { AnalyticsNav, useChartWidth } from './AnalyticsPrimitives'
 import { harnessMark } from './harnessIcons'
 import { harnessDisplayName } from './harnessRegistry'
-import { formatResetRemaining } from './providerAccountDisplay'
+import { accountsInUse, formatResetRemaining, inactiveAccounts, inactiveCountLabel } from './providerAccountDisplay'
 import { OPERATIONAL_TELEMETRY_PATH, type OperationalStatus } from './operationalTelemetry'
 import { serverNow } from './serverClock.ts'
 import type { ProviderAccount, ProviderAccountsStatus } from './ProviderAccounts'
@@ -45,7 +45,10 @@ import {
 } from './quotaTimeline'
 import {
   accountDisplayLabel,
+  accountFilterLabel,
   accountNameLabel,
+  foldedQuotaAccountIds,
+  namedQuotaAccounts,
   quotaPointTime,
   quotaSeriesPath,
   type QuotaDailyPoint,
@@ -470,7 +473,11 @@ export function QuotaAnalytics({onManage,deepLinked}:{onManage?:()=>void;deepLin
   const [windowName,setWindowName]=useState<QuotaWindowName>('weekly')
   const [error,setError]=useState('')
   const [revision,setRevision]=useState(0)
-  const accounts=useMemo(()=>(accountsStatus?.accounts||[]).filter(item=>(provider==='all'||item.provider===provider)&&(!item.conflict||item.conflict.is_primary)), [accountsStatus, provider, uiLocale.value, catalogRevision.value])
+  // Every account history can be filed under: the saved ones, set aside or not, and the
+  // removed ones whose readings stayed. History, Resets and Attribution name what they
+  // find through this list, so a reading taken before an account was set aside or removed
+  // still says whose it was. Current draws only the saved ones (`visibleAccounts`).
+  const accounts=useMemo(()=>namedQuotaAccounts(accountsStatus?.accounts||[],accountsStatus?.removed_accounts||[]).filter(item=>(provider==='all'||item.provider===provider)&&(!item.conflict||item.conflict.is_primary)), [accountsStatus, provider, uiLocale.value, catalogRevision.value])
   useEffect(()=>{
     let cancelled=false
     api<ProviderAccountsStatus>('GET','/api/provider-accounts').then(value=>{if(!cancelled)setAccountsStatus(value)}).catch(cause=>{if(!cancelled)setError(String(cause))})
@@ -499,16 +506,26 @@ export function QuotaAnalytics({onManage,deepLinked}:{onManage?:()=>void;deepLin
     }
     return()=>{cancelled=true}
   },[view,provider,account,range,resolution,revision])
-  const visibleAccounts=accounts.filter(item=>account==='all'||item.id===account)
+  // The cards are the accounts that have a login. With "all" chosen the ones in use are
+  // drawn and the inactive ones are folded under them; naming one account draws that
+  // account, whichever it is, because it was asked for.
+  const saved=accounts.filter(item=>!item.removed)
+  const visibleAccounts=account==='all'?accountsInUse(saved):saved.filter(item=>item.id===account)
+  const foldedAccounts=account==='all'?inactiveAccounts(saved):[]
+  // The same rule for what was read over time. An account set aside or removed is not
+  // drawn among the accounts in use; its history is one filter choice away, and the
+  // caption under the toolbar says how many are being left out.
+  const folded=useMemo(()=>account==='all'?foldedQuotaAccountIds(accounts):new Set<string>(), [accounts, account])
+  const shownStatus=useMemo(()=>status&&folded.size?{...status,series:status.series.filter(series=>!folded.has(series.account_id)),resets:status.resets.filter(item=>!folded.has(item.account_id))}:status, [status, folded])
   const cutoff=range==='all'?0:serverNow()-Number(range)*86400
-  const visibleAttribution=(attribution||[]).filter(item=>item.end>=cutoff)
+  const visibleAttribution=(attribution||[]).filter(item=>item.end>=cutoff&&!folded.has(item.account_id))
   return <>
     <AnalyticsNav label={t("QuotaAnalytics.2c7e4ff512")} value={view} onChange={setView} items={[{id:'current',get label() { return t("QuotaAnalytics.e0d1b68224") }},{id:'history',get label() { return t("QuotaAnalytics.0e76960093") }},{id:'resets',get label() { return t("QuotaAnalytics.7816b9affc") }},{id:'attribution',get label() { return t("QuotaAnalytics.a902dcce08") }}]}/>
     <div class="analytics-toolbar">
       {view!=='current' && <label>{rich("QuotaAnalytics.6287ca43ed", { value1: <select value={range} onChange={event=>setRange(event.currentTarget.value as typeof range)}><option value="7">{t("QuotaAnalytics.0603deca4f")}</option><option value="30">{t("QuotaAnalytics.f8f03fb441")}</option><option value="90">{t("QuotaAnalytics.9902d7ae89")}</option><option value="all">{t("QuotaAnalytics.d81ae686f7")}</option></select> })}</label>}
       <details class="analytics-filter-menu"><summary>{rich("QuotaAnalytics.bf5cc1c15c", { value1: provider!=='all'||account!=='all' ? t("QuotaAnalytics.65de8fe226", { value1: Number(provider!=='all')+Number(account!=='all') }) : '' })}</summary><div>
         <label>{rich("QuotaAnalytics.bb5a4bd4ec", { value1: <select value={provider} onChange={event=>{setProvider(event.currentTarget.value);setAccount('all')}}><option value="all">{t("QuotaAnalytics.20e56db7df")}</option>{(accountsStatus?.providers||[]).map(name=><option key={name} value={name}>{name}</option>)}</select> })}</label>
-        <label>{rich("QuotaAnalytics.5e38c26a52", { value1: <select value={account} onChange={event=>setAccount(event.currentTarget.value)}><option value="all">{t("QuotaAnalytics.e6ec41d4e4")}</option>{accounts.map(item=><option key={item.id} value={item.id}>{accountDisplayLabel(item)}</option>)}</select> })}</label>
+        <label>{rich("QuotaAnalytics.5e38c26a52", { value1: <select value={account} onChange={event=>setAccount(event.currentTarget.value)}><option value="all">{t("QuotaAnalytics.e6ec41d4e4")}</option>{accounts.map(item=><option key={item.id} value={item.id}>{accountFilterLabel(item)}</option>)}</select> })}</label>
       </div></details>
       {view==='history' && <>
         <label>{rich("QuotaAnalytics.3cf34d3d78", { value1: <select value={windowName} onChange={event=>setWindowName(event.currentTarget.value as QuotaWindowName)}><option value="weekly">{QUOTA_WINDOW_LABELS.weekly}</option><option value="session">{QUOTA_WINDOW_LABELS.session}</option></select> })}</label>
@@ -521,10 +538,14 @@ export function QuotaAnalytics({onManage,deepLinked}:{onManage?:()=>void;deepLin
       <p class="analytics-caption">{rich("QuotaAnalytics.a1b07423af", { value1: provider==='all' ? t("QuotaAnalytics.20e56db7df") : provider, value2: account==='all' ? t("QuotaAnalytics.e6ec41d4e4") : accounts.find(item=>item.id===account)?.label || account })}</p>
       {view==='current' && <>
         {onManage && <div class="analytics-actions"><button onClick={onManage}>{t("QuotaAnalytics.daeaf38abf")}</button></div>}
-        {!accountsStatus ? <p>{t("QuotaAnalytics.2494bdb5bc")}</p> : !visibleAccounts.length ? <p>{t("QuotaAnalytics.f1f6a48bc3")}</p> : <AccountCards status={accountsStatus} accounts={visibleAccounts}/>}
+        {!accountsStatus ? <p>{t("QuotaAnalytics.2494bdb5bc")}</p> : !visibleAccounts.length&&!foldedAccounts.length ? <p>{t("QuotaAnalytics.f1f6a48bc3")}</p> : <AccountCards status={accountsStatus} accounts={visibleAccounts}/>}
+        {/* Set aside in Settings -> Accounts. Their cards are the last readings taken
+            before that, so they are folded rather than drawn beside live ones. */}
+        {accountsStatus&&foldedAccounts.length>0 && <details class="analytics-diagnostics quota-inactive-accounts"><summary>{inactiveCountLabel(foldedAccounts.length)}<small>{t("QuotaAnalytics.inactiveNote")}</small></summary><AccountCards status={accountsStatus} accounts={foldedAccounts}/></details>}
       </>}
-      {view==='history' && (status ? <><QuotaChart windowName={windowName} status={status} accounts={accounts}/><QuotaReadings status={status} accounts={accounts} windowName={windowName}/></> : !error && <p>{t("QuotaAnalytics.7270c7d3e3")}</p>)}
-      {view==='resets' && (status ? <ResetLog items={status.resets} accounts={accounts}/> : !error && <p>{t("QuotaAnalytics.bbbc5432ab")}</p>)}
+      {view!=='current'&&folded.size>0 && <p class="analytics-caption">{t("QuotaAnalytics.foldedHistory", { count: folded.size, one: (folded.size===1) ? 'yes' : 'no' })}</p>}
+      {view==='history' && (shownStatus ? <><QuotaChart windowName={windowName} status={shownStatus} accounts={accounts}/><QuotaReadings status={shownStatus} accounts={accounts} windowName={windowName}/></> : !error && <p>{t("QuotaAnalytics.7270c7d3e3")}</p>)}
+      {view==='resets' && (shownStatus ? <ResetLog items={shownStatus.resets} accounts={accounts}/> : !error && <p>{t("QuotaAnalytics.bbbc5432ab")}</p>)}
       {view==='attribution' && <AttributionLog items={visibleAttribution} accounts={accounts} loading={attribution===null&&!error}/>}
     </main>
   </>

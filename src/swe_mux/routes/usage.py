@@ -576,21 +576,27 @@ async def patch_provider_account(request: web.Request) -> web.Response:
     body = await request.json()
     if not isinstance(body, dict):
         raise ValueError(ui_message("usage.a07d4035d7"))
+    provider = request.match_info["provider"]
+    account_id = request.match_info["account_id"]
+    # Two independent fields. A body carrying only `inactive` must leave the name
+    # alone: an absent alias used to mean "clear it", which is right for a rename
+    # request and would silently rename an account that was only being set aside.
+    inactive = body.get("inactive")
+    if inactive is not None and not isinstance(inactive, bool):
+        raise ValueError(ui_message("usage.inactive_not_boolean"))
+    renaming = "alias" in body or "label" in body or inactive is None
     # `alias` is the field; `label` is what clients before aliases sent, and meant the
     # same thing. An empty or null alias clears it, and the name follows the identity.
     raw = body["alias"] if "alias" in body else body.get("label")
     if raw is not None and not isinstance(raw, str):
         raise ValueError(ui_message("usage.04060443a3"))
-    return json_response(
-        await _enriched_accounts(
-            request,
-            await accounts.rename(
-                request.match_info["provider"],
-                request.match_info["account_id"],
-                raw,
-            ),
-        )
-    )
+    snapshot: dict[str, Any] | None = None
+    if renaming:
+        snapshot = await accounts.rename(provider, account_id, raw)
+    if inactive is not None:
+        snapshot = await accounts.set_inactive(provider, account_id, inactive)
+    assert snapshot is not None
+    return json_response(await _enriched_accounts(request, snapshot))
 
 
 async def select_provider_account(request: web.Request) -> web.Response:
@@ -633,11 +639,17 @@ async def purge_provider_account_telemetry(request: web.Request) -> web.Response
 
 
 async def remove_provider_account(request: web.Request) -> web.Response:
+    """Forget a saved account. Its quota history stays unless `?purge_telemetry=1` asks."""
     accounts: ProviderAccountManager = request.app[keys.PROVIDER_ACCOUNTS]
+    purge = request.query.get("purge_telemetry", "").strip().lower() in {"1", "true", "yes"}
     return json_response(
         await _enriched_accounts(
             request,
-            await accounts.remove(request.match_info["provider"], request.match_info["account_id"]),
+            await accounts.remove(
+                request.match_info["provider"],
+                request.match_info["account_id"],
+                purge_telemetry=purge,
+            ),
         )
     )
 

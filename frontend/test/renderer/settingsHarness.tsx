@@ -263,12 +263,14 @@ window.settingsSearchAudit = () => {
 const deviceSettings=JSON.parse(sessionStorage.getItem('settings-harness-profiles')||'{"desktop":{},"mobile":{}}') as Record<string,Record<string,unknown>>
 
 /**
- * `/api/provider-accounts`, stateful for exactly one mutation: renaming. The daemon derives
- * `label` from `alias` (else the email), and the harness mirrors that rule so a spec can
+ * `/api/provider-accounts`, stateful for the two things a PATCH can carry: a rename and
+ * setting an account aside. The daemon derives `label` from `alias` (else the email) and
+ * treats the two fields independently, and the harness mirrors both rules so a spec can
  * assert what the panel draws after the response, not only what it sent.
  */
 const ACCOUNT_EMAILS: Record<string, string> = { 'claude-work': 'work@example.com', 'claude-home': 'home@example.com' }
 const accountAliases: Record<string, string | null> = { 'claude-work': 'Work', 'claude-home': null }
+const accountInactive: Record<string, boolean> = {}
 const providerAccounts = () => ({
   providers: ['claude', 'codex'],
   selected: { claude: 'claude-work', codex: null },
@@ -279,6 +281,7 @@ const providerAccounts = () => ({
   accounts: Object.keys(ACCOUNT_EMAILS).map(id => ({
     id, provider: 'claude', alias: accountAliases[id], label: accountAliases[id] || ACCOUNT_EMAILS[id],
     email: ACCOUNT_EMAILS[id], identity_source: 'token', created_at: 1, updated_at: 1, quota: null, conflict: null,
+    inactive: !!accountInactive[id], inactive_at: accountInactive[id] ? 1_700_000_000 : null,
   })),
   poll_minutes: 15, stale_minutes: 30, refreshing: false,
 })
@@ -299,8 +302,11 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   const renamed=path.match(/^\/api\/provider-accounts\/claude\/([^/]+)$/)?.[1]
   if(renamed&&init?.method==='PATCH'){
-    const alias=(requestBody as {alias?:string|null}).alias
-    accountAliases[renamed]=alias||null
+    const patch=requestBody as {alias?:string|null;inactive?:boolean}
+    // Independent fields, as on the daemon: a body carrying only `inactive` leaves the
+    // name alone.
+    if('alias' in patch||typeof patch.inactive!=='boolean')accountAliases[renamed]=patch.alias||null
+    if(typeof patch.inactive==='boolean')accountInactive[renamed]=patch.inactive
   }
   if(path==='/api/provider-accounts'||renamed){
     return new Response(JSON.stringify(providerAccounts()), { status: 200, headers: { 'Content-Type': 'application/json' } })

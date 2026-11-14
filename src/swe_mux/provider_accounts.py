@@ -99,6 +99,11 @@ IDENTITY_STRENGTH: dict[str, int] = {"file": 1, "cli": 2, "token": 3}
 # A credential blob's owner never changes, so a digest→identity entry stays valid
 # forever; the map is bounded only to keep the manifest small.
 IDENTITY_CACHE_LIMIT = 64
+# Removed accounts whose quota history is still on file. An entry holds the non-secret
+# name that history is shown under and nothing else; the bound only keeps the manifest
+# small, and dropping the oldest entry costs a name, never a reading.
+REMOVED_ACCOUNTS_LIMIT = 64
+REMOVED_ACCOUNT_FIELDS = ("id", "provider", "label", "email", "organization", "provider_account_id")
 AUDIT_FILE_NAME = "credential-events.jsonl"
 AUDIT_MAX_BYTES = 2_000_000
 # Per-account snapshot of the Claude CLI's cached profile block (`oauthAccount`
@@ -457,6 +462,7 @@ class ProviderAccountManager:
             "accounts": [],
             "quota": {},
             "identities": {},
+            "removed": [],
         }
 
     def _load(self) -> dict[str, Any]:
@@ -473,6 +479,7 @@ class ProviderAccountManager:
         manifest.setdefault("accounts", [])
         manifest.setdefault("quota", {})
         manifest.setdefault("identities", {})
+        manifest.setdefault("removed", [])
         for item in manifest["accounts"] if isinstance(manifest["accounts"], list) else []:
             account = _record(item)
             # Manifests written before aliases stored the chosen name straight in
@@ -518,6 +525,32 @@ class ProviderAccountManager:
     def _accounts(self) -> list[dict[str, Any]]:
         accounts = self._manifest.get("accounts")
         return accounts if isinstance(accounts, list) else []
+
+    def _removed(self) -> list[dict[str, Any]]:
+        """Removed accounts whose quota history is still on file, oldest first."""
+        removed = self._manifest.get("removed")
+        if not isinstance(removed, list):
+            removed = []
+            self._manifest["removed"] = removed
+        return removed
+
+    def _forget_removed(self, account_id: str) -> dict[str, Any] | None:
+        """Drop the record of one removed account, returning it if there was one."""
+        removed = self._removed()
+        entry = next((item for item in removed if _record(item).get("id") == account_id), None)
+        if entry is not None:
+            removed.remove(entry)
+        return entry
+
+    @staticmethod
+    def _is_inactive(account: dict[str, Any]) -> bool:
+        """Whether an account has been set aside (`set_inactive`).
+
+        Not "not selected": a saved account that is not the live login is still
+        polled, listed and offered in the switcher. An inactive one is none of those
+        until it is restored or becomes the live login again.
+        """
+        return _number(account.get("inactive_at")) is not None
 
     # ---- credential audit trail -------------------------------------------------
 
@@ -781,7 +814,18 @@ class ProviderAccountManager:
                 "created_at",
                 "updated_at",
             )
-        } | {"quota": quota or None, "conflict": self._conflicts().get(account_id)}
+        } | {
+            "quota": quota or None,
+            "conflict": self._conflicts().get(account_id),
+            "inactive": self._is_inactive(account),
+            "inactive_at": _number(account.get("inactive_at")),
+        }
+
+    @staticmethod
+    def _public_removed(entry: dict[str, Any]) -> dict[str, Any]:
+        return {key: _string(entry.get(key)) for key in REMOVED_ACCOUNT_FIELDS} | {
+            "removed_at": _number(entry.get("removed_at"))
+        }
 
     @staticmethod
     def _current_status(
@@ -819,9 +863,13 @@ class ProviderAccountManager:
         for (provider, key), members in groups.items():
             if len(members) < 2:
                 continue
+            # The selected slot, else the oldest one still in use. An inactive slot is
+            # not polled, so making it the primary would leave the account with no
+            # readings at all while its in-use duplicate sat suspended.
+            in_use = [item for item in members if not self._is_inactive(item)] or members
             primary = next(
                 (item for item in members if item.get("id") == selected.get(provider)), None
-            ) or min(members, key=lambda item: _number(item.get("created_at")) or 0.0)
+            ) or min(in_use, key=lambda item: _number(item.get("created_at")) or 0.0)
             for member in members:
                 result[str(member["id"])] = {
                     "kind": "duplicate_account",
@@ -1004,6 +1052,28 @@ class ProviderAccountManager:
             if selected_value.get(provider) != account_id:
                 selected_value[provider] = account_id
                 changed = True
+            if account is not None and self._is_inactive(account):
+                # The live login is this account, so it is in use whatever it was
+                # marked: a switch to it, a capture of it, and a `/login` typed
+                # outside mux all arrive here. Selected and inactive is not a state.
+                account["inactive_at"] = None
+                changed = True
+                self._audit(
+                    "reactivated",
+                    provider=provider,
+                    account_id=account_id,
+                    matched_by=matched_by,
+                    detail="became the live login",
+                )
+                log.info(
+                    "provider account reactivated",
+                    extra={
+                        "provider": provider,
+                        "account_id": account_id,
+                        "reason": "live_login",
+                        "matched_by": matched_by,
+                    },
+                )
             if account is None:
                 current[provider] = self._current_status(
                     "external",
@@ -1237,6 +1307,9 @@ class ProviderAccountManager:
             "selected": {provider: selected.get(provider) for provider in PROVIDERS},
             "current": {provider: self._current[provider] for provider in PROVIDERS},
             "accounts": [self._public_account(account) for account in self._accounts()],
+            # Names only, for the quota history a removed account left on file. No
+            # credential exists for any of them.
+            "removed_accounts": [self._public_removed(_record(item)) for item in self._removed()],
             "poll_minutes": self.poll_seconds / 60,
             "stale_minutes": STALE_SECONDS / 60,
             "refreshing": self._refresh_lock.locked(),
@@ -1337,11 +1410,28 @@ class ProviderAccountManager:
             now = time.time()
             created = account is None
             if account is None:
+                # An account that was removed and kept its quota history comes back
+                # under the slot id that history is filed under, so the readings
+                # before and after the gap are one account's and not two. Only on a
+                # verified identity: a weaker reading may name the wrong owner, and
+                # this would hand it that owner's history.
+                returning = next(
+                    (
+                        _record(item)
+                        for item in self._removed()
+                        if verified_key is not None
+                        and _record(item).get("provider") == provider
+                        and _string(_record(item).get("verified_key")) == verified_key
+                    ),
+                    None,
+                )
                 account = {
-                    "id": uuid.uuid4().hex,
+                    "id": str(returning["id"]) if returning else uuid.uuid4().hex,
                     "provider": provider,
                     "created_at": now,
                 }
+                if returning:
+                    self._forget_removed(str(returning["id"]))
                 self._accounts().append(account)
             account.update({key: identity.get(key) for key in IDENTITY_FIELDS})
             alias = _clean_alias(label)
@@ -1718,28 +1808,127 @@ class ProviderAccountManager:
     async def purge_telemetry(
         self, provider_value: str, account_id: str, *, since: float | None = None
     ) -> dict[str, Any]:
-        """Discard durable samples a slot recorded while holding other credentials."""
+        """Discard durable quota history filed under one slot.
+
+        For a saved slot this is the repair for readings it recorded while holding
+        other credentials, bounded by `since`. For an account that was removed it is
+        how the history that removal kept is finally deleted; an unbounded purge there
+        also drops the record that named it.
+        """
         provider = _provider(provider_value)
-        account = self._account(account_id)
-        if account.get("provider") != provider:
+        saved = next((item for item in self._accounts() if item.get("id") == account_id), None)
+        gone = next(
+            (_record(item) for item in self._removed() if _record(item).get("id") == account_id),
+            None,
+        )
+        subject = saved or gone
+        if subject is None:
+            raise ProviderAccountError("provider account not found")
+        if subject.get("provider") != provider:
             raise ProviderAccountError("account provider does not match")
         if self.telemetry is None or not hasattr(self.telemetry, "purge_account"):
             raise ProviderAccountError("telemetry is not available")
         removed = await self.telemetry.purge_account(provider, account_id, since=since)
+        if saved is None and since is None:
+            async with self._mutation_lock:
+                self._forget_removed(account_id)
+                self._write()
         self._audit(
             "telemetry_purged",
             provider=provider,
             account_id=account_id,
             detail=ui_message("provider_accounts.f996f619b2", value1=repr(since), value2=removed),
         )
+        log.info(
+            "provider account quota history purged",
+            extra={
+                "provider": provider,
+                "account_id": account_id,
+                "since": since,
+                "rows": sum(removed.values()),
+                "saved": saved is not None,
+            },
+        )
         return {"removed": removed, "since": since} | self.snapshot()
 
-    async def remove(self, provider_value: str, account_id: str) -> dict[str, Any]:
+    async def set_inactive(
+        self, provider_value: str, account_id: str, inactive: bool
+    ) -> dict[str, Any]:
+        """Set a saved account aside, or bring it back.
+
+        An inactive account keeps everything it has - its credential snapshot, its
+        name, and every durable reading - and stops being worked on: the quota poll
+        and bulk identity verification skip it, so nothing reaches the provider with
+        its credential, and the surfaces that list accounts fold it away.
+
+        It is refused for the live login. That account is in use by definition, and
+        an account both selected and set aside would be drawn nowhere while every new
+        session authenticated as it. The other direction is derived rather than
+        refused: an inactive account that becomes the live login (a switch to it, a
+        capture of it, a `/login` outside mux) is restored by `_reconcile_current`.
+        """
         provider = _provider(provider_value)
         async with self._mutation_lock:
             account = self._account(account_id)
             if account.get("provider") != provider:
                 raise ProviderAccountError("account provider does not match")
+            # Against the credential file as it stands, not the last selection read.
+            self._reconcile_current(write=False)
+            if inactive and _record(self._manifest.get("selected")).get(provider) == account_id:
+                raise ProviderAccountConflict(
+                    ui_message("provider_accounts.inactive_live_login", value1=account.get("label"))
+                )
+            if self._is_inactive(account) == inactive:
+                self._write()
+                return self.snapshot()
+            now = time.time()
+            account["inactive_at"] = now if inactive else None
+            account["updated_at"] = now
+            self._write()
+            self._audit(
+                "set_inactive" if inactive else "reactivated",
+                provider=provider,
+                account_id=account_id,
+                matched_by="user",
+                detail=_string(account.get("email")),
+            )
+            log.info(
+                "provider account set inactive" if inactive else "provider account reactivated",
+                extra={
+                    "provider": provider,
+                    "account_id": account_id,
+                    "reason": "user",
+                },
+            )
+        if not inactive:
+            # Its readings are as old as the day it was set aside.
+            await self.refresh(account_id)
+        return self.snapshot()
+
+    async def remove(
+        self, provider_value: str, account_id: str, *, purge_telemetry: bool = False
+    ) -> dict[str, Any]:
+        """Forget a saved account: its slot, its selection, and its credential snapshot.
+
+        The durable quota history filed under the slot stays, with a record of the
+        name it is shown under, and is deleted only when asked (`purge_telemetry`, or
+        `purge_telemetry()` afterwards). Nothing else mux keeps is keyed on a saved
+        account, so conversations, sessions, transcripts and the activity ledger are
+        not reachable from here at all.
+
+        The one slot whose history does not survive it is a duplicate that is not the
+        primary: its readings are the primary account's, filed a second time, and
+        keeping them would keep the mirrored-usage illusion the conflict flag exists
+        to end.
+        """
+        provider = _provider(provider_value)
+        async with self._mutation_lock:
+            account = self._account(account_id)
+            if account.get("provider") != provider:
+                raise ProviderAccountError("account provider does not match")
+            conflict = self._conflicts().get(account_id)
+            mirrored = bool(conflict and not conflict["is_primary"])
+            purge = purge_telemetry or mirrored
             self._manifest["accounts"] = [
                 item for item in self._accounts() if item.get("id") != account_id
             ]
@@ -1753,6 +1942,17 @@ class ProviderAccountManager:
             account_dir = self.root / provider / account_id
             if account_dir.is_dir() and account_dir.parent == self.root / provider:
                 shutil.rmtree(account_dir)
+            self._forget_removed(account_id)
+            if not purge:
+                removed = self._removed()
+                removed.append(
+                    {key: _string(account.get(key)) for key in REMOVED_ACCOUNT_FIELDS}
+                    | {
+                        "verified_key": self._account_verified_key(account),
+                        "removed_at": time.time(),
+                    }
+                )
+                del removed[: max(0, len(removed) - REMOVED_ACCOUNTS_LIMIT)]
             self._reconcile_current(write=False)
             self._write()
             self._audit(
@@ -1762,8 +1962,23 @@ class ProviderAccountManager:
                 old_digest=digest,
                 detail=_string(account.get("email")),
             )
-        if self.telemetry is not None and hasattr(self.telemetry, "purge_account"):
-            await self.telemetry.purge_account(provider, account_id)
+        purged: dict[str, int] = {}
+        if purge and self.telemetry is not None and hasattr(self.telemetry, "purge_account"):
+            purged = await self.telemetry.purge_account(provider, account_id)
+        log.info(
+            "provider account removed",
+            extra={
+                "provider": provider,
+                "account_id": account_id,
+                "quota_history": "purged" if purge else "kept",
+                "purge_reason": "requested"
+                if purge_telemetry
+                else "duplicate"
+                if mirrored
+                else None,
+                "rows": sum(purged.values()),
+            },
+        )
         await self.events.emit(
             "provider_account_removed",
             source="provider_accounts",
@@ -2245,11 +2460,15 @@ class ProviderAccountManager:
     ) -> dict[str, Any]:
         await self.reconcile_current(force_identity_probe=force_identity_probe)
         async with self._refresh_lock:
+            # A poll of everything leaves inactive accounts alone: setting one aside
+            # is a statement that nothing should reach the provider with its
+            # credential. Naming one account still refreshes it, which is how a
+            # restored account gets its first reading.
             accounts = (
                 [self._account(account_id)]
                 if account_id
                 else sorted(
-                    self._accounts(),
+                    (item for item in self._accounts() if not self._is_inactive(item)),
                     key=lambda item: (
                         item.get("id")
                         != _record(self._manifest.get("selected")).get(str(item.get("provider")))
@@ -2278,9 +2497,14 @@ class ProviderAccountManager:
         self._write()
 
     async def verify_identities(self) -> dict[str, Any]:
-        """Re-derive every saved account's owner from its own credentials."""
+        """Re-derive the owner of every saved account in use from its own credentials.
+
+        Inactive accounts are skipped for the reason the quota poll skips them.
+        """
         async with self._refresh_lock:
             for account in list(self._accounts()):
+                if self._is_inactive(account):
+                    continue
                 await self._verify_account_identity(account, force=True)
             self._reconcile_current(write=False)
             self._write()

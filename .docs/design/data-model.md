@@ -710,6 +710,9 @@ Fields and invariants: `features/daemon-resilience.md`.
   presence/content change.
 - `<data_dir>/provider-accounts.json` and provider snapshot directories: private account
   metadata/auth, never project data or public API payloads.
+  The manifest also records which saved accounts are set aside (`inactive_at`) and, under
+  `removed`, the non-secret names of removed accounts whose quota history is still on file
+  (`features/provider-accounts.md` § Removal).
 
 ## Retention and secrecy
 

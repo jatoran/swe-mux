@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   accountDisplayLabel,
+  accountFilterLabel,
   accountNameLabel,
+  foldedQuotaAccountIds,
   modelPeriodRows,
+  namedQuotaAccounts,
   quotaPointValue,
   quotaSeriesPath,
   type UsageSource,
@@ -93,4 +96,31 @@ test('an account name drawn beside its provider mark leaves the provider out of 
   assert.equal(accountNameLabel({label:'Work',email:'dev@example.com'}),'Work · dev@example.com')
   assert.equal(accountNameLabel({label:'dev@example.com',email:'dev@example.com'}),'dev@example.com')
   assert.equal(accountNameLabel({label:'Personal',email:null}),'Personal')
+})
+
+test('quota history can name every account it was filed under, in use or not',()=>{
+  const saved=[
+    {id:'old',provider:'claude',label:'Old',email:'old@example.com',created_at:1,updated_at:1,inactive:true},
+    {id:'work',provider:'claude',label:'Work',email:'work@example.com',created_at:2,updated_at:2},
+  ]
+  const removed=[
+    {id:'gone',provider:'codex',label:'Side project',email:'side@example.com',removed_at:50},
+    // No name survived: the email stands in, and failing that the slot id.
+    {id:'gone-unnamed',provider:'codex',label:null,email:'anon@example.com'},
+    {id:'0123456789abcdef',provider:'codex'},
+    // A removed account that has since come back is a saved one, listed once.
+    {id:'work',provider:'claude',label:'Work'},
+  ]
+  const named=namedQuotaAccounts(saved,removed)
+  // The order a filter lists them in: in use, set aside, then removed.
+  assert.deepEqual(named.map(account=>account.id),['work','old','gone','gone-unnamed','0123456789abcdef'])
+  assert.deepEqual(named.map(account=>account.label),['Work','Old','Side project (removed)','anon@example.com (removed)','01234567 (removed)'])
+  assert.equal(accountNameLabel(named[2]),'Side project (removed) · side@example.com')
+  // Only the list of choices marks an inactive account; its readings are named plainly.
+  assert.equal(accountFilterLabel(named[0]),'Work · work@example.com · claude')
+  assert.equal(accountFilterLabel(named[1]),'Old · old@example.com · claude (inactive)')
+  assert.equal(accountFilterLabel(named[2]),'Side project (removed) · side@example.com · codex')
+  // What the default view leaves out until one of them is chosen by name.
+  assert.deepEqual([...foldedQuotaAccountIds(named)],['old','gone','gone-unnamed','0123456789abcdef'])
+  assert.deepEqual([...foldedQuotaAccountIds(namedQuotaAccounts([saved[1]],[]))],[])
 })

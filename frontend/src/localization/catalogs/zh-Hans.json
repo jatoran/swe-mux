@@ -8134,5 +8134,22 @@
   "help.a4f02a619d": "个人编写的计划任务相当于一次延迟的按钮点击，而作者本就可以亲自点击，因此继承作者的权限。",
   "help.a9ebd42cba": "智能体编写的计划任务（mux.request_schedule，见「智能体编写的计划任务」）携带其目标项目通过 schedule_grant 授予智能体的权限。这与智能体立即创建会话时所遵循的授权模型相同（spawn_grant，见 mux-mcp.md），只是额外加上了持久化所需的限制，因为编写它的智能体离开后，计划任务仍会继续触发。",
   "help.5956bab770": "「触发时会做什么」中的每一项防护措施对两者都适用，两者也都走同样的会话创建、恢复和队列路径。",
-  "sessionLinks.openedInDesktop": "已在 swe-mux 桌面应用中打开。可以关闭此标签页。"
+  "sessionLinks.openedInDesktop": "已在 swe-mux 桌面应用中打开。可以关闭此标签页。",
+  "ProviderAccounts.inactiveExplainer": "已停用，而非移除。每个账号都保留已保存的登录和留下的全部读数；不再轮询其配额，并在恢复前不出现在切换器和配额视图中。",
+  "ProviderAccounts.inactiveHidden": "{count} 个停用账号{one, select, yes {} other {}} · 见“管理…”",
+  "ProviderAccounts.inactiveNotPolled": "未轮询",
+  "ProviderAccounts.inactiveSince": "{value1} 停用 · 未轮询",
+  "ProviderAccounts.inactiveState": "○ 已停用",
+  "ProviderAccounts.removeDuplicateTitle": "忘记此已保存的登录及归在其名下的配额读数（这些读数与另一槽位重复）。对话、会话、转录和用量不受影响。",
+  "ProviderAccounts.removeTitle": "忘记此已保存的登录。对话、会话、转录和用量不受影响，它记录的配额历史也会保留。若还想保留登录，请改为将其设为停用。",
+  "ProviderAccounts.restore": "恢复",
+  "ProviderAccounts.restoreTitle": "让此账号重新出现在切换器和配额视图中，并读取其配额。",
+  "ProviderAccounts.setInactive": "设为停用",
+  "ProviderAccounts.setInactiveLive": "这是当前登录。请先切换到其他账号，再将其设为停用。",
+  "ProviderAccounts.setInactiveTitle": "停用此账号：它不再出现在切换器和配额视图中，也不再轮询其配额。已保存的登录和全部历史都会保留，可随时恢复。",
+  "QuotaAnalytics.foldedHistory": "{count} 个停用或已移除的账号{one, select, yes {} other {}}未显示。在“筛选”中选择其一即可查看其历史。",
+  "QuotaAnalytics.inactiveNote": "停用期间不轮询；以下为最后一次读数。",
+  "providerAccountDisplay.inactiveCount": "{count} 个停用账号{one, select, yes {} other {}}",
+  "usageAnalytics.inactiveAccount": "{name}（已停用）",
+  "usageAnalytics.removedAccount": "{name}（已移除）"
 }

@@ -72,6 +72,13 @@ Text that cannot carry a mark (the Account filter's options, tooltips) keeps the
 The account-management link opens Settings → Accounts; this surface does not duplicate account switching.
 Every Quota view names a window the same way: Weekly, 5-hour, and Fable weekly.
 
+The Quota views draw the accounts in use and keep everything else one choice away.
+An inactive account (`provider-accounts.md` § Setting an account aside) has no card among the Current cards; its last readings sit in a folded group under them, because it is not polled and a stale card beside live ones reads as current.
+A removed account has no card at all, since it has no login, but the quota history it left stays on file.
+History, Resets and Attribution leave both kinds out while the Account filter is on all accounts, and say how many are being left out.
+Choosing one in the Account filter, where an inactive account is marked `(inactive)` and a removed one `(removed)`, shows its history under its own name.
+A series filed under an id nobody can name is still drawn, because hiding it would hide readings with no way to ask for them.
+
 History opens on the **Weekly** window over the **last 7 days**, with one point per UTC day; the toolbar switches to the 5-hour window, a 30-day, 90-day, or all-retained range, and every raw reading.
 The chart exists to answer what percent of a window each account had used at a given time, so its labelling follows from that question:
 

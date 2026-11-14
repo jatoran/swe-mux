@@ -62,21 +62,31 @@ the last good reading and changes no state.
 - External login: valid live system auth that does not match a saved account by either strong
   rule, including one that a weak identity merely resembles.
 - Duplicate account: two saved slots whose verified identities are the same provider account.
+- Inactive account: a saved account the operator has set aside (`inactive_at`).
+  It keeps its credential snapshot, its name and every durable reading, is not polled, and is
+  folded out of the switcher, the Settings list and the quota views until restored.
+  Inactive is not "not selected": a saved account that is not the live login is still polled and
+  offered, and this document calls that one a non-selected account.
+- Removed account record: the non-secret name (`label`, email, organization, provider account
+  id) of an account that was removed while its quota history stayed on file.
+  It names that history and holds nothing a login could be rebuilt from.
 - Quota sample: append-only retained observation of session/weekly utilization, reset times,
   source, freshness, raw precision, error, active-account state, and auth state.
 
 ## Data model
 
 - `<data_dir>/provider-accounts.json`: versioned (v2) account metadata including identity
-  provenance, selected IDs, recent compatibility quota state, private auth digests, and a
-  bounded digest→identity map; atomic replacement. v1 manifests migrate in place: Codex IDs are
+  provenance, selected IDs, recent compatibility quota state, private auth digests, a
+  bounded digest→identity map, each account's `inactive_at`, and the bounded `removed` list of
+  removed account records; atomic replacement. v1 manifests migrate in place: Codex IDs are
   kept, Claude organization-scoped IDs are dropped as unverified.
 - `<data_dir>/mux.db`: durable quota samples/rollups, reset evidence, and probabilistic
   mux-activity attribution. The latest account quota API derives from these samples. Each sample
   records the verified provider account it describes alongside the local slot it was filed
   under, so a slot that changes hands cannot silently re-attribute its own history; reset
-  detection only compares samples of the same verified account. Removing an account purges its
-  rows, and a bounded purge can discard only the period after credentials changed hands.
+  detection only compares samples of the same verified account. Removing an account leaves its
+  rows on file (**Removal**); an explicit purge deletes them, and a bounded purge can discard
+  only the period after credentials changed hands.
 - `<data_dir>/provider-accounts/claude/<id>/.credentials.json`: Claude auth snapshot.
 - `<data_dir>/provider-accounts/claude/<id>/oauth-account.json`: snapshot of the CLI's cached
   profile block (`oauthAccount` from `~/.claude.json`), saved only when token-verified as this
@@ -252,7 +262,8 @@ the last good reading and changes no state.
 - Every credential write to a saved snapshot retains the previous file and appends an audit
   entry naming the action, the match that authorized it, and truncated digests.
 - Every configured polling interval (15 minutes by default) quota polling reconciles again,
-  then refreshes selected accounts first and inactive accounts sequentially. A refresh
+  then refreshes selected accounts first and the other saved accounts sequentially, leaving
+  inactive accounts out. A refresh
   re-derives a slot's owner whenever that slot's credential changed, so a swapped-in token is
   detected rather than reported as a second account's usage. Optional refresh after an eligible
   root turn is disabled by default and globally rate-limited; subagent completion never triggers
@@ -409,6 +420,67 @@ the last good reading and changes no state.
 - Removing the selected saved account removes mux ownership metadata and its private
   snapshot; live system auth remains untouched and becomes external.
 
+## Setting an account aside
+
+- `PATCH .../{account-id} {inactive: true}` sets a saved account inactive, and `{inactive: false}`
+  restores it.
+  The operator's reason is a list that has stopped being useful: an account that is no longer
+  paid for, or one kept only as a fallback, competing for space with the ones in daily use.
+- Nothing an inactive account has is deleted.
+  Its credential snapshot, its alias, its durable quota samples, rollups, reset evidence and
+  attribution stay exactly as they were, and stay filed under the same slot.
+- Nothing reaches the provider with its credential.
+  The poll of every account and the whole-install identity verification both skip it, so it
+  takes no quota read and no token rotation.
+  Naming it in a refresh still reads it, which is how a restored account gets its first reading.
+- The live login cannot be set inactive.
+  That account is in use by definition, and an account both selected and set aside would be
+  drawn nowhere while every new session authenticated as it.
+  The request answers 409 and the Settings control is disabled with the reason on it.
+- An inactive account that becomes the live login is restored, derived by reconciliation rather
+  than remembered: a switch to it, a capture of it, and a `/login` typed outside mux all arrive
+  at the same place.
+  Selected and inactive is therefore never a state, and no surface has to draw it.
+- An inactive slot is never the primary of a duplicate pair while an in-use slot holds the same
+  provider account, because the primary is the one that is polled.
+- Where it is drawn:
+  - Settings → Accounts folds inactive accounts into one disclosure per provider under the
+    accounts in use, each row offering `restore` and `remove` and keeping its name field.
+  - The account popover lists only accounts in use, and says how many are inactive.
+    An inactive account with live sessions spawned under it stays listed until the last one
+    ends, because its session count is the only place that says a CLI is still spending it.
+  - A provider whose only saved accounts are inactive, with no live login, draws no status row.
+  - Usage → Quota folds inactive accounts out of Current and out of the default History, Resets
+    and Attribution views (`usage.md` § Quota views).
+- Both changes are audited (`set_inactive`, `reactivated`, with `matched_by` naming the user or
+  the match that made it the live login) and logged.
+
+## Removal
+
+- `DELETE .../{account-id}` forgets a saved login: the slot's metadata, its selection, its
+  compatibility quota state, its digest→identity entry, and its private snapshot directory
+  (credentials, the cached profile block, and `.prev`).
+- It deletes nothing else.
+  Conversations, sessions, transcripts, the ccusage cache and the canonical activity ledger are
+  not keyed on a saved account and are not reachable from removal.
+  Live system auth is untouched.
+- The durable quota history filed under the slot stays: samples, daily rollups, reset evidence
+  and attribution intervals.
+  A removed account record keeps the name that history is shown under, and Usage → Quota offers
+  the account in its filter marked as removed.
+- The quota history is deleted only on request: `DELETE ...?purge_telemetry=1`, or
+  `POST .../purge-telemetry` afterwards, which accepts a removed account's id and drops its
+  record with the rows.
+- A duplicate slot that is not the primary is the exception.
+  Its readings are the primary account's filed a second time, so removing it purges them and
+  keeps no record.
+- Signing back in to a removed account resumes the slot id its history is filed under, so the
+  readings before and after the gap are one account's.
+  That happens only on a verified identity; a credential nobody could verify gets a new slot,
+  because a weaker reading may name the wrong owner and reuse would hand it that owner's
+  history.
+- To put an account away and keep its login, set it inactive instead of removing it.
+
 ## API surface
 
 ```text
@@ -439,6 +511,24 @@ type CurrentProviderAuth = {
   organization: string | null
   identity_source: "token" | "cli" | "file" | null
   match_hint: { account_id: string; label: string | null; reason: string } | null
+}
+
+// On every saved account in `accounts`.
+type AccountActivity = {
+  inactive: boolean            // never true for the live login
+  inactive_at: number | null   // epoch seconds it was set aside
+}
+
+// `removed_accounts` on every accounts payload: names for quota history a removed
+// account left on file. No credential exists for any of them.
+type RemovedAccount = {
+  id: string
+  provider: string
+  label: string | null
+  email: string | null
+  organization: string | null
+  provider_account_id: string | null
+  removed_at: number | null
 }
 
 type AccountConflict = {
@@ -476,6 +566,9 @@ type SessionCounts = {
   in place rather than overwritten from a saved snapshot.
 - Two slots resolving to one provider account ⇒ both flagged; the duplicate stops polling instead
   of repeating the primary's usage.
+- Setting the live login inactive ⇒ 409 with the reason; nothing changes.
+- An inactive account's credential expires while it is set aside ⇒ nothing notices until it is
+  restored, where the first refresh reports it like any other failed read.
 - Provider/network/auth failure ⇒ stale-retention policy; no account switch.
 - Selected Claude account's token expired while sessions are live ⇒ quota reads fail typed
   ("a live session owns this token's rotation") instead of racing the CLI's own refresh.

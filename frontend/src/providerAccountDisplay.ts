@@ -162,9 +162,42 @@ const PRESENT_AUTH_STATES=new Set(['saved','external','unreadable'])
 
 export type ProviderVisibilityStatus={
   providers?:readonly string[]
-  accounts?:readonly {provider:string}[]
+  accounts?:readonly {provider:string;inactive?:boolean|null}[]
   current?:Record<string,{state?:string}|null|undefined>
 }
+
+/** An account as the lists that fold inactive ones away read it.
+ *
+ *  `inactive` is the operator having set the account aside in Settings -> Accounts. It
+ *  is not "not selected": a saved account that is not the live login is still polled,
+ *  listed and offered. An inactive one keeps its login and all of its history and is
+ *  drawn only inside a folded group until it is restored. The daemon never reports the
+ *  live login as inactive. */
+export type AccountActivityDisplay={id:string;inactive?:boolean|null}
+
+/** The accounts a list draws front and centre. */
+export const accountsInUse=<T extends AccountActivityDisplay>(accounts:readonly T[]):T[]=>
+  accounts.filter(account=>!account.inactive)
+
+/** The accounts a list folds away. */
+export const inactiveAccounts=<T extends AccountActivityDisplay>(accounts:readonly T[]):T[]=>
+  accounts.filter(account=>!!account.inactive)
+
+/** The switcher's rows: every account in use, plus an inactive one that live sessions
+ *  were spawned under.
+ *
+ *  The second half is the same promise the session count makes. A CLI that keeps the
+ *  login it started with goes on spending an account after it is set aside, and a row
+ *  that vanished would hide the only place that says so. It leaves the switcher when
+ *  its last session ends. */
+export const switcherAccounts=<T extends AccountActivityDisplay>(
+  accounts:readonly T[],
+  counts:SessionCountsDisplay|null|undefined,
+):T[]=>accounts.filter(account=>!account.inactive||spawnedSessionCount(counts,account.id)>0)
+
+/** "2 inactive accounts", the summary line of every folded group. */
+export const inactiveCountLabel=(count:number):string=>
+  t("providerAccountDisplay.inactiveCount", { count: count, one: (count===1) ? 'yes' : 'no' })
 
 /** The providers the status block has something true to say about.
  *
@@ -178,9 +211,13 @@ export type ProviderVisibilityStatus={
  *  Deliberately derived rather than remembered. Nothing is stored, nothing has to be
  *  re-enabled, and signing in to one provider brings back that provider's row and not
  *  the other's. The full inventory stays in the payload, because Settings and the
- *  popover both have to offer a sign-in for a provider that has none. */
+ *  popover both have to offer a sign-in for a provider that has none.
+ *
+ *  An inactive saved slot does not count: it was set aside so that it stops being drawn,
+ *  and a provider whose only accounts are inactive and which has no live login has
+ *  nothing here to report. */
 export function visibleProviders(status?:ProviderVisibilityStatus|null):string[]{
-  const saved=new Set((status?.accounts||[]).map(account=>account.provider))
+  const saved=new Set((status?.accounts||[]).filter(account=>!account.inactive).map(account=>account.provider))
   return (status?.providers||[]).filter(provider=>
     saved.has(provider)||PRESENT_AUTH_STATES.has(String(status?.current?.[provider]?.state||'')))
 }

@@ -1,5 +1,6 @@
 import { t } from './localization/index.ts'
-import type { ProviderAccount } from './ProviderAccounts'
+import type { ProviderAccount, RemovedProviderAccount } from './ProviderAccounts'
+import { accountsInUse, inactiveAccounts } from './providerAccountDisplay.ts'
 import { serverNow } from './serverClock.ts'
 
 export type CostMethod = 'source_estimate'|'proportional'|'unavailable'|'mixed'
@@ -199,6 +200,46 @@ export function accountNameLabel(account:Pick<ProviderAccount,'label'|'email'>):
 export function accountDisplayLabel(account:Pick<ProviderAccount,'label'|'email'|'provider'>):string {
   return t("usageAnalytics.88b4e65526", { value1: accountNameLabel(account), provider: account.provider })
 }
+
+/** An account quota history can be filed under: a saved one, or the name a removed one
+ *  left behind (`removed_accounts` on the accounts payload). */
+export type NamedQuotaAccount = ProviderAccount&{removed?:boolean}
+
+/** Every account the quota views may have to name, in the order a filter lists them:
+ *  the ones in use, the ones set aside, then the removed ones whose readings stayed.
+ *
+ *  A removed account has no login and no card. It is here so that the readings taken
+ *  while it was saved still say whose they were instead of printing a slot id. */
+export function namedQuotaAccounts(saved:readonly ProviderAccount[],removed:readonly RemovedProviderAccount[]):NamedQuotaAccount[] {
+  const known=new Set(saved.map(account=>account.id))
+  return [
+    ...accountsInUse(saved),
+    ...inactiveAccounts(saved),
+    ...removed.filter(entry=>!known.has(entry.id)).map(entry=>({
+      id:entry.id,
+      provider:entry.provider,
+      label:t("usageAnalytics.removedAccount", { name: entry.label||entry.email||entry.id.slice(0,8) }),
+      email:entry.email,
+      created_at:0,
+      updated_at:entry.removed_at||0,
+      removed:true,
+    })),
+  ]
+}
+
+/** A filter option's text, which is the one place an inactive account is marked: its
+ *  own readings are named plainly, and only the list of choices says which accounts are
+ *  not in the default view. */
+export function accountFilterLabel(account:NamedQuotaAccount):string {
+  const label=accountDisplayLabel(account)
+  return account.inactive?t("usageAnalytics.inactiveAccount", { name: label }):label
+}
+
+/** The accounts the quota views leave out until one is chosen by name: set aside, or
+ *  removed. A series filed under an id nobody can name is not one of them - it is drawn,
+ *  as it always was, because hiding it would hide readings with no way to ask for them. */
+export const foldedQuotaAccountIds=(accounts:readonly NamedQuotaAccount[]):Set<string>=>
+  new Set(accounts.filter(account=>account.inactive||account.removed).map(account=>account.id))
 
 export function quotaSeriesPath(options:{
   provider?:string

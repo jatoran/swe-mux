@@ -3077,11 +3077,11 @@ POST   /provider-accounts/verify
 POST   /provider-accounts/{provider}/capture
 POST   /provider-accounts/{provider}/login {label?, replace_id?}
 POST   /provider-accounts/{provider}/login/dismiss
-PATCH  /provider-accounts/{provider}/{account_id} {alias: string | null}   (legacy {label}; ""/null clears; 409 on a name another account of the provider shows)
+PATCH  /provider-accounts/{provider}/{account_id} {alias?: string | null, inactive?: boolean}   (alias: legacy {label}; ""/null clears; 409 on a name another account of the provider shows. inactive: independent of alias, and a body carrying only it leaves the name alone; 409 for the live login)
 POST   /provider-accounts/{provider}/{account_id}/select
 POST   /provider-accounts/{provider}/{account_id}/adopt
-POST   /provider-accounts/{provider}/{account_id}/purge-telemetry {since?: epoch}
-DELETE /provider-accounts/{provider}/{account_id}
+POST   /provider-accounts/{provider}/{account_id}/purge-telemetry {since?: epoch}   (a saved account, or a removed one whose quota history is still on file)
+DELETE /provider-accounts/{provider}/{account_id}[?purge_telemetry=1]   (keeps the slot's quota history unless asked, or unless the slot is a non-primary duplicate)
 GET|POST /usage
 DELETE /usage/cache
 GET    /telemetry/operational[?provider=&account=&limit=]
@@ -3195,9 +3195,13 @@ resolved by asking the provider with that credential, and `cli`/`file` for weake
 describe machine state rather than the token. Only a `token` identity or an exact digest match
 lets reconciliation move credentials into a saved account; a weaker match is reported as
 `current.match_hint` and applied only through `…/adopt`. `POST /provider-accounts/verify`
-re-derives every saved account's owner. Saved accounts resolving to one provider account carry
-`conflict`, and every non-primary duplicate stops being polled and reports quota status
-`conflict`. Selection is never refused and never confirmed, including while live sessions of
+re-derives the owner of every saved account in use. Saved accounts resolving to one provider
+account carry `conflict`, and every non-primary duplicate stops being polled and reports quota
+status `conflict`. Every saved account carries `inactive` and `inactive_at`: an inactive account
+keeps its snapshot and its durable readings, is skipped by the quota poll and by `verify`, and is
+never the live login, because reconciliation restores one that becomes it. `removed_accounts`
+lists the non-secret names of removed accounts whose quota history is still on file
+(`provider-accounts.md` § Removal). Selection is never refused and never confirmed, including while live sessions of
 that provider are running. Whether those processes follow the switch is the CLI's behaviour and
 the payload declares it per provider as `switch_reaches_live` (Claude Code re-reads the shared
 credential file when its mtime changes; Codex keeps the token it read at startup until
