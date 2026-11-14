@@ -127,7 +127,13 @@ switcher's warning about live Codex sessions still on an outgoing login); it liv
 `desktop` whichever device wrote it. All are edited the same way and all are opaque to the
 daemon.
 
-`alerts` and `notifications` are the two the daemon *does* interpret, because the
-push sender applies the master switch and quiet hours before any browser tab is
-alive to filter. A malformed write to those is refused; a malformed write to the
-others is stored.
+`alerts`, `notifications` and `pushScope` are the ones the daemon *does* interpret,
+because the push sender applies the master switch, quiet hours and the push scope
+before any browser tab is alive to filter. A malformed value in those is ignored
+when the daemon reads it; a malformed write to the others is stored and left for
+the browser to make sense of.
+
+`pushScope` is which sessions may send a Web Push at all, and it lives under `desktop` whichever device wrote it:
+`{"mode": "all" | "selected", "sessions": {id: "on" | "off"}, "projects": {id: "on" | "off"}}`.
+A session's own entry beats its Project's, which beats `mode` (`all` pushes for every session, `selected` only for the chosen ones).
+It narrows which sessions qualify and grants nothing: a device still has to be subscribed with alerts and push on.

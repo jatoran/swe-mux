@@ -111,6 +111,54 @@ and quiet hours are re-checked when the deferral fires, since it can cross into 
 Categories that go stale while held (`complete`, `failure`, `reset`) are dropped, not deferred.
 `session_exited` and `session_crashed` also cancel every pending settle and deferral for that session before any terminal failure alert is considered.
 
+## Push scope
+
+The per-profile settings decide *how* a device is alerted.
+None of them can say *which sessions* are worth a push, so a fleet of twenty pushed for all twenty or for none.
+The push scope is that answer, and it is the one alert setting that is not per device class.
+
+- SCOPE DEFAULT (`mode`): `all` pushes for every session nobody chose, and is what an install that never opened the setting has.
+  `selected` pushes only for the chosen ones.
+- CHOICE: the operator's own `on` or `off` for one session or one Project.
+- A session's choice beats its Project's choice, which beats the scope default.
+
+It is one document, the `pushScope` settings domain, stored under the canonical `desktop` profile whichever device wrote it: `{"mode", "sessions": {id: "on"|"off"}, "projects": {id: "on"|"off"}}`.
+A choice is made at the desk and has to be honoured by the phone, and a menu can draw one effective state only if there is one, so a scope keyed to the device class would have had no single answer to show.
+That is also why a choice does not override a profile's push channel: the channel is per device class, so "this session is on" could then mean on for the phone and off for the desktop.
+
+**The scope is a filter and never a grant.**
+An in-scope alert still needs a subscribed device whose profile has the alert master on, the push channel on, the event opted in, and no quiet hours in force, and it is still routed and deferred by presence.
+No choice reaches past any of those.
+An out-of-scope alert is recorded and dropped once, before any subscription is consulted.
+
+The scope applies to Web Push only.
+Sounds are a live tab's own channel and follow the Project `notification_sounds_enabled` option; the durable inbox is unaffected.
+
+An alert that belongs to no session - a provider quota reset - is not a session's alert, so choosing sessions does not silence it: its per-event opt-in still decides.
+
+### Where it is changed
+
+- The **session** and **Project** context menus each carry one row that shows the effective state and where it comes from (the session, its Project, or the default) and flips it on one press.
+  The same menus open by long-press on a phone.
+- A press stores only a difference from what the item would inherit.
+  Asking for the inherited state removes the entry, so the item goes back to following its Project and the default instead of pinning today's answer against tomorrow's change to either.
+- Settings, Alerts holds the scope default and one control that clears every choice.
+  It sits outside the Desktop/Mobile profile block because it is not a profile setting.
+
+### Staying honest
+
+- The scope is read when an alert is *sent*, not when it is raised.
+  `waiting` is held 120 s and a deferral another 45 s, so a session switched off inside either hold does not push when the hold ends, and one switched on does.
+- Switching an item on grants nothing by itself, and the only symptom of a missing gate is a push that never arrives.
+  The menus therefore ask `GET /api/push/reach` after an "on" and say so when no subscribed device has alerts and push enabled.
+- A session's choice follows the sidebar row, not the session id.
+  Restart and Resume replace a session in place under a new id (`session_restarted`, `session_resumed_from_inactive`, `session_resumed_from_ended`, each naming the id it `replaced`), and the sender moves the choice onto the new id, so a session that was switched on does not go quiet after a restart.
+- A session's choice is dropped when the session is removed from the registry (`session_removed`), and a Project's when the Project is removed.
+- The sender republishes `settings_changed` after either, because every browser writes the document back whole from its cache.
+- The rule exists twice, in `push.push_scope_decision` and `pushScope.ts`.
+  Both test suites read `frontend/test/fixtures/pushScopeCases.json`, so the state a menu shows is the state the sender acts on.
+- A failed Project lookup, an unknown mode, or a malformed choice all resolve toward pushing: the failure mode of this machinery is a redundant push, never a silenced one.
+
 ## Decision telemetry
 
 Notification decisions are internal telemetry, not choices presented to the user.
@@ -119,6 +167,7 @@ Rows share a random candidate id and carry the source session, event type and se
 They never carry a notification title or body, terminal content, subscription endpoint, preference payload, or credential.
 
 Classifier suppressions and settle cancellations are recorded even though no push is attempted.
+A push scope refusal is a `route` row with no profile (or a `delivery` row for an alert that was deferred) whose reason names the layer that decided: `scope_session_off`, `scope_project_off`, or `scope_unselected`.
 Immediate sends record `delivered` or `failed` after the push call returns.
 Deferred sends record the initial route decision and their later delivery, suppression, failure, or cancellation.
 Telemetry failure is fail-open for notification delivery: persistence errors are logged but do not suppress an eligible alert.
@@ -131,6 +180,7 @@ The endpoint exposes no user-authored or provider-authored content.
 ## Preferences
 
 Every alert preference is stored on the daemon under a Desktop or Mobile device-class profile so either device can configure both profiles and the push sender can enforce policy without a live browser.
+The one exception is the push scope, which is install-wide and described under "Push scope".
 The `alerts` domain owns the profile-wide master and one quiet-hours schedule, including overnight ranges.
 The `sounds` and `notifications` domains remain independent delivery-channel policies under that master.
 Muting the master suppresses sound and push without changing either channel's enabled state or any per-event choice.
@@ -161,12 +211,16 @@ The daemon exposes the packaged files at `/notification-sounds`; this route must
 
 - `frontend/src/sessionSounds.ts`
 - `frontend/src/alertPrefs.ts`, `frontend/src/notificationPrefs.ts`
+- `frontend/src/pushScope.ts` (the push scope: its shape, its rule, and the edits the menus make)
+- `frontend/src/App.tsx` (the session and Project menu rows)
 - `frontend/src/NotificationPushSettings.tsx` (the unified Alerts settings surface)
 - `frontend/src/push.ts` (subscription lifecycle; presence itself lives in
   `features/device-presence.md`)
 - `frontend/src/ProviderAccounts.tsx`
 - `frontend/public/notification-sounds/`
 - `src/swe_mux/push.py`, `src/swe_mux/settings_store.py`, `src/swe_mux/operational_telemetry.py`
+- `src/swe_mux/routes/push.py` (`GET /api/push/reach`)
+- `frontend/test/fixtures/pushScopeCases.json` (the scope rule's one table, read by both test suites)
 
 ## Relates to
 

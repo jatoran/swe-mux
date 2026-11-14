@@ -743,6 +743,18 @@ const ROUTES: Route[] = [
       return { profiles: state.deviceSettings }
     },
   },
+  // Asked after a session or Project is switched on for push alerts, to warn when no
+  // device would receive one. The demo has no push service to subscribe to, so it answers
+  // as an install with one subscribed phone: the warning would otherwise fire on every
+  // press and tell the visitor to subscribe a device this page cannot subscribe.
+  {
+    method: 'GET', pattern: /^\/api\/push\/reach$/,
+    handler: () => ({
+      profiles: { desktop: { subscriptions: 0, enabled: true }, mobile: { subscriptions: 1, enabled: true } },
+      subscribed: true,
+      deliverable: true,
+    }),
+  },
   {
     method: 'POST', pattern: /^\/api\/settings\/apply$/,
     handler: (_match, body) => {

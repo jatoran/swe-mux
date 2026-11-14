@@ -12,10 +12,11 @@ and ``notices`` domains are stored
 opaquely: the browser owns their schema and normalization (custom sound data URLs,
 per-event sound ids, the file-tree's ``{projectId: expandedPaths[]}`` blob, the
 utility drawer's ``{order: tabId[]}``, the sidebar row layout, the session pane top-bar
-layout, the advisory notices hidden for good). The ``alerts`` and
-``notifications`` domains
+layout, the advisory notices hidden for good). The ``alerts``,
+``notifications`` and ``pushScope`` domains
 are interpreted server-side because the Web Push sender must apply the shared
-master, quiet hours, and push-channel policy before any tab is alive to filter it.
+master, quiet hours, push-channel policy and the push scope before any tab is
+alive to filter it.
 """
 
 from __future__ import annotations
@@ -59,13 +60,20 @@ DOMAINS: tuple[str, ...] = (
     # understanding, not about a screen: a notice dismissed for good on the desktop
     # must not come back on the phone. Stored verbatim; only the browser reads it.
     "notices",
+    # Which sessions' alerts may be pushed at all: an install-wide default (every
+    # session, or only the chosen ones) plus the operator's own choice for single
+    # sessions and Projects. One document under ``desktop`` regardless of the device
+    # asking, like ``notices``: "tell me about this session" is a fact about the
+    # session, not about the screen it was said on, and the phone has to honour a
+    # choice made at the desk. See ``default_push_scope``.
+    "pushScope",
 )
-#: The two the daemon reads and enforces policy over, because the Web Push sender
-#: has to apply the master switch and quiet hours before any tab is alive to
-#: filter. Everything else in ``DOMAINS`` is stored verbatim and understood only
-#: by the browser - which is the distinction an agent editing them has to be told,
-#: because it decides whether a malformed write is refused or merely stored.
-INTERPRETED_DOMAINS: tuple[str, ...] = ("alerts", "notifications")
+#: The ones the daemon reads and enforces policy over, because the Web Push sender
+#: has to apply the master switch, quiet hours and the push scope before any tab is
+#: alive to filter. Everything else in ``DOMAINS`` is stored verbatim and understood
+#: only by the browser - which is the distinction an agent editing them has to be
+#: told, because it decides whether a malformed entry is ignored or merely stored.
+INTERPRETED_DOMAINS: tuple[str, ...] = ("alerts", "notifications", "pushScope")
 
 
 def domain_digest(document: Any) -> str:
@@ -82,6 +90,12 @@ def domain_digest(document: Any) -> str:
 NOTIFICATION_EVENTS: tuple[str, ...] = ("complete", "waiting", "attention", "failure", "reset")
 #: Which presence silences a profile's push. See ``default_notifications``.
 SUPPRESS_MODES: tuple[str, ...] = ("never", "focused", "anyDevice")
+#: Where the push scope document lives, and the vocabulary it holds. See
+#: ``default_push_scope``.
+PUSH_SCOPE_DOMAIN = "pushScope"
+PUSH_SCOPE_PROFILE = "desktop"
+PUSH_SCOPE_MODES: tuple[str, ...] = ("all", "selected")
+PUSH_SCOPE_CHOICES: tuple[str, ...] = ("on", "off")
 # Sound customization allows a base64 data URL up to 512 KiB, so a domain blob
 # can be large; bound it generously to reject only runaway or hostile payloads.
 _MAX_DOMAIN_BYTES = 1024 * 1024
@@ -171,6 +185,52 @@ def normalize_notifications(value: Any, profile: str = "mobile") -> dict[str, An
         for event in NOTIFICATION_EVENTS:
             if isinstance(events.get(event), bool):
                 base["events"][event] = events[event]
+    return base
+
+
+def default_push_scope() -> dict[str, Any]:
+    """The push scope of an install that has never chosen one: every session.
+
+    The scope answers a question the per-profile settings cannot: *which sessions*
+    are worth a push at all. It is deliberately not per device class. A choice is
+    made by right-clicking a session at the desk and has to be honoured by the
+    phone, and a menu can only show one effective state if there is one.
+
+    * ``mode`` is the default for a session nobody chose: ``all`` pushes for every
+      session, ``selected`` pushes only for the chosen ones.
+    * ``sessions`` and ``projects`` map an id to the operator's own choice, ``on``
+      or ``off``. A session's choice beats its Project's, which beats ``mode``.
+
+    The scope only ever narrows or widens *which sessions* qualify. It grants
+    nothing on its own: a device still has to be subscribed, and its profile's
+    alert master, push channel, per-event opt-in and quiet hours all still apply.
+    """
+
+    return {"mode": "all", "sessions": {}, "projects": {}}
+
+
+def normalize_push_scope(value: Any) -> dict[str, Any]:
+    """Read a stored push scope, dropping anything that is not this vocabulary.
+
+    The browser writes the whole document, so a malformed entry is ignored on read
+    rather than refused on write, like the other interpreted domains. An unknown
+    ``mode`` falls back to ``all``: the failure mode of this machinery has to be a
+    redundant push, never a silenced one.
+    """
+
+    base = default_push_scope()
+    if not isinstance(value, dict):
+        return base
+    if value.get("mode") in PUSH_SCOPE_MODES:
+        base["mode"] = str(value["mode"])
+    for key in ("sessions", "projects"):
+        entries = value.get(key)
+        if isinstance(entries, dict):
+            base[key] = {
+                identifier: str(choice)
+                for identifier, choice in entries.items()
+                if isinstance(identifier, str) and identifier and choice in PUSH_SCOPE_CHOICES
+            }
     return base
 
 
@@ -373,6 +433,55 @@ class SettingsStore:
         notifications["quietStart"] = alerts["quietStart"]
         notifications["quietEnd"] = alerts["quietEnd"]
         return notifications
+
+    def push_scope(self) -> dict[str, Any]:
+        """The normalized install-wide push scope (``default_push_scope``)."""
+
+        return normalize_push_scope(self._profiles()[PUSH_SCOPE_PROFILE].get(PUSH_SCOPE_DOMAIN))
+
+    def forget_push_scope(self, *, session_id: str = "", project_id: str = "") -> bool:
+        """Drop the choice held for a session or Project that no longer exists.
+
+        Returns whether anything was removed, so the caller republishes the store
+        only when it changed. A choice for a removed session can never match again
+        (ids are not reused), so this is hygiene rather than correctness: without
+        it the document grows by one dead entry per session ever chosen.
+        """
+
+        stored = self._profiles()[PUSH_SCOPE_PROFILE].get(PUSH_SCOPE_DOMAIN)
+        if not isinstance(stored, dict):
+            return False
+        scope = normalize_push_scope(stored)
+        removed = False
+        if session_id and scope["sessions"].pop(session_id, None) is not None:
+            removed = True
+        if project_id and scope["projects"].pop(project_id, None) is not None:
+            removed = True
+        if removed:
+            self.update(PUSH_SCOPE_PROFILE, {PUSH_SCOPE_DOMAIN: scope})
+        return removed
+
+    def move_push_scope(self, old_session_id: str, new_session_id: str) -> bool:
+        """Carry a session's own choice onto the session that replaced it in place.
+
+        Restart and Resume give the same sidebar row a new session id. The choice
+        belongs to the row the operator pressed, so it follows; the retired id's
+        entry is dropped either way. A choice already made for the new id wins,
+        because it is the more recent statement. Returns whether anything changed.
+        """
+
+        if not old_session_id or not new_session_id or old_session_id == new_session_id:
+            return False
+        stored = self._profiles()[PUSH_SCOPE_PROFILE].get(PUSH_SCOPE_DOMAIN)
+        if not isinstance(stored, dict):
+            return False
+        scope = normalize_push_scope(stored)
+        choice = scope["sessions"].pop(old_session_id, None)
+        if choice is None:
+            return False
+        scope["sessions"].setdefault(new_session_id, choice)
+        self.update(PUSH_SCOPE_PROFILE, {PUSH_SCOPE_DOMAIN: scope})
+        return True
 
     def alerts(self, profile: str) -> dict[str, Any]:
         """Normalized shared alert policy, including legacy-domain migration."""

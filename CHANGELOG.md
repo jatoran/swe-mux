@@ -24,6 +24,11 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   A new per-Project authority, **Agent schedules** (`schedule_grant`), decides whether agents' schedules arm directly, need your approval, or may run at any frequency.
   It only takes effect where the Project has scheduled runs switched on; otherwise every agent schedule waits for your approval.
 - **A scheduled resume can now be delivered into a conversation that is already open**, instead of being skipped, and any schedule can be given an end date.
+- **Push alerts can now be limited to the sessions and Projects you choose.**
+  Right-click a session or a Project (long-press on a phone) and press **Push alerts** to switch them on or off for just that one; the row shows whether pushes are on and whether that comes from the session, its Project, or the default.
+  A session's own choice wins over its Project's.
+  A new setting under Settings → Alerts, **Which sessions send push alerts**, picks the default: every session, as before, or only the sessions and Projects you turn on.
+  The choice applies on every device, and it only narrows which sessions qualify: a push still needs a subscribed device with alerts and push switched on, and you are told when you switch one on and nothing would receive it.
 
 ### Changed
 

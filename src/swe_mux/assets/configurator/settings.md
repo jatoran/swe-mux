@@ -74,10 +74,11 @@ Read with `configurator_device_settings`, write with
 `configurator_edit_device_settings`. **The rail has its own guide
 (`rail-and-actions`); read it before touching the rail.**
 
-Two of the nine domains - `alerts` and `notifications` - the daemon interprets,
-because the push sender has to apply the master switch and quiet hours before any
-browser tab is alive to filter. The other five it stores **verbatim**: the browser
-owns their schema and nothing here can tell a valid one from a mangled one.
+Three domains - `alerts`, `notifications` and `pushScope` - the daemon interprets,
+because the push sender has to apply the master switch, quiet hours and which
+sessions push at all before any browser tab is alive to filter. The rest it stores
+**verbatim**: the browser owns their schema and nothing here can tell a valid one
+from a mangled one.
 
 That asymmetry decides how you edit them:
 

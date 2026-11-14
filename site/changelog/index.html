@@ -1115,16 +1115,17 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <span class="fill"></span>
       </div>
       <div class="relgroups">
-        <div><span class="k">Added</span> <span class="sep">2 entries</span></div>
+        <div><span class="k">Added</span> <span class="sep">3 entries</span></div>
         <div><span class="k">Changed</span> <span class="sep">5 entries</span></div>
         <div><span class="k">Fixed</span> <span class="sep">2 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 9 entries</summary>
+        <summary>all 10 entries</summary>
         <div class="changetype">Added</div>
         <ul class="bullets">
           <li><span><b>Agents can now schedule runs themselves, through three new mux MCP tools.</b> <code>request_schedule</code> sets up a one-off or recurring run in any Project, starting a new session or resuming a conversation (including the agent's own, so "continue this tomorrow morning" works), <code>list_schedules</code> shows them, and <code>cancel_schedule</code> withdraws one. A one-off is the default; a recurring schedule up to twice a day is armed directly, and anything more frequent waits for your approval in the Fleet Queue. Every agent schedule names the session that wrote it, expires on its own (30 days at most by default), and counts against a per-Project limit and an hourly budget, and it is checked again every time it fires. A new per-Project authority, <b>Agent schedules</b> (<code>schedule_grant</code>), decides whether agents' schedules arm directly, need your approval, or may run at any frequency. It only takes effect where the Project has scheduled runs switched on; otherwise every agent schedule waits for your approval.</span></li>
           <li><span><b>A scheduled resume can now be delivered into a conversation that is already open</b>, instead of being skipped, and any schedule can be given an end date.</span></li>
+          <li><span><b>Push alerts can now be limited to the sessions and Projects you choose.</b> Right-click a session or a Project (long-press on a phone) and press <b>Push alerts</b> to switch them on or off for just that one; the row shows whether pushes are on and whether that comes from the session, its Project, or the default. A session's own choice wins over its Project's. A new setting under Settings → Alerts, <b>Which sessions send push alerts</b>, picks the default: every session, as before, or only the sessions and Projects you turn on. The choice applies on every device, and it only narrows which sessions qualify: a push still needs a subscribed device with alerts and push switched on, and you are told when you switch one on and nothing would receive it.</span></li>
         </ul>
         <div class="changetype">Changed</div>
         <ul class="bullets">

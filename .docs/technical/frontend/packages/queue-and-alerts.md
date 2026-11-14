@@ -109,8 +109,14 @@ It leads the Alerts tab and holds no push or subscription path of its own.
 ## Alerts
 
 `alertPrefs.ts`, `sessionSounds.ts`, `push.ts`, `devicePresence.ts`, `notificationPrefs.ts`,
-`NotificationPushSettings.tsx`
+`pushScope.ts`, `NotificationPushSettings.tsx`
 
 `alertPrefs.ts` owns the per-device-class master and shared quiet hours; sound and push remain delivery channels under it.
+`pushScope.ts` owns the one install-wide alert setting: which sessions may send a Web Push at all.
+It reads and writes the `pushScope` domain under the canonical `desktop` profile, mirrors the daemon's rule (`sessionPushState`, `projectPushState`), and holds the edits the session and Project context menus make.
+Those edits store only a difference from what an item would inherit, so asking for the inherited state removes the entry.
+`App.tsx` draws the two menu rows from `usePushScope()` and asks `GET /api/push/reach` after an "on", because a choice grants nothing by itself.
+
+**Not:** enforcement, which is the daemon's (`push.py`); the menus only draw and edit.
 `NotificationPushSettings.tsx` is the unified policy surface and separates the current browser's subscription capability from Desktop and Mobile profile choices.
 The presence heartbeat reports interaction age over `App.tsx`'s `/events` socket, and the daemon makes every push delivery decision from the same effective policy the foreground sound path applies.

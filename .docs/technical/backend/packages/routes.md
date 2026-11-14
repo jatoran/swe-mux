@@ -266,9 +266,9 @@ Clipboard history.
 
 ### `routes/push.py`
 
-Web Push subscription, device presence, and the notification list.
+Web Push subscription, device presence, push reach (`GET /api/push/reach`), and the notification list.
 
-**Not:** sending (`push.py`) or deciding which device receives (`device_presence.py`).
+**Not:** sending (`push.py`), deciding which device receives (`device_presence.py`), or storing the push scope, which is a settings domain written through `routes/settings.py`.
 
 ### `routes/processes.py`
 

@@ -189,7 +189,7 @@ from .provider_accounts import (
     ProviderAccountError,
     ProviderAccountManager,
 )
-from .push import PUSH_SENDER_LOOP, PushSender, PushStore
+from .push import PUSH_SENDER_LOOP, PushSender, PushStore, session_project_resolver
 from .readiness_watch import ReadinessWatcher
 from .reconcile import reconcile_external_history
 from .routes import configurator as configurator_routes
@@ -2954,6 +2954,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         presence=device_presence,
         decision_store=telemetry,
         language=lambda: config.ui_language,
+        session_project=session_project_resolver(sessions),
     )
     background.start(PUSH_SENDER_LOOP, push_sender.run)
     # The one outbound request swe-mux makes on its own behalf, and the only

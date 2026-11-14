@@ -383,7 +383,7 @@ Its rules, and what each one is defending:
   Right-clicking empty sidebar space is the no-Project case and matches the app menu.
 - **A Project menu row has to earn its place against the drawer.**
   Notes, Processes, the fleet queue, and Browse files each left it, because each is a drawer tab or a dialog that already opens on the *selected* Project - so right-clicking a Project row to reach them was a second route to a place one click away, and the two that stayed are the two with no such home.
-  What stayed with them is what has nowhere else to be pressed: Reveal in Explorer, the Group, Rename, Project settings, Hide, and Remove.
+  What stayed with them is what has nowhere else to be pressed: Reveal in Explorer, the Group, Rename, Project settings, push alerts for the Project, Hide, and Remove.
 - **The Project menu's first row is `Run`, and it is the Run menu itself rather than a row about running.**
   It carries the `MenuGroup` caret because it expands, and it opens the way a `MenuGroup` does, decided by the same capability test (`useFlyoutCapable`): on a hover-capable pointer in the wide layout, hovering the row opens the ordinary `ProjectRunMenu` beside it after `MenuGroup`'s open delay, overlapping the row's right edge the way a `MenuGroup` flyout overlaps its header, with the Project menu still open beneath it; on touch or a narrow layout, tapping the row hands off to the Run menu and closes the Project menu, the same hand-off every `▶` trigger performs.
   The flyout (`RunMenuState.flyout`, `openRunFlyout` in `frontend/src/App.tsx`) has no scrim, because the Project menu underneath has to stay live, and the outside-press dismiss that closes context menus ignores presses inside the Run menu and its dialogs so a press there cannot close the Project menu the flyout belongs to.
@@ -537,6 +537,12 @@ Its rules, and what each one is defending:
   Listing both halves would make the reader work out which of the pair is currently true before
   clicking, which is the one thing the label already tells them.
   The mechanism is below, under the turn counter.
+- **Push alerts are one row whose label is the state, on the session menu and the Project menu.**
+  The row reads the *effective* push scope for that item and where it comes from - `on for this session`, `on (Project)`, `on (every session)`, `off (not chosen)` - and one press flips it, on every source for a session that has not ended.
+  It states the state rather than the action, unlike the read-state row, because there are three places the answer can come from and "Turn on" would not say which of them is currently deciding.
+  It is a single row and not a `MenuGroup` because the choice is binary once the inherited value is known: the press stores only a difference from what the item would inherit, so pressing back to the inherited state removes the choice.
+  The scope default itself (every session, or only the chosen ones) is in Settings, Alerts, and the row grants nothing a device's own alert settings withhold (`notifications.md`, "Push scope").
+  Switching a row on with no device able to receive raises a notice saying so, because the alternative is a push that silently never arrives.
 - **Read aloud is collapsed behind a `MenuGroup`** labelled with its current mode
   (`Read aloud · auto on reply`), holding the three modes plus `Speak last reply now`.
   Four flat rows plus a subtitle for a per-session setting most sessions never change is the

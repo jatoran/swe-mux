@@ -2225,7 +2225,7 @@ CONFIGURATOR_TOOLS: list[dict[str, Any]] = [
             "store from install-wide config, and where most 'change how the UI is "
             "arranged' questions actually live. "
             "With no arguments it answers the index: which profiles hold which "
-            "domains, how large each is, and which two the daemon interprets "
+            "domains, how large each is, and which ones the daemon interprets "
             "rather than storing verbatim. Name a `domain` to get its document "
             "plus the `digest` a write must present. "
             "For `commandRail` it also returns a resolved reading: every row with "
@@ -2242,16 +2242,16 @@ CONFIGURATOR_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": (
                         "alerts, sounds, notifications, commandRail, fileTree, "
-                        "drawerTabs, sessionRows, sessionTopbar, or notices. Omit for "
-                        "the index."
+                        "drawerTabs, sessionRows, sessionTopbar, notices, or "
+                        "pushScope. Omit for the index."
                     ),
                 },
                 "profile": {
                     "type": "string",
                     "description": (
                         "desktop or mobile. Omit and the right one is chosen - "
-                        "notably `commandRail`, `sessionRows`, `sessionTopbar`, and "
-                        "`notices` are always under `desktop`."
+                        "notably `commandRail`, `sessionRows`, `sessionTopbar`, "
+                        "`notices`, and `pushScope` are always under `desktop`."
                     ),
                 },
             },

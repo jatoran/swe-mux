@@ -33,6 +33,14 @@ prompt during a pause, a session settles after startup. So that category is held
 for `WAITING_SETTLE_SECONDS` before any routing decision, and the agent resuming
 cancels it — the same cancellation the deferral path already used. Categories
 that are true the instant they are raised (`attention`, `failure`) are never held.
+
+Before any of that per-device routing there is one install-wide question: is this
+*session* one the operator wants pushes about at all. The push scope
+(`settings_store.default_push_scope`) answers it - a session's own choice, else
+its Project's, else the default of "every session" or "only the chosen ones" - and
+an out-of-scope alert is recorded and dropped before a single subscription is
+consulted. The scope is a filter and never a grant: an in-scope alert still meets
+every gate above.
 """
 
 from __future__ import annotations
@@ -57,12 +65,29 @@ from .background_tasks import background
 from .device_presence import DevicePresenceStore
 from .event_bus import EventBus
 from .models import MuxEvent
-from .settings_store import SettingsStore, in_quiet_time
+from .settings_store import (
+    PROFILES,
+    PUSH_SCOPE_CHOICES,
+    PUSH_SCOPE_PROFILE,
+    SettingsStore,
+    in_quiet_time,
+)
 from .ui_messages import localize_payload, resolve_ui_locale, ui_message
 
 log = logging.getLogger(__name__)
 
 PUSH_SENDER_LOOP = "push-sender"
+#: The session id a decision row carries for an alert that belongs to no session
+#: (a provider quota reset). Such an alert is never subject to the push scope.
+SESSIONLESS = "global"
+#: Events that put a new session id under an existing sidebar row. Each carries the
+#: id it retired as `replaced` (`routes/sessions.py`: Restart, and Resume of an
+#: ended or stood-down pane), and a push-scope choice follows the row across it.
+SESSION_REPLACEMENT_EVENTS = frozenset(
+    {"session_restarted", "session_resumed_from_inactive", "session_resumed_from_ended"}
+)
+#: Every event after which the push scope's stored choices need looking at.
+SCOPE_UPKEEP_EVENTS = SESSION_REPLACEMENT_EVENTS | {"session_removed", "project_removed"}
 VAPID_SUB = "mailto:swe-mux@localhost"
 _MAX_SUBSCRIPTIONS = 50
 _DEDUP_WINDOW = 8.0  # seconds: collapse duplicate (session, category) notifications
@@ -303,6 +328,76 @@ def notification_plan_decision(
     return "send", "eligible"
 
 
+def push_scope_decision(
+    scope: dict[str, Any], *, session_id: str, project_id: str | None
+) -> tuple[bool, str]:
+    """Whether one session's alerts may be pushed, and the stable reason code.
+
+    Pure, like `notification_plan_decision`, and mirrored by `pushScope.ts` so the
+    menu that shows a session's state and the sender that enforces it cannot
+    disagree; `frontend/test/fixtures/pushScopeCases.json` pins both to one table.
+
+    A session's own choice beats its Project's, which beats the install default.
+    An alert with no session (a provider quota reset) is not a session's alert, so
+    choosing sessions does not silence it: its per-event opt-in still decides.
+    """
+
+    if not session_id:
+        return True, "scope_sessionless"
+    choice = (scope.get("sessions") or {}).get(session_id)
+    if choice in PUSH_SCOPE_CHOICES:
+        return choice == "on", f"scope_session_{choice}"
+    choice = (scope.get("projects") or {}).get(project_id or "")
+    if choice in PUSH_SCOPE_CHOICES:
+        return choice == "on", f"scope_project_{choice}"
+    if scope.get("mode") == "selected":
+        return False, "scope_unselected"
+    return True, "scope_all"
+
+
+def session_project_resolver(manager: Any) -> Callable[[str], str | None]:
+    """Answer "which Project is this session in" without importing the session machinery.
+
+    Duck-typed on purpose (`manager.sessions[id].record.project_id`): this module is
+    the notification boundary. An unknown session answers `None`, which leaves the
+    scope to the session's own choice or the install default.
+    """
+
+    def resolve(session_id: str) -> str | None:
+        session = manager.sessions.get(session_id)
+        project_id = getattr(getattr(session, "record", None), "project_id", None)
+        return str(project_id) if project_id else None
+
+    return resolve
+
+
+def push_reach(subscriptions: list[dict[str, Any]], settings: SettingsStore) -> dict[str, Any]:
+    """Whether any subscribed device could currently be sent a push at all.
+
+    Turning the scope on for a session grants nothing by itself, and its failure is
+    silent by construction: nothing arrives. This is the readable form of the gates
+    that sit behind the scope, so the surface that flips a session on can say when
+    no device would hear it. Per profile: how many browsers are subscribed, and
+    whether the alert master and push channel are both on.
+    """
+
+    profiles: dict[str, dict[str, Any]] = {}
+    for profile in PROFILES:
+        profiles[profile] = {
+            "subscriptions": sum(
+                1 for sub in subscriptions if str(sub.get("profile", "mobile")) == profile
+            ),
+            "enabled": bool(settings.notifications(profile).get("enabled")),
+        }
+    return {
+        "profiles": profiles,
+        "subscribed": any(entry["subscriptions"] for entry in profiles.values()),
+        "deliverable": any(
+            entry["subscriptions"] and entry["enabled"] for entry in profiles.values()
+        ),
+    }
+
+
 class PushStore:
     """VAPID identity, push subscriptions, and ephemeral focus presence."""
 
@@ -413,6 +508,7 @@ class PushSender:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         decision_store: Any | None = None,
         language: Callable[[], str] | None = None,
+        session_project: Callable[[str], str | None] | None = None,
     ) -> None:
         self._store = store
         self._settings = settings
@@ -422,6 +518,7 @@ class PushSender:
         self._sleep = sleep
         self._decision_store = decision_store
         self._language = language or (lambda: "en")
+        self._session_project = session_project or (lambda _session_id: None)
         self._recent: dict[tuple[str, str], float] = {}
         self._failures: dict[str, int] = {}
         self._deferred: dict[tuple[str, str, str], asyncio.Task[None]] = {}
@@ -534,11 +631,67 @@ class PushSender:
                 outcome,
             )
 
+    def _scope(self, context: NotificationDecisionContext) -> tuple[bool, str]:
+        """This alert's push-scope verdict, read at the moment it is asked.
+
+        Read fresh each time rather than captured when the alert was raised: a
+        `waiting` alert is held for two minutes and a deferral for another 45 s,
+        and a session switched off inside either hold must not push afterwards.
+        A failed Project lookup leaves the Project unknown, which falls through to
+        the session's own choice or the install default - never to silence.
+        """
+        session_id = "" if context.session_id == SESSIONLESS else context.session_id
+        project_id: str | None = None
+        if session_id:
+            try:
+                project_id = self._session_project(session_id)
+            except Exception:
+                log.exception("push scope Project lookup failed: session=%s", session_id)
+        return push_scope_decision(
+            self._settings.push_scope(), session_id=session_id, project_id=project_id
+        )
+
+    async def _maintain_scope(self, event: MuxEvent) -> None:
+        """Keep the scope's per-session and per-Project choices pointing at what exists.
+
+        Two things move under a choice. A session or Project is removed, and its
+        choice is dropped. Or a session is replaced in place - Restart, or Resume of
+        an ended pane - which gives the same sidebar row a *new* session id; the
+        choice follows it, because to the operator nothing was replaced, and a
+        session they switched on going quiet after a restart is exactly the silent
+        failure this feature must not have.
+        """
+        payload = event.payload or {}
+        session_id = event.session_id or ""
+        try:
+            if event.type in SESSION_REPLACEMENT_EVENTS:
+                replaced = str(payload.get("replaced") or "")
+                changed = self._settings.move_push_scope(replaced, session_id)
+                detail = f"session={session_id or '-'} replaced={replaced or '-'}"
+            elif event.type == "session_removed":
+                changed = self._settings.forget_push_scope(session_id=session_id)
+                detail = f"session={session_id or '-'}"
+            else:
+                project_id = str(payload.get("project_id") or "")
+                changed = self._settings.forget_push_scope(project_id=project_id)
+                detail = f"project={project_id or '-'}"
+        except Exception:
+            log.exception("push scope upkeep failed: event=%s", event.type)
+            return
+        if not changed:
+            return
+        log.info("push_scope_maintained event=%s %s", event.type, detail)
+        # Every browser holds a cached copy of the document and writes it back whole,
+        # so one that missed this would undo it on its next edit.
+        await self._events.emit("settings_changed", source="push", profile=PUSH_SCOPE_PROFILE)
+
     async def _handle(self, event: MuxEvent) -> None:
         if _resolves_attention(event):
             # The user dealt with this session (typed into it, or the agent resumed),
             # so anything held for it is answered and must not arrive late.
             await self.cancel_pending(event.session_id or "", reason=f"resolved_by_{event.type}")
+        if event.type in SCOPE_UPKEEP_EVENTS:
+            await self._maintain_scope(event)
         classification = notification_classification(event)
         if classification is None:
             return
@@ -546,7 +699,7 @@ class PushSender:
             candidate_id=uuid.uuid4().hex,
             event_ts=event.ts,
             event_seq=event.seq,
-            session_id=event.session_id or "global",
+            session_id=event.session_id or SESSIONLESS,
             event_type=event.type,
             category=classification.category,
         )
@@ -632,6 +785,25 @@ class PushSender:
                 plan_verdict="skip",
                 outcome="skipped",
                 reason="no_subscription",
+            )
+            return
+        in_scope, scope_reason = self._scope(context)
+        if not in_scope:
+            # One install-wide answer, so it is settled once here rather than per
+            # subscription: no device's settings can bring an unchosen session back.
+            await self._record_decision(
+                context,
+                stage="route",
+                profile=None,
+                plan_verdict="skip",
+                outcome="skipped",
+                reason=scope_reason,
+            )
+            log.debug(
+                "push skipped by scope: session=%s category=%s reason=%s",
+                context.session_id,
+                note["category"],
+                scope_reason,
             )
             return
         now = self._clock()
@@ -745,6 +917,19 @@ class PushSender:
         await self._sleep(DEFERRAL_SECONDS)
         settings = self._settings.notifications(profile)
         now = self._clock()
+        # The scope is re-read with everything else: a session switched off while
+        # its alert was held must not push when the hold ends.
+        in_scope, scope_reason = self._scope(context)
+        if not in_scope:
+            await self._record_decision(
+                context,
+                stage="delivery",
+                profile=profile,
+                plan_verdict="skip",
+                outcome="skipped",
+                reason=scope_reason,
+            )
+            return
         if not settings.get("enabled"):
             await self._record_decision(
                 context,

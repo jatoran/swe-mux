@@ -2625,7 +2625,7 @@ The MCP tools that marker unlocks are listed only to such a session (`features/c
 
 - `configurator_apply_settings` runs the same `update_config` path as `PATCH /api/config`, reporting `hot_applied` and `restart_required` separately.
 - `configurator_apply_project_settings` runs the same revision-guarded `write_project_config` path as the whole-document half of `PUT /api/project/config`, merging over the existing file and refusing the forbidden project fields.
-- `configurator_edit_device_settings` writes one per-device settings domain through **path-scoped operations** rather than a document, because seven of the nine domains are stored opaquely and nothing in the daemon can validate one. It is guarded by a content digest the caller must have read, backs the previous file up, and emits `settings_changed` so every attached browser repaints.
+- `configurator_edit_device_settings` writes one per-device settings domain through **path-scoped operations** rather than a document, because most domains are stored opaquely (every one but `alerts`, `notifications` and `pushScope`) and nothing in the daemon can validate one. It is guarded by a content digest the caller must have read, backs the previous file up, and emits `settings_changed` so every attached browser repaints.
 
 All three refuse as typed results that change nothing, rather than as protocol errors: the agent has to be able to tell "bad value" from "server broke".
 
@@ -3323,6 +3323,16 @@ unknown profiles are ignored without dropping the connection. `GET /api/push/pre
 returns the daemon's current view — per device: visible, focused, interaction age,
 heartbeat age, and whether it counts as active — because the suppression it feeds is
 invisible by construction: getting it wrong shows up as a notification that never came.
+
+`GET /api/push/reach` answers whether any subscribed device could be sent a push right now:
+`{"profiles": {"desktop": {"subscriptions": n, "enabled": bool}, "mobile": {...}}, "subscribed": bool, "deliverable": bool}`.
+`enabled` is the profile's alert master and push channel together; `deliverable` is true when at least one profile has both a subscription and `enabled`.
+It carries counts and switches only, never an endpoint or a key.
+The session and Project menus read it after switching a push scope choice on, because that choice grants nothing by itself (`features/notifications.md`, "Push scope").
+
+The push scope is the `pushScope` domain of `PUT /api/settings/desktop`: `{"mode": "all"|"selected", "sessions": {id: "on"|"off"}, "projects": {id: "on"|"off"}}`.
+The daemon reads it from the `desktop` profile only and ignores entries outside that vocabulary.
+It also edits the document itself in two cases, republishing `settings_changed` with `source: "push"`: it removes a session's or a Project's entry when that session or Project is removed, and it moves a session's entry to the new id when the session is replaced in place by Restart or Resume.
 
 `GET /api/settings/bundle?cwd=<path>` aggregates the Settings panel's open payload
 (config, keybindings, profiles, projects, automation status, provider

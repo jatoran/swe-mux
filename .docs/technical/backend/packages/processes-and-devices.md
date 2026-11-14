@@ -113,7 +113,12 @@ It fails open on every staleness path.
 
 VAPID identity, subscriptions, per-endpoint focus presence, event-to-notification classification including the running-work and startup suppressions, stable route verdict and reason codes, decision-ledger emission, and both hold lifecycles - the `waiting` settle and the other-device deferral.
 
-**Not:** durable decision storage (`operational_telemetry.py`), which device is active (`device_presence.py`), notification preferences (`settings_store.py`), or what counts as running work - `session.RUNNING_ACTIVITY_KINDS` owns that set; this module restates it and a test pins them equal.
+It also enforces the push scope: `push_scope_decision` is the pure rule (a session's choice, else its Project's, else the scope default), applied once per alert before any subscription is consulted and again when a deferral fires.
+`session_project_resolver` supplies the session's Project by duck typing, so the session machinery is not imported here.
+The sender keeps the stored choices pointing at what exists: it moves a session's choice onto the id that replaced it in place (Restart, Resume), prunes a removed session's or Project's choice, and republishes `settings_changed` after either.
+`push_reach` is the readable form of the gates behind the scope, served by `GET /api/push/reach`.
+
+**Not:** durable decision storage (`operational_telemetry.py`), which device is active (`device_presence.py`), notification preferences or the push scope's stored shape (`settings_store.py`), or what counts as running work - `session.RUNNING_ACTIVITY_KINDS` owns that set; this module restates it and a test pins them equal.
 
 ## `operational_telemetry.py`
 

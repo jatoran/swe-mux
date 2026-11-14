@@ -35,6 +35,7 @@ from ..project_files import (
     read_project_config,
 )
 from ..runtime_config import apply_runtime_config
+from ..settings_store import PUSH_SCOPE_DOMAIN, PUSH_SCOPE_PROFILE, SettingsStore
 from ..ui_messages import ui_message
 from . import automation, projects
 
@@ -811,7 +812,24 @@ async def get_settings(request: web.Request) -> web.Response:
 
 async def put_settings(request: web.Request) -> web.Response:
     profile = request.match_info["profile"]
-    updated = request.app[keys.SETTINGS_STORE].update(profile, await request.json())
+    patch = await request.json()
+    store: SettingsStore = request.app[keys.SETTINGS_STORE]
+    updated = store.update(profile, patch)
+    if PUSH_SCOPE_DOMAIN in patch and profile == PUSH_SCOPE_PROFILE:
+        # The one domain here whose effect is invisible when it is wrong: a session
+        # left out of scope simply never pushes. Counts only - a session id says
+        # nothing a reader needs, and the decision telemetry names the session a
+        # scope actually stopped.
+        scope = store.push_scope()
+        log.info(
+            "push_scope_changed mode=%s sessions_on=%d sessions_off=%d "
+            "projects_on=%d projects_off=%d",
+            scope["mode"],
+            sum(1 for choice in scope["sessions"].values() if choice == "on"),
+            sum(1 for choice in scope["sessions"].values() if choice == "off"),
+            sum(1 for choice in scope["projects"].values() if choice == "on"),
+            sum(1 for choice in scope["projects"].values() if choice == "off"),
+        )
     await request.app[keys.EVENTS].emit("settings_changed", source="user", profile=profile)
     return json_response({"profile": profile, "settings": updated})
 
