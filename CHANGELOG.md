@@ -24,6 +24,13 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   A new per-Project authority, **Agent schedules** (`schedule_grant`), decides whether agents' schedules arm directly, need your approval, or may run at any frequency.
   It only takes effect where the Project has scheduled runs switched on; otherwise every agent schedule waits for your approval.
 - **A scheduled resume can now be delivered into a conversation that is already open**, instead of being skipped, and any schedule can be given an end date.
+- **A saved account can now be set inactive.**
+  Settings → Accounts has a **set inactive** button on every saved account except the live login.
+  An inactive account keeps its saved login and all of its history, is no longer polled for quota, and is folded out of the account switcher, the Settings list and the quota views into an inactive group, where **restore** brings it back.
+  Switching to an inactive account, or signing in to it outside swe-mux, restores it by itself.
+- **The Fable weekly limit now shows how much of it swe-mux used.**
+  Usage & activity → Quota splits the Fable limit into swe-mux, not swe-mux and used elsewhere, the same way as the 5-hour and weekly windows, on the account card and in the attribution list.
+  It counts only requests that named a Fable model, so work on other models is not booked against it, and the last eight days of stored history are filled in the first time the new version starts.
 
 ### Changed
 
@@ -43,6 +50,14 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   Clicking a Project or session in the filtered list brings the whole sidebar back, as pressing Enter already did.
 - **Project rows on desktop now always show their options (`⋮`) and Run (`▶`) buttons.**
   Run used to appear only on hover, and `⋮` was hidden on desktop entirely.
+- **Usage & activity now reopens where you last left it.**
+  Opening it from the sidebar, the account switcher's **view usage**, Settings or the palette returns to the tab you were last on, and to the view you last used inside Agent usage, Quota and Activity, on that device and across reloads.
+  A link or command that names a specific tab still opens that tab.
+- **Removing a saved account now keeps its quota history.**
+  Removal used to delete the account's quota readings, reset history and usage attribution along with its login; conversation history, sessions and transcripts were never touched.
+  It now forgets only the saved login, the history stays in the quota views under the account's name, and signing back in to the same account picks its history up again.
+  Deleting the history too is a separate, explicit request (`?purge_telemetry=1` on the removal request).
+  A second saved copy of an account that is already saved still takes its repeated readings with it.
 
 ### Fixed
 

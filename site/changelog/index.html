@@ -1115,16 +1115,18 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <span class="fill"></span>
       </div>
       <div class="relgroups">
-        <div><span class="k">Added</span> <span class="sep">2 entries</span></div>
-        <div><span class="k">Changed</span> <span class="sep">5 entries</span></div>
+        <div><span class="k">Added</span> <span class="sep">4 entries</span></div>
+        <div><span class="k">Changed</span> <span class="sep">7 entries</span></div>
         <div><span class="k">Fixed</span> <span class="sep">2 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 9 entries</summary>
+        <summary>all 13 entries</summary>
         <div class="changetype">Added</div>
         <ul class="bullets">
           <li><span><b>Agents can now schedule runs themselves, through three new mux MCP tools.</b> <code>request_schedule</code> sets up a one-off or recurring run in any Project, starting a new session or resuming a conversation (including the agent's own, so "continue this tomorrow morning" works), <code>list_schedules</code> shows them, and <code>cancel_schedule</code> withdraws one. A one-off is the default; a recurring schedule up to twice a day is armed directly, and anything more frequent waits for your approval in the Fleet Queue. Every agent schedule names the session that wrote it, expires on its own (30 days at most by default), and counts against a per-Project limit and an hourly budget, and it is checked again every time it fires. A new per-Project authority, <b>Agent schedules</b> (<code>schedule_grant</code>), decides whether agents' schedules arm directly, need your approval, or may run at any frequency. It only takes effect where the Project has scheduled runs switched on; otherwise every agent schedule waits for your approval.</span></li>
           <li><span><b>A scheduled resume can now be delivered into a conversation that is already open</b>, instead of being skipped, and any schedule can be given an end date.</span></li>
+          <li><span><b>A saved account can now be set inactive.</b> Settings → Accounts has a <b>set inactive</b> button on every saved account except the live login. An inactive account keeps its saved login and all of its history, is no longer polled for quota, and is folded out of the account switcher, the Settings list and the quota views into an inactive group, where <b>restore</b> brings it back. Switching to an inactive account, or signing in to it outside swe-mux, restores it by itself.</span></li>
+          <li><span><b>The Fable weekly limit now shows how much of it swe-mux used.</b> Usage &amp; activity → Quota splits the Fable limit into swe-mux, not swe-mux and used elsewhere, the same way as the 5-hour and weekly windows, on the account card and in the attribution list. It counts only requests that named a Fable model, so work on other models is not booked against it, and the last eight days of stored history are filled in the first time the new version starts.</span></li>
         </ul>
         <div class="changetype">Changed</div>
         <ul class="bullets">
@@ -1133,6 +1135,8 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
           <li><span><b>A new Project now appears at the top of Recently used</b>, instead of below every Project that had any recorded use. So does a removed Project you add back.</span></li>
           <li><span><b>Picking a result in the sidebar search now closes the search.</b> Clicking a Project or session in the filtered list brings the whole sidebar back, as pressing Enter already did.</span></li>
           <li><span><b>Project rows on desktop now always show their options (<code>⋮</code>) and Run (<code>▶</code>) buttons.</b> Run used to appear only on hover, and <code>⋮</code> was hidden on desktop entirely.</span></li>
+          <li><span><b>Usage &amp; activity now reopens where you last left it.</b> Opening it from the sidebar, the account switcher's <b>view usage</b>, Settings or the palette returns to the tab you were last on, and to the view you last used inside Agent usage, Quota and Activity, on that device and across reloads. A link or command that names a specific tab still opens that tab.</span></li>
+          <li><span><b>Removing a saved account now keeps its quota history.</b> Removal used to delete the account's quota readings, reset history and usage attribution along with its login; conversation history, sessions and transcripts were never touched. It now forgets only the saved login, the history stays in the quota views under the account's name, and signing back in to the same account picks its history up again. Deleting the history too is a separate, explicit request (<code>?purge_telemetry=1</code> on the removal request). A second saved copy of an account that is already saved still takes its repeated readings with it.</span></li>
         </ul>
         <div class="changetype">Fixed</div>
         <ul class="bullets">
