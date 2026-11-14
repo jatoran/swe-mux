@@ -246,7 +246,7 @@ test('an account\'s current weekly window says how much of it was used here and 
   // the same parts in words. The bar's fill is the window's used share and its empty rest
   // what is left, so no second bar and no "% left" figure restate it.
   const card=page.locator('.quota-account-card').filter({hasText:'work'})
-  const weekly=card.locator('.quota-capacity').filter({hasText:'Weekly window'})
+  const weekly=card.locator('.quota-capacity').filter({hasText:/^Weekly window/})
   await expect(weekly.locator('.quota-share-bar')).toHaveCount(1)
   await expect(weekly.locator('meter')).toHaveCount(0)
   await expect(weekly.locator(':scope > div > strong')).toHaveText('38.2% used')
@@ -263,7 +263,7 @@ test('an account\'s current weekly window says how much of it was used here and 
   // An account with no attribution yet keeps the same one bar, filled with its plain
   // reading, and invents nothing about where that came from.
   const personal=page.locator('.quota-account-card').filter({hasText:'personal'})
-  const plain=personal.locator('.quota-capacity').filter({hasText:'Weekly window'})
+  const plain=personal.locator('.quota-capacity').filter({hasText:/^Weekly window/})
   await expect(plain.locator('.quota-share-bar > span')).toHaveCount(1)
   await expect(plain.locator('.quota-share-bar > .quota-share-used')).toHaveCount(1)
   await expect(plain.locator('.quota-share-part')).toHaveCount(0)
@@ -289,6 +289,33 @@ test('an account\'s current weekly window says how much of it was used here and 
   // The chart's rows name their accounts the same way the cards do: mark, then name.
   await expect(now.locator('th .quota-account-name .provider-mark')).toHaveCount(1)
   await expect(page.locator('.quota-readout tbody th .quota-account-name .provider-mark')).toHaveCount(2)
+})
+
+test('the Fable limit says how much of it swe-mux spent, like the window beside it', async ({page})=>{
+  await page.setViewportSize({width:1200,height:900})
+  await openSegment(page,'Quota')
+  // The same one bar on the limit's own scale, split by the same sources. What differs is
+  // only the evidence behind it: the Fable requests, not every request.
+  const card=page.locator('.quota-account-card').filter({hasText:'work'})
+  const fable=card.locator('.quota-capacity').filter({hasText:/^Fable weekly window/})
+  await expect(fable.locator(':scope > div > strong')).toHaveText('63% used')
+  const shares=fable.locator('.quota-window-shares')
+  await expect(shares.locator('.quota-share-part')).toHaveText(['41% swe-mux sessions','9% not swe-mux','3% unclear','10% untracked'])
+  await expect(shares.locator('.quota-share-bar')).toHaveAttribute('aria-label',/^Fable weekly window since its reset, .+: 41% swe-mux sessions · 9% not swe-mux · 3% unclear · 10% untracked$/)
+  await expect(shares.locator('.quota-share-bar > span')).toHaveCount(4)
+  // "Unclear" names both ways a rise can be: an unrecorded switch, and work with no
+  // model on record - the one only a model-scoped limit can meet.
+  await expect(shares.locator('.quota-share-bar > .quota-source-uncertain')).toHaveAttribute('title',/no record of which model/)
+  // The provider that reports no such limit draws no such block.
+  const personal=page.locator('.quota-account-card').filter({hasText:'personal'})
+  await expect(personal.locator('.quota-capacity')).toHaveCount(2)
+
+  // Each rise lists the windows it moved, the Fable limit among them, with its own split.
+  await page.getByRole('tab',{name:'Attribution',exact:true}).click()
+  const rises=page.locator('.attribution-log details').filter({hasText:'Fable weekly +'})
+  await expect(rises.first()).toBeVisible()
+  await rises.first().locator('summary').click()
+  await expect(rises.first().locator('dl.analytics-facts dt')).toContainText(['Weekly window','Fable weekly window'])
 })
 
 test('the attribution list reads the stored intervals through a well-formed request', async ({page})=>{

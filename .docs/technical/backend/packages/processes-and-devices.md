@@ -126,6 +126,14 @@ It remains readable while canonical activity migration runs.
 
 `quota_usage_intervals`: per quota interval, the swe-mux usage billed to the account and each
 window's rise split into `swe_mux`, `outside`, `elsewhere`, and `uncertain`.
+`QUOTA_WINDOWS` is the one list of attributed windows, and every column list, public shape and
+query is derived from it; `WINDOW_MODEL` marks the ones only some models spend, which
+`Evidence.usage(model=...)` narrows the evidence for and `units_column` calibrates separately.
+Adding a window is an entry in those two, its `WINDOW_SECONDS` and `RATE_MIN_RISE`, and its
+columns in `SCHEMA` and `ADDED_COLUMNS` (the store adds them to an existing table on open).
+A version bump that only adds columns leaves `QUOTA_USAGE_SETTLED_VERSION` behind it.
+`_write_usage_intervals` then fills the new columns of a settled row from its stored billing and never recomputes it, because the event log that held its account switches is capped and has moved on.
+Rows too old for the added window to reach (`SCOPED_BACKFILL_SECONDS`) are skipped.
 Pure rules (`window_rise`, `billed_spans`, `Evidence`, `split_rise`, `calibrated_rate`,
 `window_shares`) plus `QuotaUsageMixin`, mixed into `OperationalTelemetryStore`, which owns the
 background loop, the startup catch-up, the series/snapshot reads, and each account reading's

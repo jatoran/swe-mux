@@ -162,6 +162,50 @@ def test_evidence_counts_requests_inside_spans_and_turns_as_presence() -> None:
     assert evidence.usage([(QUOTA_TURN_LOOKBACK + 1, QUOTA_TURN_LOOKBACK + 60)]).present is False
 
 
+def test_a_model_scoped_reading_counts_only_what_names_that_model() -> None:
+    evidence = Evidence(
+        requests=[
+            (100.0, "run-a", "s", 2.0, 9.9, "claude-opus-5-5"),
+            (150.0, "run-b", "s", 0.5, 9.9, "claude-fable-5-2"),
+            (160.0, "run-b", "s", None, 0.25, "Claude-Fable-5-1"),
+            # A request the harness named no model for is evidence for no one model.
+            (170.0, "run-c", "s", 4.0, 9.9, None),
+        ],
+        turns=[
+            ("run-b", "s", 100.0, 200.0, "claude-fable-5-2"),
+            ("run-a", "s", 0.0, 300.0, "claude-opus-5-5"),
+            ("run-d", "s", 0.0, 300.0, None),
+        ],
+    )
+    spans = [(0.0, 300.0)]
+    whole = evidence.usage(spans)
+    assert (whole.requests, whole.cost_usd, whole.units) == (4, 6.5, 6.75)
+    fable = evidence.usage(spans, model="fable")
+    # Cost where reported and price-weighted tokens where not, exactly as for the whole.
+    assert (fable.requests, fable.cost_usd, fable.units) == (2, 0.5, 0.75)
+    assert (fable.runs, fable.active_seconds) == (1, 100.0)
+    assert evidence.usage(spans, runs={"run-a"}, model="fable").present is False
+    # Requests arrived, so the ledger is the account of which models were called.
+    assert evidence.unnamed_activity(spans) is False
+
+
+def test_work_with_no_model_on_record_is_reported_rather_than_guessed_at() -> None:
+    # A harness that reported presence and no requests: something was working, and
+    # nothing says which model it called.
+    presence_only = Evidence(requests=[], turns=[("run-a", "s", 0.0, 300.0, None)])
+    assert presence_only.unnamed_activity([(0.0, 300.0)]) is True
+    assert presence_only.unnamed_activity([(400.0, 500.0)]) is False
+    assert presence_only.unnamed_activity([(0.0, 300.0)], runs={"other"}) is False
+    # A turn that names its model is not unnamed work, whichever model it is.
+    named = Evidence(requests=[], turns=[("run-a", "s", 0.0, 300.0, "claude-opus-5-5")])
+    assert named.unnamed_activity([(0.0, 300.0)]) is False
+    assert named.usage([(0.0, 300.0)], model="fable").present is False
+    # Rows from before the model was part of the read name none.
+    older = Evidence(requests=[(100.0, "run-a", "s", 1.0, 0.1)], turns=[("run-b", "s", 0.0, 9.0)])
+    assert older.usage([(0.0, 300.0)]).requests == 1
+    assert older.usage([(0.0, 300.0)], model="fable").present is False
+
+
 def test_catch_up_chunks_bound_both_pair_count_and_evidence_span() -> None:
     pairs = [(index, index + 1, index * 900.0, (index + 1) * 900.0) for index in range(500)]
     by_count = catch_up_chunks(pairs, max_pairs=100, max_span=1e9)
@@ -183,8 +227,20 @@ class FakeLedger:
         self.coverage = coverage
         self.evidence_reads = 0
 
-    def request(self, backend: str, at: float, run_id: str, cost: float | None = 1.0) -> None:
-        self.requests.setdefault(backend, []).append((at, run_id, run_id, cost, 0.1))
+    def request(
+        self,
+        backend: str,
+        at: float,
+        run_id: str,
+        cost: float | None = 1.0,
+        model: str | None = "claude-opus-5-5",
+    ) -> None:
+        self.requests.setdefault(backend, []).append((at, run_id, run_id, cost, 0.1, model))
+
+    def turn(
+        self, backend: str, run_id: str, start: float, end: float | None, model: str | None
+    ) -> None:
+        self.turns.setdefault(backend, []).append((run_id, run_id, start, end, model))
 
     async def quota_usage_evidence(
         self, backend: str, from_ts: float, to_ts: float
@@ -226,6 +282,8 @@ async def sample(
     session: float | None,
     weekly: float | None = 0.0,
     weekly_resets: float | None = None,
+    fable: float | None = None,
+    fable_resets: float | None = None,
     active: bool,
 ) -> int:
     result = await store.record_quota_sample(
@@ -236,6 +294,9 @@ async def sample(
             "session": None if session is None else {"used_percent": session},
             "weekly": (
                 None if weekly is None else {"used_percent": weekly, "resets_at": weekly_resets}
+            ),
+            "fable": (
+                None if fable is None else {"used_percent": fable, "resets_at": fable_resets}
             ),
         },
         sampled_at=at,
@@ -582,6 +643,264 @@ async def test_an_account_reading_says_where_its_current_window_usage_came_from(
     assert sources["since"] == base + 6 * 900
     assert sources["reset_seen"] is True
     assert (sources["swe_mux"], sources["untracked"]) == (3.0, 0.0)
+
+
+async def test_the_fable_limit_is_split_by_fable_requests_alone(
+    store: OperationalTelemetryStore, db_path: Path
+) -> None:
+    """A limit only Fable spends is explained only by Fable requests.
+
+    The weekly window is every model's, so any swe-mux request explains its rise. The
+    Fable limit beside it is not: an interval of Opus work that saw it rise is an
+    interval in which something other than swe-mux spent Fable.
+    """
+    ledger = FakeLedger()
+    store.start_quota_usage(ledger)
+    base = 1_800_000_000.0
+
+    async def reading(step: int, weekly: float, fable: float, account: str = "work") -> int:
+        selected = account == "work"
+        return await sample(
+            store,
+            account=account,
+            at=base + step * 900 + (0 if selected else 1),
+            session=None,
+            weekly=weekly,
+            fable=fable,
+            active=selected,
+        )
+
+    await reading(0, 10.0, 20.0)
+    await reading(0, 10.0, 20.0, account="spare")
+    ledger.request("claude", base + 300, "run-1", cost=2.0, model="claude-opus-5-5")
+    opus_only = await reading(1, 12.0, 23.0)
+    ledger.request("claude", base + 1200, "run-2", cost=3.0, model="claude-fable-5-2")
+    with_fable = await reading(2, 15.0, 28.0)
+    unselected = await reading(2, 10.0, 26.0, account="spare")
+
+    rows = await settled(db_path, [opus_only, with_fable, unselected])
+    assert parts(rows[opus_only], "weekly") == {"swe_mux": 2.0}
+    assert parts(rows[opus_only], "fable") == {"outside": 3.0}
+    assert (rows[opus_only]["mux_units"], rows[opus_only]["fable_units"]) == (2.0, 0.0)
+    assert parts(rows[with_fable], "weekly") == {"swe_mux": 3.0}
+    assert parts(rows[with_fable], "fable") == {"swe_mux": 5.0}
+    assert rows[with_fable]["fable_units"] == 3.0
+    # Claude follows the selection, so nothing here could have spent the other account.
+    assert parts(rows[unselected], "fable") == {"elsewhere": 6.0}
+
+    # The same split reaches the three places a reader meets it: the interval list, the
+    # series a chart annotates, and the current reading's own bar.
+    snapshot = await store.snapshot(provider="claude")
+    listed = {item["sample_id"]: item for item in snapshot["quota"]["usage_intervals"]}
+    assert listed[with_fable]["fable"] == {
+        "rise": 5.0,
+        "reset": False,
+        "swe_mux": 5.0,
+        "outside": 0.0,
+        "elsewhere": 0.0,
+        "uncertain": 0.0,
+    }
+    series = await store.quota_series(
+        provider="claude", account_id="work", since=base - 1, until=base + 2000, resolution="raw"
+    )
+    assert [item["fable"]["rise"] for item in series["series"][0]["usage"]] == [3.0, 5.0]
+    sources = (await store.latest_quota_by_account())["work"]["fable"]["sources"]
+    # 28% used: 20 from before the first reading, 3 not swe-mux, 5 swe-mux.
+    assert (sources["swe_mux"], sources["outside"], sources["untracked"]) == (5.0, 3.0, 20.0)
+    assert sources["reset_seen"] is False
+
+
+async def test_a_fable_rise_with_no_model_on_record_is_unclear_not_guessed(
+    store: OperationalTelemetryStore, db_path: Path
+) -> None:
+    ledger = FakeLedger()
+    store.start_quota_usage(ledger)
+    base = 1_800_000_000.0
+
+    async def reading(step: int, weekly: float, fable: float) -> int:
+        return await sample(
+            store,
+            account="a",
+            at=base + step * 900,
+            session=None,
+            weekly=weekly,
+            fable=fable,
+            active=True,
+        )
+
+    await reading(0, 1.0, 1.0)
+    # swe-mux was working, and the harness reported neither a request nor a model.
+    ledger.turn("claude", "run-1", base + 100, base + 500, None)
+    unnamed = await reading(1, 3.0, 4.0)
+    rows = await settled(db_path, [unnamed])
+    # Presence is enough for a window every model spends...
+    assert parts(rows[unnamed], "weekly") == {"swe_mux": 2.0}
+    # ...and says nothing about one that only Fable does.
+    assert parts(rows[unnamed], "fable") == {"uncertain": 3.0}
+    assert rows[unnamed]["billing"] == "selected", "the account itself was never in doubt"
+
+    # A turn that names another model is evidence: that work was not Fable's.
+    ledger.turn("claude", "run-2", base + 1000, base + 1500, "claude-opus-5-5")
+    named = await reading(2, 4.0, 6.0)
+    rows = await settled(db_path, [named])
+    assert parts(rows[named], "weekly") == {"swe_mux": 1.0}
+    assert parts(rows[named], "fable") == {"outside": 2.0}
+
+
+async def test_a_fable_rate_is_calibrated_against_fable_usage_only(
+    store: OperationalTelemetryStore, db_path: Path
+) -> None:
+    """Opus work beside it must not dilute what a dollar of Fable moves the limit."""
+    ledger = FakeLedger()
+    store.start_quota_usage(ledger)
+    base = 1_800_000_000.0
+    used = 0.0
+    last = 0
+    await sample(store, account="a", at=base, session=None, weekly=0.0, fable=used, active=True)
+    for step in range(1, 11):
+        at = base + step * 900
+        ledger.request("claude", at - 100, f"fable-{step}", cost=1.0, model="claude-fable-5-2")
+        ledger.request("claude", at - 200, f"opus-{step}", cost=9.0, model="claude-opus-5-5")
+        used += 2.0
+        last = await sample(
+            store, account="a", at=at, session=None, weekly=0.0, fable=used, active=True
+        )
+    await settled(db_path, [last])
+    # Ten clean intervals at 2 points per Fable dollar; then a dollar of Fable and 10 points.
+    at = base + 11 * 900
+    ledger.request("claude", at - 100, "fable-11", cost=1.0, model="claude-fable-5-2")
+    ledger.request("claude", at - 200, "opus-11", cost=9.0, model="claude-opus-5-5")
+    spike = await sample(
+        store, account="a", at=at, session=None, weekly=0.0, fable=used + 10.0, active=True
+    )
+
+    rows = await settled(db_path, [spike])
+    assert parts(rows[spike], "fable") == {
+        "swe_mux": pytest.approx(2.0),
+        "outside": pytest.approx(8.0),
+    }
+
+
+async def test_a_row_that_only_lacks_the_fable_split_is_filled_not_recomputed(
+    db_path: Path,
+) -> None:
+    """What a stored row already says is kept; only what it lacks is added.
+
+    A row's billing was decided with the recorded account switches in hand, and the
+    capped event log that held them moves on within days. Recomputing such a row reads
+    less evidence than it was written with, so the catch-up fills the Fable columns and
+    leaves the rest, and reaches back only as far as a week-long window can.
+    """
+    HistoryIndex(db_path).close()
+    store = OperationalTelemetryStore(db_path)
+    ledger = FakeLedger()
+    now = time.time()
+    month_ago = now - 30 * 86400
+
+    async def reading(at: float, used: float) -> int:
+        return await sample(
+            store, account="a", at=at, session=used, weekly=used, fable=used, active=True
+        )
+
+    try:
+        await reading(month_ago - 900, 0.0)
+        aged = await reading(month_ago, 1.0)
+        bridge = await reading(now - 6300, 2.0)
+        ledger.request("claude", now - 6000, "run-1", cost=1.0, model="claude-fable-5-2")
+        selected = await reading(now - 5400, 3.0)
+        ledger.request("claude", now - 5000, "run-2", cost=1.0, model="claude-fable-5-2")
+        switched = await reading(now - 4500, 5.0)
+        store.start_quota_usage(ledger)
+        await settled(
+            db_path, [aged, bridge, selected, switched], version=quota_usage.QUOTA_USAGE_VERSION
+        )
+        await store.stop_quota_usage()
+        # As the previous version left them: no Fable columns filled, and one interval
+        # billed across a switch whose record is no longer in the event log.
+        with closing(sqlite3.connect(db_path, timeout=5)) as db:
+            db.execute(
+                "UPDATE quota_usage_intervals SET version=?,fable_rise=NULL,fable_reset=0,"
+                "fable_swe_mux=0,fable_outside=0,fable_elsewhere=0,fable_uncertain=0,"
+                "fable_clean=0,fable_units=0",
+                (quota_usage.QUOTA_USAGE_SETTLED_VERSION,),
+            )
+            db.execute(
+                "UPDATE quota_usage_intervals SET billing='switched',session_swe_mux=0.25,"
+                "session_outside=1.75,mux_requests=7 WHERE sample_id=?",
+                (switched,),
+            )
+            db.commit()
+        before = stored(db_path, selected)[selected]
+
+        assert await store.catch_up_quota_usage() == 3
+        rows = stored(db_path, aged, bridge, selected, switched)
+        assert {key: row["version"] for key, row in rows.items()} == {
+            # Closed a month ago: no week-long window a reading describes can hold it.
+            aged: quota_usage.QUOTA_USAGE_SETTLED_VERSION,
+            bridge: quota_usage.QUOTA_USAGE_VERSION,
+            selected: quota_usage.QUOTA_USAGE_VERSION,
+            switched: quota_usage.QUOTA_USAGE_VERSION,
+        }
+        assert rows[aged]["fable_rise"] is None
+        # Selected throughout, so the Fable request in it explains the Fable rise.
+        assert parts(rows[selected], "fable") == {"swe_mux": 1.0}
+        assert rows[selected]["fable_units"] == 1.0
+        unchanged = [
+            "billing", "mux_requests", "mux_units", "session_rise", "session_swe_mux",
+            "session_outside", "weekly_rise", "weekly_swe_mux", "weekly_outside",
+        ]
+        assert {key: rows[selected][key] for key in unchanged} == {
+            key: before[key] for key in unchanged
+        }
+        # Billed across a switch nobody can place any more. What was decided while the
+        # record existed stands, and the window only being split now says it cannot be.
+        assert rows[switched]["billing"] == "switched"
+        assert rows[switched]["session_swe_mux"] == 0.25
+        assert rows[switched]["session_outside"] == 1.75
+        assert rows[switched]["mux_requests"] == 7
+        assert parts(rows[switched], "fable") == {"uncertain": 2.0}
+        assert await store.catch_up_quota_usage() == 0
+
+        # A row behind on the rules every window shares is recomputed whole, at any age.
+        with closing(sqlite3.connect(db_path, timeout=5)) as db:
+            db.execute("UPDATE quota_usage_intervals SET version=1 WHERE sample_id=?", (aged,))
+            db.commit()
+        assert await store.catch_up_quota_usage() == 1
+        assert stored(db_path, aged)[aged]["version"] == quota_usage.QUOTA_USAGE_VERSION
+        assert stored(db_path, aged)[aged]["fable_rise"] == 1.0
+    finally:
+        await store.stop_quota_usage()
+        store.close()
+def test_a_table_from_before_fable_was_attributed_gains_its_columns(db_path: Path) -> None:
+    HistoryIndex(db_path).close()
+    OperationalTelemetryStore(db_path).close()
+    added = [name for name, _declaration in quota_usage.ADDED_COLUMNS]
+    with closing(sqlite3.connect(db_path)) as db:
+        for column in added:
+            db.execute(f"ALTER TABLE quota_usage_intervals DROP COLUMN {column}")
+        db.execute(
+            "INSERT INTO quota_usage_intervals(sample_id,previous_sample_id,provider,account_id,"
+            "interval_start,interval_end,billing,mux_requests,mux_runs,mux_cost_usd,mux_units,"
+            "mux_active_seconds,session_rise,session_reset,session_swe_mux,session_outside,"
+            "session_elsewhere,session_uncertain,session_clean,weekly_rise,weekly_reset,"
+            "weekly_swe_mux,weekly_outside,weekly_elsewhere,weekly_uncertain,weekly_clean,"
+            "version,computed_at) VALUES(2,1,'claude','a',0,900,'selected',1,1,1.0,1.0,0,"
+            "3,0,3,0,0,0,1,1,0,1,0,0,0,1,2,900)"
+        )
+        db.commit()
+
+    store = OperationalTelemetryStore(db_path)
+    try:
+        row = dict(store._db.execute("SELECT * FROM quota_usage_intervals").fetchone())
+    finally:
+        store.close()
+    assert set(added) <= set(row)
+    # The row written before the columns existed reads as "no Fable reading, nothing
+    # attributed", and keeps everything it already said.
+    assert row["fable_rise"] is None
+    assert (row["fable_swe_mux"], row["fable_units"], row["fable_clean"]) == (0, 0, 0)
+    assert (row["session_swe_mux"], row["weekly_swe_mux"]) == (3.0, 1.0)
+    assert quota_usage.usage_interval_public(row)["fable"]["rise"] is None
 
 
 async def test_retention_and_account_purge_take_the_intervals_with_them(

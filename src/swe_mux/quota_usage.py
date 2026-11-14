@@ -32,6 +32,12 @@ How many points a dollar of requests moves a window depends on the plan, so it i
 calibrated per account and window from that account's own clean intervals. Only with a
 calibrated rate is a rise ever split between swe-mux and something else; without one, any
 swe-mux activity takes the whole rise.
+
+A window that only some models spend (`WINDOW_MODEL`: the Fable weekly limit) is split
+by the same rules over the same evidence, narrowed to the requests and turns that name
+one of those models. The ledger records the model of every request, so the narrowing is
+a filter rather than an estimate; where swe-mux was working and nothing on file names a
+model at all, the rise is `uncertain` rather than credited either way.
 """
 
 from __future__ import annotations
@@ -59,12 +65,27 @@ T = TypeVar("T")
 QUOTA_USAGE_LOOP = "quota-usage-attribution"
 #: How long attribution waits before asking a ledger that was unavailable again.
 QUOTA_USAGE_RETRY_SECONDS = 5.0
-#: Rows older than this are recomputed by the next catch-up. 2: a small fall inside one
-#: window stopped counting as a reset (`window_rise`).
-QUOTA_USAGE_VERSION = 2
-QUOTA_WINDOWS = ("session", "weekly")
+#: Rows behind this are brought up to it by the next catch-up. 2: a small fall inside one
+#: window stopped counting as a reset (`window_rise`). 3: the model-scoped windows
+#: (`WINDOW_MODEL`) are attributed.
+QUOTA_USAGE_VERSION = 3
+#: The oldest version whose rows are still right about everything they say. What version
+#: 3 added is confined to the scoped windows, so a row at this version or later is never
+#: recomputed: recomputing reads the recorded account switches again, the event log that
+#: holds them is capped, and a row whose switch has aged out of it would come back
+#: `uncertain` where it is correct today. A recent one has its scoped columns filled in
+#: (`_write_usage_intervals`); one that closed longer ago than the longest scoped window
+#: runs cannot be inside any window a reading still describes, and is left as it is.
+QUOTA_USAGE_SETTLED_VERSION = 2
+QUOTA_WINDOWS = ("session", "weekly", "fable")
 #: How long each window runs, which bounds how early the current one can have begun.
-WINDOW_SECONDS = {"session": 5 * 3600.0, "weekly": 7 * 86400.0}
+WINDOW_SECONDS = {"session": 5 * 3600.0, "weekly": 7 * 86400.0, "fable": 7 * 86400.0}
+#: Windows only some models spend, by the marker those models' ids carry. The provider
+#: names the limit ("Fable") and its models share the name (`claude-fable-5-2`), which is
+#: the whole mapping; a model id without the marker cannot move the window.
+WINDOW_MODEL = {"fable": "fable"}
+#: How far back a version bump fills the scoped windows of rows that only lack them.
+SCOPED_BACKFILL_SECONDS = max(WINDOW_SECONDS[window] for window in WINDOW_MODEL) + 86400.0
 #: A fall this small inside one window is the provider correcting itself, not a reset.
 #: Measured 2026-10-10 over two months of readings: every fall of one or two points kept
 #: its reset time (Codex reads 57%, then 56%, then climbs back), while every real reset
@@ -81,7 +102,7 @@ RATE_INTERVALS = 300
 #: The least evidence a rate needs: enough intervals, and enough total rise that the
 #: provider's rounding to whole percents is a small part of it.
 RATE_MIN_INTERVALS = 8
-RATE_MIN_RISE = {"session": 20.0, "weekly": 8.0}
+RATE_MIN_RISE = {"session": 20.0, "weekly": 8.0, "fable": 8.0}
 #: A rise beyond what swe-mux's requests predict is called "not swe-mux" only when the
 #: excess is at least this many points and this share of the rise: a whole-percent
 #: reading can be a point off in either direction.
@@ -124,7 +145,15 @@ CREATE TABLE IF NOT EXISTS quota_usage_intervals (
   weekly_uncertain REAL NOT NULL,
   weekly_clean INTEGER NOT NULL,
   version INTEGER NOT NULL,
-  computed_at REAL NOT NULL
+  computed_at REAL NOT NULL,
+  fable_rise REAL,
+  fable_reset INTEGER NOT NULL DEFAULT 0,
+  fable_swe_mux REAL NOT NULL DEFAULT 0,
+  fable_outside REAL NOT NULL DEFAULT 0,
+  fable_elsewhere REAL NOT NULL DEFAULT 0,
+  fable_uncertain REAL NOT NULL DEFAULT 0,
+  fable_clean INTEGER NOT NULL DEFAULT 0,
+  fable_units REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_quota_usage_account
   ON quota_usage_intervals(provider,account_id,interval_end);
@@ -132,12 +161,55 @@ CREATE INDEX IF NOT EXISTS idx_quota_usage_recent
   ON quota_usage_intervals(interval_end);
 """
 
-_COLUMNS = (
-    "sample_id,previous_sample_id,provider,account_id,provider_account_uuid,interval_start,"
-    "interval_end,billing,mux_requests,mux_runs,mux_cost_usd,mux_units,mux_active_seconds,"
-    "session_rise,session_reset,session_swe_mux,session_outside,session_elsewhere,"
-    "session_uncertain,session_clean,weekly_rise,weekly_reset,weekly_swe_mux,weekly_outside,"
-    "weekly_elsewhere,weekly_uncertain,weekly_clean,version,computed_at"
+#: Columns a table created before version 3 lacks, as `ALTER TABLE ... ADD COLUMN` adds
+#: them. A row written before they existed reads as "no reading, nothing attributed",
+#: which is what it is.
+ADDED_COLUMNS = (
+    ("fable_rise", "REAL"),
+    ("fable_reset", "INTEGER NOT NULL DEFAULT 0"),
+    ("fable_swe_mux", "REAL NOT NULL DEFAULT 0"),
+    ("fable_outside", "REAL NOT NULL DEFAULT 0"),
+    ("fable_elsewhere", "REAL NOT NULL DEFAULT 0"),
+    ("fable_uncertain", "REAL NOT NULL DEFAULT 0"),
+    ("fable_clean", "INTEGER NOT NULL DEFAULT 0"),
+    ("fable_units", "REAL NOT NULL DEFAULT 0"),
+)
+
+
+def units_column(window: str) -> str:
+    """The stored usage a window's rate is calibrated against.
+
+    Every model spends the two general windows, so they share the interval's whole
+    usage. A scoped window is moved only by its own models, and a rate drawn against
+    everything would fall whenever the other models were busy.
+    """
+    return f"{window}_units" if window in WINDOW_MODEL else "mux_units"
+
+
+def _window_columns(window: str) -> list[str]:
+    columns = [
+        f"{window}_rise",
+        f"{window}_reset",
+        *(f"{window}_{source}" for source in USAGE_SOURCES),
+        f"{window}_clean",
+    ]
+    if window in WINDOW_MODEL:
+        columns.append(f"{window}_units")
+    return columns
+
+
+#: An interval in which any window rose, which is the only kind a reader is shown.
+QUOTA_RISE_FILTER = " OR ".join(f"{window}_rise>0" for window in QUOTA_WINDOWS)
+
+#: The insert order `_write_usage_intervals` builds its values in.
+_COLUMNS = ",".join(
+    [
+        "sample_id,previous_sample_id,provider,account_id,provider_account_uuid,"
+        "interval_start,interval_end,billing,mux_requests,mux_runs,mux_cost_usd,mux_units,"
+        "mux_active_seconds",
+        *(column for window in QUOTA_WINDOWS for column in _window_columns(window)),
+        "version,computed_at",
+    ]
 )
 
 
@@ -232,6 +304,16 @@ class Usage:
         return self.requests > 0 or self.active_seconds > 0
 
 
+def _model_of(row: Sequence[Any], index: int) -> str | None:
+    """The model a request or turn row names, or None when the ledger holds none.
+
+    The model is the last field of both rows and the newest, so a row without it - a
+    worker answering from before it was added - reads as naming no model.
+    """
+    value = row[index] if len(row) > index else None
+    return str(value).lower() if value else None
+
+
 class Evidence:
     """One ledger read, answering usage questions for any span inside it."""
 
@@ -247,16 +329,29 @@ class Evidence:
         return {str(row[1]) for row in self.requests} | {str(row[0]) for row in self.turns}
 
     def usage(
-        self, spans: Iterable[tuple[float, float]], runs: Container[str] | None = None
+        self,
+        spans: Iterable[tuple[float, float]],
+        runs: Container[str] | None = None,
+        *,
+        model: str | None = None,
     ) -> Usage:
+        """What the evidence shows inside `spans`, for `runs` when given.
+
+        `model` narrows it to the requests and turns whose model id carries that
+        marker (`WINDOW_MODEL`). A row that names no model is not counted then: it is
+        not evidence for any one model, and `unnamed_activity` reports it instead.
+        """
         requests = 0
         cost = units = active = 0.0
         seen: set[str] = set()
         for start, end in spans:
             low = bisect.bisect_right(self.times, start)
             high = bisect.bisect_right(self.times, end)
-            for _finished, run_id, _session, cost_usd, weight in self.requests[low:high]:
+            for row in self.requests[low:high]:
+                run_id, cost_usd, weight = row[1], row[3], row[4]
                 if runs is not None and run_id not in runs:
+                    continue
+                if model is not None and model not in (_model_of(row, 5) or ""):
                     continue
                 requests += 1
                 seen.add(str(run_id))
@@ -265,20 +360,51 @@ class Evidence:
                     units += float(cost_usd)
                 else:
                     units += float(weight or 0.0)
-            for run_id, _session, turn_start, turn_end in self.turns:
+            for row in self.turns:
+                run_id = row[0]
                 if runs is not None and run_id not in runs:
                     continue
-                # A turn the ledger never saw end counts for at most the lookback.
-                closes = (
-                    float(turn_end)
-                    if turn_end is not None
-                    else float(turn_start) + QUOTA_TURN_LOOKBACK
-                )
-                overlap = min(end, closes) - max(start, float(turn_start))
+                if model is not None and model not in (_model_of(row, 4) or ""):
+                    continue
+                overlap = self._turn_overlap(row, start, end)
                 if overlap > 0:
                     active += overlap
                     seen.add(str(run_id))
         return Usage(requests, len(seen), cost, units, active)
+
+    @staticmethod
+    def _turn_overlap(row: Sequence[Any], start: float, end: float) -> float:
+        turn_start, turn_end = row[2], row[3]
+        # A turn the ledger never saw end counts for at most the lookback.
+        closes = (
+            float(turn_end) if turn_end is not None else float(turn_start) + QUOTA_TURN_LOOKBACK
+        )
+        return min(end, closes) - max(start, float(turn_start))
+
+    def unnamed_activity(
+        self, spans: Iterable[tuple[float, float]], runs: Container[str] | None = None
+    ) -> bool:
+        """Whether swe-mux was working inside `spans` with no record of which model.
+
+        True when a turn that names no model overlaps a span and no request, of any
+        model, was recorded in it. A request names its model, so once requests are
+        arriving the ledger is the complete account of what was called; a turn with
+        nothing beside it is the case where a harness reported presence and no
+        requests, and a model-scoped window cannot be credited or ruled out from that.
+        """
+        spans = list(spans)
+        for start, end in spans:
+            low = bisect.bisect_right(self.times, start)
+            high = bisect.bisect_right(self.times, end)
+            if any(runs is None or row[1] in runs for row in self.requests[low:high]):
+                return False
+        return any(
+            (runs is None or row[0] in runs)
+            and _model_of(row, 4) is None
+            and self._turn_overlap(row, start, end) > 0
+            for start, end in spans
+            for row in self.turns
+        )
 
 
 def calibrated_rate(window: str, rise_sum: float, unit_sum: float, count: int) -> float | None:
@@ -608,7 +734,7 @@ class QuotaUsageMixin:
         Raw resolution returns each rising interval; daily sums them per UTC day of the
         interval's end, the same day key the daily quota rollups use.
         """
-        filters = ["(session_rise>0 OR weekly_rise>0)"]
+        filters = [f"({QUOTA_RISE_FILTER})"]
         arguments: list[Any] = []
         for column, value in (("provider", provider), ("account_id", account_id)):
             if value:
@@ -714,12 +840,20 @@ class QuotaUsageMixin:
     def _missing_usage_pairs(
         self, provider: str, account_id: str, coverage: float
     ) -> list[tuple[int, int, float, float]]:
+        # Current rows, and settled ones too old for what the newest version added to
+        # reach (`QUOTA_USAGE_SETTLED_VERSION`).
         done = {
             int(row[0])
             for row in self._db.execute(
                 "SELECT sample_id FROM quota_usage_intervals WHERE provider=? AND account_id=? "
-                "AND version>=?",
-                (provider, account_id, QUOTA_USAGE_VERSION),
+                "AND (version>=? OR (version>=? AND interval_end<?))",
+                (
+                    provider,
+                    account_id,
+                    QUOTA_USAGE_VERSION,
+                    QUOTA_USAGE_SETTLED_VERSION,
+                    time.time() - SCOPED_BACKFILL_SECONDS,
+                ),
             ).fetchall()
         }
         last: dict[str, tuple[int, float]] = {}
@@ -813,12 +947,87 @@ class QuotaUsageMixin:
     ) -> float | None:
         row = self._db.execute(
             f"SELECT SUM(rise),SUM(units),COUNT(*) FROM (SELECT {window}_rise rise,"  # noqa: S608
-            "mux_units units FROM quota_usage_intervals WHERE provider=? AND account_id=? "
+            f"{units_column(window)} units FROM quota_usage_intervals "
+            "WHERE provider=? AND account_id=? "
             f"AND provider_account_uuid=? AND {window}_clean=1 AND interval_end<? "
             "ORDER BY interval_end DESC LIMIT ?)",
             (provider, account_id, owner, before, RATE_INTERVALS),
         ).fetchone()
         return calibrated_rate(window, float(row[0] or 0), float(row[1] or 0), int(row[2] or 0))
+
+    def _window_values(
+        self,
+        window: str,
+        previous: sqlite3.Row,
+        current: sqlite3.Row,
+        *,
+        billing: str,
+        spans: Sequence[tuple[float, float]],
+        usage: Usage,
+        evidence: Evidence,
+        runs: Container[str] | None,
+        follows_selection: bool,
+    ) -> list[Any]:
+        """One window's stored columns for one interval, in `_window_columns` order.
+
+        `usage` is what swe-mux did inside `spans` on every model. A window only some
+        models spend ignores it and reads those models' share of the same evidence over
+        the same spans.
+        """
+        interval_start = float(previous["sampled_at"])
+        interval_end = float(current["sampled_at"])
+        rise, reset = window_rise(
+            previous[f"{window}_used"],
+            current[f"{window}_used"],
+            resets_at=previous[f"{window}_reset_at"],
+            at=interval_end,
+        )
+        scope = WINDOW_MODEL.get(window)
+        spent = usage if scope is None else evidence.usage(spans, runs, model=scope)
+        window_billing = billing
+        if (
+            scope is not None
+            and rise
+            and not spent.present
+            and evidence.unnamed_activity(spans, runs)
+        ):
+            # swe-mux was working and nothing on file says on which model, so the rise
+            # can be neither credited to it nor called somebody else's.
+            window_billing = "uncertain"
+        clean = (
+            billing in ("selected", "per_session")
+            and rise is not None
+            and not reset
+            and interval_end - interval_start <= MAX_CLEAN_GAP_SECONDS
+            and spent.units > 0
+        )
+        rate = (
+            self._usage_rate(
+                str(current["provider"]),
+                str(current["account_id"]),
+                str(current["provider_account_uuid"] or ""),
+                window,
+                interval_end,
+            )
+            if spent.units > 0
+            else None
+        )
+        parts = split_rise(
+            rise,
+            usage=spent,
+            rate=rate,
+            billing=window_billing,
+            follows_selection=follows_selection,
+        )
+        values: list[Any] = [
+            rise,
+            int(reset),
+            *(parts[source] for source in USAGE_SOURCES),
+            int(clean),
+        ]
+        if scope is not None:
+            values.append(spent.units)
+        return values
 
     def _write_usage_intervals(
         self,
@@ -843,6 +1052,52 @@ class QuotaUsageMixin:
         for previous, current in pairs:
             interval_start = float(previous["sampled_at"])
             interval_end = float(current["sampled_at"])
+            whole = [(interval_start, interval_end)]
+            settled = self._db.execute(
+                "SELECT billing FROM quota_usage_intervals WHERE sample_id=? AND version>=? "
+                "AND version<?",
+                (int(current["id"]), QUOTA_USAGE_SETTLED_VERSION, QUOTA_USAGE_VERSION),
+            ).fetchone()
+            if settled is not None:
+                # A row that only lacks what the newest version added is filled, never
+                # recomputed. What it already says was decided with the recorded account
+                # switches in hand, and the capped log that held them has moved on: on
+                # the live data of 2026-11-14, recomputing nine days of rows turned 42
+                # of 44 `switched` intervals into `uncertain`.
+                billing = str(settled["billing"])
+                if billing in ("selected", "per_session"):
+                    spans = whole
+                elif billing == "not_selected":
+                    spans = []
+                else:
+                    # Billed for part of the interval, and which part is no longer on
+                    # file: the general windows keep what they were given then, and a
+                    # window only being split now cannot be.
+                    billing, spans = "uncertain", []
+                assignments: list[str] = []
+                filled: list[Any] = []
+                for window in WINDOW_MODEL:
+                    columns = _window_columns(window)
+                    assignments.extend(f"{column}=?" for column in columns)
+                    filled.extend(
+                        self._window_values(
+                            window,
+                            previous,
+                            current,
+                            billing=billing,
+                            spans=spans,
+                            usage=Usage(),
+                            evidence=evidence,
+                            runs=runs,
+                            follows_selection=follows_selection,
+                        )
+                    )
+                self._db.execute(
+                    f"UPDATE quota_usage_intervals SET {','.join(assignments)},"  # noqa: S608
+                    "version=?,computed_at=? WHERE sample_id=?",
+                    (*filled, QUOTA_USAGE_VERSION, computed_at, int(current["id"])),
+                )
+                continue
             if follows_selection:
                 spans, billing = billed_spans(
                     interval_start,
@@ -856,17 +1111,16 @@ class QuotaUsageMixin:
                     ],
                     account_id=account_id,
                 )
-                usage = evidence.usage(spans)
             else:
                 billing = "per_session"
-                usage = evidence.usage([(interval_start, interval_end)], runs)
-            owner = str(current["provider_account_uuid"] or "")
+                spans = whole
+            usage = evidence.usage(spans, runs)
             values: list[Any] = [
                 int(current["id"]),
                 int(previous["id"]),
                 provider,
                 account_id,
-                owner,
+                str(current["provider_account_uuid"] or ""),
                 interval_start,
                 interval_end,
                 billing,
@@ -877,33 +1131,18 @@ class QuotaUsageMixin:
                 usage.active_seconds,
             ]
             for window in QUOTA_WINDOWS:
-                rise, reset = window_rise(
-                    previous[f"{window}_used"],
-                    current[f"{window}_used"],
-                    resets_at=previous[f"{window}_reset_at"],
-                    at=interval_end,
-                )
-                clean = (
-                    billing in ("selected", "per_session")
-                    and rise is not None
-                    and not reset
-                    and interval_end - interval_start <= MAX_CLEAN_GAP_SECONDS
-                    and usage.units > 0
-                )
-                rate = (
-                    self._usage_rate(provider, account_id, owner, window, interval_end)
-                    if usage.units > 0
-                    else None
-                )
-                parts = split_rise(
-                    rise,
-                    usage=usage,
-                    rate=rate,
-                    billing=billing,
-                    follows_selection=follows_selection,
-                )
                 values.extend(
-                    [rise, int(reset), *(parts[source] for source in USAGE_SOURCES), int(clean)]
+                    self._window_values(
+                        window,
+                        previous,
+                        current,
+                        billing=billing,
+                        spans=spans,
+                        usage=usage,
+                        evidence=evidence,
+                        runs=runs,
+                        follows_selection=follows_selection,
+                    )
                 )
             values.extend([QUOTA_USAGE_VERSION, computed_at])
             self._db.execute(

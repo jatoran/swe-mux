@@ -29,7 +29,13 @@ from .models import MuxEvent
 from .opencode_store import conversation_records
 from .opencode_store import conversation_watermark as store_watermark
 from .process_fingerprint import command_hash, process_identity
-from .quota_usage import QUOTA_WINDOWS, QuotaUsageMixin, usage_interval_public
+from .quota_usage import ADDED_COLUMNS as QUOTA_USAGE_ADDED_COLUMNS
+from .quota_usage import (
+    QUOTA_RISE_FILTER,
+    QUOTA_WINDOWS,
+    QuotaUsageMixin,
+    usage_interval_public,
+)
 from .quota_usage import SCHEMA as QUOTA_USAGE_SCHEMA
 from .sqlite_store import (
     connect_or_quarantine,
@@ -47,7 +53,7 @@ log = logging.getLogger(__name__)
 TELEMETRY_EVENT_LOOP = "operational-telemetry"
 TELEMETRY_RETENTION_LOOP = "telemetry-retention"
 
-TELEMETRY_SCHEMA_VERSION = 10
+TELEMETRY_SCHEMA_VERSION = 11
 TOOL_PARSER_VERSION = "phase2-v1"
 #: A reconciliation pass at or above this is logged at WARNING. Incremental passes
 #: over a fleet's appended records take well under a second; this is the shape of
@@ -546,6 +552,19 @@ class OperationalTelemetryStore(QuotaUsageMixin):
             self._db.execute("ALTER TABLE quota_samples ADD COLUMN fable_used REAL")
         if "fable_reset_at" not in sample_columns:
             self._db.execute("ALTER TABLE quota_samples ADD COLUMN fable_reset_at REAL")
+        # Schema 11: the Fable weekly limit is attributed beside the two general
+        # windows. Rows written before the columns existed read as "no reading, nothing
+        # attributed", and the catch-up fills the ones recent enough to matter
+        # (`quota_usage.QUOTA_USAGE_SETTLED_VERSION`).
+        usage_columns = {
+            str(row["name"])
+            for row in self._db.execute("PRAGMA table_info(quota_usage_intervals)").fetchall()
+        }
+        for column, declaration in QUOTA_USAGE_ADDED_COLUMNS:
+            if column not in usage_columns:
+                self._db.execute(
+                    f"ALTER TABLE quota_usage_intervals ADD COLUMN {column} {declaration}"
+                )
         if "provider_account_uuid" not in sample_columns:
             # Samples used to be keyed only by the local account slot, so a slot
             # that changed owner silently changed what its history described.
@@ -2058,7 +2077,7 @@ class OperationalTelemetryStore(QuotaUsageMixin):
                 usage_interval_public(row)
                 for row in self._db.execute(
                     f"SELECT * FROM quota_usage_intervals{usage_where} "  # noqa: S608
-                    "(session_rise>0 OR weekly_rise>0) ORDER BY interval_end DESC LIMIT ?",
+                    f"({QUOTA_RISE_FILTER}) ORDER BY interval_end DESC LIMIT ?",
                     (*args, limit),
                 ).fetchall()
             ]

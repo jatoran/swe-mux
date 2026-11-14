@@ -21,6 +21,7 @@ import {
   readingAsOf,
   readingInstants,
   readingSegments,
+  risenWindows,
   utcDayNoon,
   type QuotaReading,
 } from '../src/quotaTimeline.ts'
@@ -177,6 +178,26 @@ test('usage cells keep only rises of the charted window, in time order', () => {
   const [daily] = usageCells([day], 'session')
   // A day's cell is its whole UTC day, so it lines up with that day's slot on the axis.
   assert.deepEqual([daily.start, daily.end], [at('2026-10-06T00:00:00Z'), at('2026-10-07T00:00:00Z')])
+})
+
+test('an interval lists every window it moved, the Fable limit among them', () => {
+  const fable = window({swe_mux: 4, outside: 1})
+  // Weekly leads, then 5-hour, then the limit that sits inside the weekly one.
+  assert.deepEqual(
+    risenWindows({...interval(0, window({swe_mux: 3}), window({swe_mux: 2})), fable}).map(item => item.window),
+    ['weekly', 'session', 'fable'],
+  )
+  // An interval that moved only the Fable limit is still a rise worth listing.
+  const only = risenWindows({...interval(0, window({})), fable})
+  assert.deepEqual(only.map(item => item.window), ['fable'])
+  assert.equal(describePoints(only[0].parts), '4% swe-mux sessions · 1% not swe-mux')
+  // No Fable split (an older daemon), or one with no rise (a row from before Fable was
+  // attributed), is simply not listed rather than drawn as a zero.
+  assert.deepEqual(risenWindows(interval(0, window({swe_mux: 3}))).map(item => item.window), ['session'])
+  const unattributed: QuotaUsageParts = {rise: null, swe_mux: 0, outside: 0, elsewhere: 0, uncertain: 0}
+  assert.deepEqual(risenWindows({...interval(0, window({swe_mux: 3})), fable: unattributed}).map(item => item.window), ['session'])
+  // The charted lanes are the two general windows, and a Fable-only interval adds nothing to them.
+  assert.deepEqual(usageCells([{...interval(0, window({})), fable}], 'weekly'), [])
 })
 
 test('back-to-back cells of one source become one stretch; a mixed cell stays its own', () => {

@@ -37,8 +37,11 @@ SQLite connection:
   confirmation, confidence, suppression reason, and nullable durable user review status/time.
 - `quota_usage_intervals`: one row per pair of consecutive ready samples of one account
   (keyed by the closing sample): how the account was billed, the swe-mux requests, runs,
-  cost, and active seconds billed to it, and per window the rise split into `swe_mux`,
-  `outside`, `elsewhere`, and `uncertain` points (§ Quota usage attribution).
+  cost, and active seconds billed to it, and per window (5-hour, weekly, and the Fable weekly
+  limit) the rise split into `swe_mux`, `outside`, `elsewhere`, and `uncertain` points
+  (§ Quota usage attribution).
+  The Fable columns arrived with telemetry schema 11, with `fable_units`, the Fable usage its
+  rate is calibrated against; a row from before them reads as no Fable reading.
   It replaced `quota_attributions` in schema 8, which credited any session of a provider to
   whichever of its accounts moved and is dropped on open.
 - `context_compactions`: deduplicated explicit compaction evidence with backend capability,
@@ -344,7 +347,7 @@ Each quota interval is attributed once, when its closing sample lands, and once 
 Reading a chart reads stored rows; nothing scans transcripts or recomputes on view.
 A background loop (`quota-usage-attribution`) does the work off the poll path, and at startup first catches up every covered interval that has no current row, oldest first, in chunks of at most 192 intervals and two days of evidence.
 
-- **Evidence** is the canonical ledger's mux-owned model requests (quantity: `cost_usd` where the provider reports it, else price-weighted tokens) and turns (presence only, for a harness without request telemetry), read by two index-served queries bounded by the interval (`telemetry_queries.quota_usage_evidence`).
+- **Evidence** is the canonical ledger's mux-owned model requests (quantity: `cost_usd` where the provider reports it, else price-weighted tokens) and turns (presence only, for a harness without request telemetry), each with the model it names, read by two index-served queries bounded by the interval (`telemetry_queries.quota_usage_evidence`).
   An interval that ends before the ledger's first evidence for the provider is left unattributed: that is "no evidence", not "no swe-mux usage".
 - **Billing** follows the provider (`provider_accounts.switch_reaches_live`).
   A Claude request bills whichever account was selected when it was made, so selection spans come from the samples' `account_active` plus the recorded `provider_account_selected`/`provider_account_reconciled` events inside the interval; when the samples say the selection changed and no event says when, the interval is `uncertain`.
@@ -355,6 +358,20 @@ A background loop (`quota-usage-attribution`) does the work off the poll path, a
 - **Resets** (`window_rise`): a window reset when the earlier reading's reset time passed, or when it fell to zero or by more than 3 points, and a reset counts as a climb from zero.
   A smaller fall is the provider correcting itself inside one window and rose nothing: over two months of readings every one- or two-point fall kept its reset time (Codex reads 57%, then 56%, then climbs back), while a Claude reset that comes early keeps its old reset time and falls to zero.
   Until row version 2 every fall was a reset, so a 57-to-56 dip was booked as 56 points of fresh usage; `QUOTA_USAGE_VERSION` makes the next catch-up recompute every older row.
+- **A window only some models spend** (`WINDOW_MODEL`: the Fable weekly limit) is split by the same rules over the same read, narrowed to the requests and turns whose model id carries the limit's name (`claude-fable-5-2` for Fable).
+  The ledger records the model of every request, so the narrowing is a filter and not an estimate, and the two general windows go on counting every model.
+  An interval of Opus work in which the Fable limit rose is therefore `outside` for Fable and `swe_mux` for the weekly window, which is the point of splitting it separately.
+  Its rate is calibrated against the Fable usage alone (`fable_units`), since a rate drawn against every request would fall whenever other models were busy.
+  Where swe-mux was working and nothing on file names a model at all (a turn with no model and no request beside it), the rise is `uncertain`: presence is enough to credit a window every model spends, and says nothing about one that only Fable does.
+  Measured 2026-11-14 on the live ledger: over three days 30,822 of 30,827 mux-owned Claude requests named their model, and 94 of 95 runs with turns had request rows.
+- **A version bump adds what its change added and recomputes nothing else.**
+  Version 3 added the scoped windows and changed no rule the general windows depend on, so a version 2 row is still right about everything it says (`QUOTA_USAGE_SETTLED_VERSION`).
+  The catch-up fills such a row's Fable columns in place and leaves its billing, its swe-mux usage and its 5-hour and weekly splits as stored.
+  The stored billing decides the fill: an interval billed to the account throughout reads the Fable evidence for the whole of it, one the account was not selected in is `elsewhere`, and one billed across a switch is `uncertain` for Fable, because which part was billed is no longer on file.
+  Recomputing instead is not free of consequence: it reads the recorded account switches again, the event log that holds them is capped, and a row whose switch has aged out of it comes back `uncertain` where it is correct today.
+  Measured 2026-11-14 on a copy of nine days of live rows, a full recompute turned 42 of 44 `switched` intervals into `uncertain`.
+  A row that closed more than eight days ago cannot be inside any week-long window a reading still describes and is not touched at all.
+  A change to a rule every row depends on raises the settled version with it, and those rows are recomputed whole.
 - **The current window** (`_window_sources`) is answered from the same rows on each provider-accounts read: the window began at the last reset attributed inside its length, or a window's length before the provider's reset time when none was, and its sources are the sums since then.
   They are scaled to the reading so they add up to it: usage from before attribution covered the window is `untracked`, and a sum past the reading (a dip's climb back counts again) is scaled down.
   A handful of indexed sums per account; nothing is stored for it.
@@ -475,7 +492,7 @@ POST /api/processes/action {session_id, pid, identity_id, action}
 The operational snapshot is bounded to 1–1,000 rows per collection and returns
 `interpretation: observational_correlation_only`. Provider-account responses carry
 `reset_alert` as the true unreviewed `count` plus up to 100 evidence `items`, newest first.
-Each account's `quota.session` and `quota.weekly` carry `sources` once attribution covers them: `since`, `reset_seen`, and points of the reading per `swe_mux`, `outside`, `elsewhere`, `uncertain`, and `untracked`, which sum to `used_percent` (§ Quota usage attribution).
+Each account's `quota.session`, `quota.weekly` and `quota.fable` carry `sources` once attribution covers them: `since`, `reset_seen`, and points of the reading per `swe_mux`, `outside`, `elsewhere`, `uncertain`, and `untracked`, which sum to `used_percent` (§ Quota usage attribution).
 Process snapshots expose evidence states
 `active|exited|escaped|suspected_orphan|stale|inaccessible`, stable attribution provenance, derived server eligibility, and bounded ownership diagnostics.
 The quota-series endpoint applies provider, local account, and epoch-range filters in SQLite instead of truncating a global sample list in the browser.

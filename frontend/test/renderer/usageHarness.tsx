@@ -104,6 +104,12 @@ const ACCOUNTS = {
           used_percent: 38.2, window_minutes: 10080, resets_at: NOW + 300_000,
           sources: { since: NOW + 300_000 - 604_800, reset_seen: true, swe_mux: 24, outside: 1.2, elsewhere: 11, uncertain: 0, untracked: 2 },
         },
+        // The limit only Fable spends, split by the Fable requests alone. Lower than the
+        // 5h reading above, so the Overview's tightest window is unchanged by it.
+        fable: {
+          used_percent: 63, window_minutes: 10080, resets_at: NOW + 300_000,
+          sources: { since: NOW + 300_000 - 604_800, reset_seen: true, swe_mux: 41, outside: 9, elsewhere: 0, uncertain: 3, untracked: 10 },
+        },
         refreshed_at: NOW,
       },
     },
@@ -176,6 +182,9 @@ function quotaSeries(path: string) {
         start: previous.sampled_at, end, billing: source === 'elsewhere' ? 'not_selected' : 'selected',
         requests: source === 'swe_mux' ? 40 : 0, runs: source === 'swe_mux' ? 1 : 0, cost_usd: source === 'swe_mux' ? 6.5 : 0,
         session: parts(session, source), weekly: parts(weekly, source),
+        // Only the provider that has a Fable limit reports one; the other account's
+        // intervals carry no `fable` at all, as a daemon predating it would send.
+        ...(account.provider === 'claude' ? { fable: parts(weekly, source) } : {}),
       }
     }).filter(item => item.session.rise > 0 || item.weekly.rise > 0)
     if (resolution === 'raw') return { provider: account.provider, account_id: account.id, provider_account_uuid: account.uuid, identity: 'verified', points: samples, usage: intervals }

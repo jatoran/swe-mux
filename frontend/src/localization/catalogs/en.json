@@ -7151,7 +7151,7 @@
   "quotaTimeline.c8a8c59aed": "selected here throughout",
   "quotaTimeline.c902e1f271": "swe-mux sessions",
   "quotaTimeline.d8748b586f": "this computer was not using the account: another device, the provider''s own apps, or another login",
-  "quotaTimeline.e6a8fa75e2": "the account was switched in a way the daemon did not record",
+  "quotaTimeline.e6a8fa75e2": "the account was switched in a way the daemon did not record, or swe-mux was working with no record of which model it called",
   "quotaTimeline.ef9c293fb5": "switched without a record of when",
   "quotaTimeline.f3248134f0": "{value1} to {value2} (UTC days)",
   "quotaTimeline.f56452c3da": "switched during the interval",

@@ -3173,12 +3173,13 @@ submitted OTLP body to the generic event log.
 Auth file contents never appear in API responses. `GET /provider-accounts` reports each live
 system auth state as `saved | external | signed_out | unreadable`; saved selection is derived
 from the system auth file rather than restored from registry memory. Explicit selection changes
-only the provider's system auth file; polling covers saved active and inactive accounts.
+only the provider's system auth file; polling covers the selected account and every other saved account that is not set inactive.
 Quota fields are derived from the newest durable sample.
-Once attribution covers a window, `quota.session.sources` and `quota.weekly.sources` split that
-reading by where it came from: `{since, reset_seen, swe_mux, outside, elsewhere, uncertain,
-untracked}` in percentage points that sum to `used_percent`
+Once attribution covers a window, `quota.session.sources`, `quota.weekly.sources` and
+`quota.fable.sources` split that reading by where it came from: `{since, reset_seen, swe_mux,
+outside, elsewhere, uncertain, untracked}` in percentage points that sum to `used_percent`
 (`features/operational-telemetry.md` § Quota usage attribution).
+The Fable limit is split by the Fable requests alone, since only they spend it.
 
 Every provider-accounts route answers with the same whole payload the browser replaces its
 state with, durable quota readings and unreviewed reset alert included; a mutation that
@@ -3214,8 +3215,8 @@ filed under; `…/purge-telemetry` discards a slot's durable rows, bounded by `s
 the period after a credential handover is bad (daily rollups have no instant to cut on and are
 left intact by a bounded purge). The operational endpoint caps
 `limit` to 1–1,000 per collection and returns quota samples/rollups/reset evidence,
-`usage_intervals` (quota intervals that rose, newest first, with their swe-mux usage and
-source split), tool/skill aggregates, parser coverage, and explicit compactions.
+`usage_intervals` (quota intervals in which any of `session`, `weekly` or `fable` rose, newest
+first, with their swe-mux usage and each window's source split), tool/skill aggregates, parser coverage, and explicit compactions.
 Its interpretation is always `observational_correlation_only`.
 Reset review is durable and audit-preserving: both resolutions remove the row from the active
 alert summary without deleting evidence; `manual_usage` is valid only for Codex rows.

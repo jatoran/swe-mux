@@ -104,6 +104,9 @@ export type QuotaUsageInterval = {
   cost_usd:number
   session:QuotaUsageParts
   weekly:QuotaUsageParts
+  /** The Fable weekly limit, split by the Fable requests alone. Absent from a daemon
+   *  that predates it; a row from before it was attributed carries a null rise. */
+  fable?:QuotaUsageParts
 }
 /** The intervals that ended on one UTC day, summed. */
 export type QuotaUsageDay = {
@@ -112,6 +115,7 @@ export type QuotaUsageDay = {
   cost_usd:number
   session:QuotaUsageParts
   weekly:QuotaUsageParts
+  fable?:QuotaUsageParts
 }
 export type QuotaSeries = {
   provider:string

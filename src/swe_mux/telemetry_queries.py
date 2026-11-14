@@ -716,12 +716,16 @@ class LedgerQueryMixin:
         """What mux-owned runs of one harness did in `(from_ts, to_ts]`, for quota attribution.
 
         Two kinds of evidence, both index-served and bounded by the window:
-        model requests (`finished_at, run_id, session_id, cost_usd, token_weight`),
-        which carry quantity, and turns overlapping the window (`run_id, session_id,
-        started_at, finished_at`), which carry only presence and are what a harness
-        without request telemetry can offer. Turns are looked up from
+        model requests (`finished_at, run_id, session_id, cost_usd, token_weight,
+        model`), which carry quantity, and turns overlapping the window (`run_id,
+        session_id, started_at, finished_at, model`), which carry only presence and are
+        what a harness without request telemetry can offer. Turns are looked up from
         `QUOTA_TURN_LOOKBACK` before the window, so a turn that began earlier and is
         still running counts.
+
+        `model` is last in both rows, and is what lets a limit only some models spend
+        be attributed from the same read (`quota_usage.WINDOW_MODEL`). It is null where
+        the harness named none.
 
         `token_weight` is millions of price-weighted tokens (cached reads at a tenth,
         cache writes at 1.25, output at five times input), for a harness that reports
@@ -738,7 +742,7 @@ class LedgerQueryMixin:
                     "SELECT finished_at,run_id,session_id,cost_usd,"
                     "(MAX(0,COALESCE(input_tokens,0)-COALESCE(cache_read_tokens,0))"
                     "+0.1*COALESCE(cache_read_tokens,0)+1.25*COALESCE(cache_write_tokens,0)"
-                    "+5.0*COALESCE(output_tokens,0))/1e6 FROM telemetry_model_requests "
+                    "+5.0*COALESCE(output_tokens,0))/1e6,model FROM telemetry_model_requests "
                     "WHERE finished_at>? AND finished_at<=? AND +backend=? AND origin='mux_owned'",
                     (from_ts, to_ts, backend),
                 ).fetchall()
@@ -746,7 +750,7 @@ class LedgerQueryMixin:
             turns.extend(
                 tuple(row)
                 for row in connection.execute(
-                    "SELECT run_id,session_id,started_at,finished_at FROM telemetry_turns "
+                    "SELECT run_id,session_id,started_at,finished_at,model FROM telemetry_turns "
                     "WHERE started_at>? AND started_at<=? AND +backend=? AND origin='mux_owned' "
                     "AND (finished_at IS NULL OR finished_at>?)",
                     (from_ts - QUOTA_TURN_LOOKBACK, to_ts, backend, from_ts),

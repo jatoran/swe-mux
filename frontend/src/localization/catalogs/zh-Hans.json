@@ -7090,7 +7090,7 @@
   "quotaTimeline.c8a8c59aed": "此处全程选中",
   "quotaTimeline.c902e1f271": "swe-mux 会话",
   "quotaTimeline.d8748b586f": "此计算机当时未使用该账号：可能来自其他设备、提供商自己的应用或其他登录",
-  "quotaTimeline.e6a8fa75e2": "账号以守护进程未记录的方式被切换",
+  "quotaTimeline.e6a8fa75e2": "账号以守护进程未记录的方式被切换，或 swe-mux 当时在工作但没有记录其调用的模型",
   "quotaTimeline.ef9c293fb5": "切换时间未记录",
   "quotaTimeline.f3248134f0": "{value1} 至 {value2}（UTC 日期）",
   "quotaTimeline.f56452c3da": "在此期间切换",

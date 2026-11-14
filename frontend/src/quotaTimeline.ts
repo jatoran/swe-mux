@@ -17,6 +17,7 @@ import type {
   QuotaUsageBilling,
   QuotaUsageDay,
   QuotaUsageInterval,
+  QuotaUsageParts,
   QuotaUsageSource,
   QuotaWindowSources,
 } from './usageAnalytics'
@@ -178,6 +179,25 @@ export function describeShares(parts: Record<QuotaUsageSource, number>, total: n
     .sort((a, b) => parts[b] - parts[a])
     .map(source => `${Math.round(parts[source] / total * 100)}% ${QUOTA_SOURCE_LABELS[source]}`)
     .join(' · ')
+}
+
+/** The windows an interval is split over, in the order a row lists them. Fable last: it
+ *  is a limit inside the weekly one, spent only by Fable requests. */
+export const ATTRIBUTED_WINDOWS = ['weekly', 'session', 'fable'] as const
+export type AttributedWindow = (typeof ATTRIBUTED_WINDOWS)[number]
+
+/**
+ * The windows of one interval that rose, each with its split.
+ *
+ * An interval that moved only the Fable limit is still listed. One whose Fable split is
+ * absent (an older daemon) or carries no rise (a row from before Fable was attributed)
+ * simply has no Fable entry, which is what "not attributed" should look like.
+ */
+export function risenWindows(item: QuotaUsageInterval): Array<{window: AttributedWindow; parts: QuotaUsageParts}> {
+  return ATTRIBUTED_WINDOWS.flatMap(window => {
+    const parts = item[window]
+    return parts && (parts.rise ?? 0) > 0 ? [{window, parts}] : []
+  })
 }
 
 /** `3 swe-mux sessions · 1 not swe-mux`: points per source, for one interval or day. */

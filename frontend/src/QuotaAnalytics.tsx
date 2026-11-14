@@ -34,6 +34,7 @@ import {
   readingAsOf,
   readingInstants,
   readingSegments,
+  risenWindows,
   usageCellAt,
   usageCells,
   usageTotals,
@@ -420,13 +421,15 @@ function AttributionLog({items,accounts,loading}:{items:QuotaUsageInterval[];acc
   const now=serverNow()
   return <section class="attribution-log"><p class="analytics-caption">{t("QuotaAnalytics.6c25558aff")}</p>
     {loading ? <p>{t("QuotaAnalytics.7f056bcbb4")}</p> : items.length ? items.map(item=>{
-      const windows=(['weekly','session'] as const).filter(window=>(item[window].rise??0)>0)
+      // Fable last: it is a limit inside the weekly one, and an interval that moved only
+      // it is still a rise worth listing.
+      const risen=risenWindows(item)
       return <details class="analytics-diagnostics" key={item.sample_id}>
-        <summary><AccountName provider={item.provider} name={accountName(accounts,item.account_id,item.provider)}/> · {windows.map(window=>`${QUOTA_WINDOW_LABELS[window]} +${formatQuotaPercent(item[window].rise)}`).join(' · ')} · {formatQuotaInstant(item.end,now)}
-          <small>{describePoints(item[windows[0]??'session'])}</small>
+        <summary><AccountName provider={item.provider} name={accountName(accounts,item.account_id,item.provider)}/> · {risen.map(({window,parts})=>`${QUOTA_WINDOW_LABELS[window]} +${formatQuotaPercent(parts.rise)}`).join(' · ')} · {formatQuotaInstant(item.end,now)}
+          <small>{describePoints(risen[0]?.parts??item.session)}</small>
         </summary>
         <dl class="analytics-facts">
-          {windows.map(window=><div key={window}><dt>{rich("QuotaAnalytics.a3e7564aa1", { value1: QUOTA_WINDOW_LABELS[window] })}</dt><dd>{describePoints(item[window])}</dd></div>)}
+          {risen.map(({window,parts})=><div key={window}><dt>{rich("QuotaAnalytics.a3e7564aa1", { value1: QUOTA_WINDOW_LABELS[window] })}</dt><dd>{describePoints(parts)}</dd></div>)}
           <div><dt>{t("QuotaAnalytics.7c18ebbe65")}</dt><dd>{QUOTA_BILLING_LABELS[item.billing]}</dd></div>
           <div><dt>{t("QuotaAnalytics.81df7a2aaf")}</dt><dd>{item.requests}{item.cost_usd>0 ? t("QuotaAnalytics.bde18f63b4", { value1: item.cost_usd.toFixed(2) }) : ''}</dd></div>
         </dl>
