@@ -23,13 +23,55 @@ type Row = {
   armed_at: number | null
   constraints: Record<string, unknown> | null
   position: number
+  blocked_reasons?: string[] | null
+  sender_kind?: string
+  sender_label?: string | null
+  chain_depth?: number
 }
+
+const params = new URLSearchParams(location.search)
+//: What the target's readiness reads, and therefore what `send-next` answers. `blocked` is
+//: the ordinary overridable case (an agent mid-turn); `protected` is the one no send may
+//: override (an approval prompt on screen).
+const ready = params.get('ready') || 'safe'
+//: Holds every `send-next` open this long, so the in-flight state is observable at all.
+const sendDelayMs = Number(params.get('sendDelay') || 0)
 
 const rows: Row[] = []
 //: Every write the harness took, in order, so a spec can assert on request *count* — the
 //: difference between "autosave works" and "autosave PATCHes on every keystroke".
 const writes: string[] = []
+//: Every `send-next` the harness took, with the override flag it carried: the difference
+//: between "one press sent it" and "one press asked, a second confirmed".
+const sends: { body: string; confirm: boolean }[] = []
 let nextId = 1
+
+//: A queue with one row in each state a reader meets, for the layout assertions and for
+//: looking at the tab. Off by default: the compose specs need an empty queue.
+if (params.get('seed') === 'demo') {
+  const seed = (row: Partial<Row> & { body: string; state: string }) => {
+    rows.push({
+      id: `m${nextId++}`,
+      revision: 1,
+      armed_at: row.state === 'armed' ? 1 : null,
+      constraints: null,
+      position: rows.length + 1,
+      ...row,
+    })
+  }
+  seed({ body: 'Rerun the failing gate and tell me which step went red.', state: 'armed' })
+  seed({ body: 'Then land the branch if it is green.', state: 'draft' })
+  seed({
+    body: '[mux] from planner\nThe schema migration is merged; rebase before you touch sqlite.py.',
+    state: 'armed', sender_kind: 'agent', sender_label: 'planner', chain_depth: 2,
+  })
+  seed({
+    body: 'Write the changelog entry.', state: 'draft',
+    constraints: { not_before: Date.now() / 1000 + 900 },
+  })
+  seed({ body: 'Stop and summarise what you have so far.', state: 'armed', constraints: { delivery: 'now' } })
+  seed({ body: 'Start with the failing test.', state: 'sent' })
+}
 
 const message = (row: Row) => ({
   id: row.id,
@@ -42,15 +84,15 @@ const message = (row: Row) => ({
   state: row.state,
   body: row.body,
   revision: row.revision,
-  sender_kind: 'user',
+  sender_kind: row.sender_kind ?? 'user',
   sender_id: null,
-  sender_label: null,
+  sender_label: row.sender_label ?? null,
   origin_session_id: null,
   correlation_id: null,
-  chain_depth: 0,
+  chain_depth: row.chain_depth ?? 0,
   origin: null,
   constraints: row.constraints,
-  blocked_reasons: null,
+  blocked_reasons: row.blocked_reasons ?? null,
   stranded_reason: null,
   cancel_kind: null,
   retargeted_from: null,
@@ -62,15 +104,39 @@ const message = (row: Row) => ({
   target_live: true,
 })
 
-const readiness: DeliveryReadiness = {
-  state: 'safe',
-  reason: 'all_required_evidence_positive',
-  reasons: ['all_required_evidence_positive'],
-  protected: [],
-  interject_state: 'safe',
-  observed_at: Date.now() / 1000,
-  authorized: false,
+const READINGS: Record<string, DeliveryReadiness> = {
+  safe: {
+    state: 'safe',
+    reason: 'all_required_evidence_positive',
+    reasons: ['all_required_evidence_positive'],
+    protected: [],
+    interject_state: 'safe',
+    observed_at: Date.now() / 1000,
+    authorized: false,
+  },
+  blocked: {
+    state: 'blocked',
+    reason: 'root_agent_working',
+    reasons: ['root_agent_working'],
+    protected: [],
+    interject_state: 'blocked',
+    observed_at: Date.now() / 1000,
+    authorized: false,
+  },
+  protected: {
+    state: 'blocked',
+    reason: 'approval_required',
+    reasons: ['approval_required'],
+    protected: ['awaiting_approval'],
+    interject_state: 'blocked',
+    observed_at: Date.now() / 1000,
+    authorized: false,
+  },
 }
+
+const readiness: DeliveryReadiness = READINGS[ready] ?? READINGS.safe
+
+const PENDING = new Set(['draft', 'armed', 'blocked', 'delivering'])
 
 const session = {
   id: 'session',
@@ -116,9 +182,37 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         409,
       )
     }
+    const confirm = payload.confirm === true
+    sends.push({ body: row.body, confirm })
+    if (sendDelayMs) await new Promise(resolve => setTimeout(resolve, sendDelayMs))
+    //: The daemon's two refusals, reproduced with their codes. A protection is refused
+    //: whatever the request carried; an ordinary not-safe verdict is refused only for a
+    //: send that did not say it was a person's own override.
+    if (ready === 'protected') {
+      row.state = 'blocked'
+      row.blocked_reasons = ['awaiting_approval']
+      return json(
+        {
+          error: 'delivery is blocked by a protection that cannot be overridden',
+          code: 'delivery_protected', reasons: ['awaiting_approval'], protected: true, state: 'blocked',
+        },
+        409,
+      )
+    }
+    if (ready === 'blocked' && !confirm) {
+      row.state = 'blocked'
+      row.blocked_reasons = ['root_agent_working']
+      return json(
+        {
+          error: 'delivery readiness is blocked; confirm to send anyway',
+          code: 'delivery_not_safe', reasons: ['root_agent_working'], protected: false, state: 'blocked',
+        },
+        409,
+      )
+    }
     writes.push(`send:${row.body}`)
     row.state = 'sent'
-    return json({ status: 'sent', confirmed: false })
+    return json({ status: 'sent', confirmed: ready !== 'safe' })
   }
 
   if (url.includes('/api/queue/messages') && method === 'POST') {
@@ -184,7 +278,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         delivery_readiness: session.delivery_readiness,
       },
       messages: rows.map(message),
-      pending: rows.length,
+      pending: rows.filter(row => PENDING.has(row.state)).length,
     })
   }
   return json({})
@@ -193,7 +287,7 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 const root = document.querySelector<HTMLElement>('#root')!
 document.body.style.margin = '0'
 //: The drawer's documented minimum. Everything here has to fit in it.
-document.body.style.width = '300px'
+document.body.style.width = `${Number(params.get('width') || 300)}px`
 //: And its *height* is bounded, which is not decoration either: the pane is
 //: `height:100%` inside a flex column, so an auto-height host gives the list no room to
 //: distribute and nothing that depends on the list being taller than its rows - the
@@ -207,6 +301,7 @@ draw()
 
 Object.assign(window as unknown as Record<string, unknown>, {
   __writes: () => writes.slice(),
+  __sends: () => sends.map(send => ({ ...send })),
   __rows: () => rows.map(row => ({ ...row })),
   //: Stands in for the drawer being swiped shut: the pane is unmounted with the field
   //: still holding characters the debounce has not fired for.

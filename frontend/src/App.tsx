@@ -57,7 +57,7 @@ import { UsageModal } from './UsageModal'
 import { rememberedUsageSegment } from './usageMemory'
 import type { UsageSegment } from './usageSegments'
 import { HistoryBrowser } from './HistoryBrowser'
-import { resumeDraft, type ScheduleDraft, type ScheduleTargetKind } from './schedules'
+import { resumeDraft, type ScheduleDraft, type ScheduleProjectCounts, type ScheduleSummary, type ScheduleTargetKind } from './schedules'
 import { AccountSwitcher, useAccountLabels } from './ProviderAccounts'
 import { harnessMark } from './harnessIcons'
 import { PromptLibrary } from './PromptLibrary'
@@ -654,6 +654,32 @@ export function App() {
     const reload=()=>void loadQueueSummary()
     window.addEventListener('mux:events-connected',reload)
     return()=>window.removeEventListener('mux:events-connected',reload)
+  },[])
+  // Per-Project schedule counts, for the Schedule tab's rail badge. Every Project at once
+  // and keyed by id, so switching Project re-reads nothing; refreshed off the same event
+  // the tab itself re-reads on, which a write, a fire and an expiry all raise.
+  const [scheduleSummary,setScheduleSummary]=useState<Record<string,ScheduleProjectCounts>>({})
+  useEffect(()=>{
+    let timer:number|undefined
+    const load=async()=>{
+      try{
+        const result=await api<ScheduleSummary>('GET','/api/schedules/summary',undefined,{timeoutMs:10_000})
+        setScheduleSummary(result.projects||{})
+      }catch{/* the daemon is briefly away or predates the route; the next event retries */}
+    }
+    // A fire raises two events a moment apart; one read answers both.
+    const reload=()=>{
+      if(timer)return
+      timer=window.setTimeout(()=>{timer=undefined;void load()},300)
+    }
+    void load()
+    window.addEventListener('mux:events-connected',reload)
+    window.addEventListener('mux:schedules-changed',reload)
+    return()=>{
+      if(timer)window.clearTimeout(timer)
+      window.removeEventListener('mux:events-connected',reload)
+      window.removeEventListener('mux:schedules-changed',reload)
+    }
   },[])
   const [contextMenu, setContextMenu] = useState<ContextState>(null)
   const [projectMenu, setProjectMenu] = useState<ProjectContext>(null)
@@ -2848,6 +2874,11 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   // rather than `queuePendingTotal` because the tab is session-scoped: its body draws this
   // session's queue, so a fleet total there would badge a number the tab never shows.
   const focusedQueueDepth=active?(rowQueueDepth[active.id]||0):0
+  // The active Project's active schedules, for the Schedule tab's rail badge. The Project
+  // the drawer sits beside rather than the scope the tab was last left on: the badge is on
+  // the rail, which is read without the tab open, and says whether *this* Project runs
+  // anything on its own.
+  const activeScheduleCount=projectId?(scheduleSummary[projectId]?.active||0):0
   const attention = sessions.filter(session => session.state === 'awaiting').length
   const activeProject = projects.find(project => project.id === projectId)
   // Memoized because it is a prop of the memoized History browser, which a fresh array on
@@ -8845,6 +8876,7 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
         onOpenAutomationDashboard={()=>openAutomation('activity',activeProject?.id)}
         queuePending={queuePendingTotal}
         queueDepth={focusedQueueDepth}
+        scheduleCount={activeScheduleCount}
         onOpenFleetQueue={()=>openFleetQueue()}
         notesAllProjects={notesAllProjects}
         onNotesAllProjects={setNotesAllProjects}
@@ -8901,7 +8933,7 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
           const Icon=DRAWER_TAB_ICONS[tab.id]
           // The same badge rule the open drawer's strips apply, and the same counts, so a
           // tab reads the same number whether the drawer is open or collapsed.
-          const badge=drawerTabBadge(tab.id,{unread:notificationUnread,queueDepth:focusedQueueDepth})
+          const badge=drawerTabBadge(tab.id,{unread:notificationUnread,queueDepth:focusedQueueDepth,schedules:activeScheduleCount})
           // No selected state to draw: the rail is only rendered while the drawer is closed,
           // so no tab it lists is showing anywhere.
           return <button

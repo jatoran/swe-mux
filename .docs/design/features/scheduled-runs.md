@@ -57,6 +57,12 @@ The tab is the narrowest column in the app, so a folded row is two lines and eve
   The fold counts the options that are set (`schedules.advancedOptionsSet`) and opens by itself when any is, because an option that is set and out of sight is how a schedule surprises its author.
 - **There is no refresh button.**
   The tab re-reads every 30 seconds and whenever a `schedule_changed` or `schedule_fired` event arrives.
+- **The tab's rail button badges how many schedules the active Project has active** (`drawerTabBadge`, `frontend/src/drawerTabs.ts`), on the drawer's tab strips and the collapsed desktop launcher alike.
+  Active means armed, waiting on a decision, or stopped on a failed run: the rows of *Needs you* and *Armed*, and none of *Paused and finished*.
+  It is what says, without opening the tab, whether a Project runs anything on its own; a count that included paused and finished rows would badge a Project that has not started a session by itself in months.
+  It is the active Project's count whatever scope the tab was left on, because the badge is read from the rail and the tab opens beside that Project.
+  The daemon counts it from three stored columns (`schedule_store.counts_as_active`, `GET /api/schedules/summary`) rather than the browser deriving it from a listing, and that rule and `scheduleSections` are held to one table, `frontend/test/fixtures/scheduleActiveCases.json`, read by both test suites.
+  It draws nothing at zero, caps at `99+`, carries the count into the button's accessible name and tooltip, and is drawn like the Queue tab's badge - at the button's foot, tinted - because a schedule somebody set up is not an alert (`ui.md`, the utility drawer).
 
 ## Where a schedule is stored, and why not in the repository
 
@@ -359,16 +365,17 @@ The per-schedule settings (`overlap`, `daily_run_cap`, `catch_up`, `expires_at`)
 ## Key files
 
 - `src/swe_mux/schedules.py` - triggers, wall-clock arithmetic, the action/target model, validation, `fires_per_day` and `agent_schedule_verdict`.
-- `src/swe_mux/schedule_store.py` - definitions, authorship, approval state, and run history, machine-local.
+- `src/swe_mux/schedule_store.py` - definitions, authorship, approval state, and run history, machine-local; `counts_as_active` and `project_counts`, the rule and the read behind the tab's badge.
 - `src/swe_mux/schedule_authoring.py` - the one write path: a person's create, an agent's request with its authority check and hourly budget, approval, dismissal, cancellation, and the agent listing.
 - `src/swe_mux/scheduler.py` - the sweep, expiry, the guards, the agent authority re-check, the fire, the resume and deliver paths, and how a message is attributed and armed.
 - `src/swe_mux/session_resume.py` - the single resume authority, shared with the History route.
 - `src/swe_mux/transcript_view.py` - `conversation_cut_points` and `resolve_cut_offset`, shared with the branch picker.
 - `src/swe_mux/server.py` - the routes, the live `blocked` answer, the resolved `target`, and `GET /api/history/{id}/branch-points`.
-- `src/swe_mux/routes/schedules.py` - the routes, including `POST /api/schedules/{id}/decide`; `src/swe_mux/routes/queue.py` adds `schedule_requests` to the Fleet Queue view.
+- `src/swe_mux/routes/schedules.py` - the routes, including `POST /api/schedules/{id}/decide` and `GET /api/schedules/summary`; `src/swe_mux/routes/queue.py` adds `schedule_requests` to the Fleet Queue view.
 - `src/swe_mux/mcp.py`, `src/swe_mux/mcp_contract.py` - `request_schedule`, `cancel_schedule`, `list_schedules`.
 - `frontend/src/ScheduleTab.tsx`, `frontend/src/schedules.ts` - the drawer tab and its pure helpers: the three sections, the one reason a row gives, Project grouping, and the editor's fold count.
 - `frontend/src/processFleet.ts` - `resolveProjectScope`, the scope resolver the Schedule and Processes tabs share.
+- `frontend/src/drawerTabs.ts`, `frontend/src/App.tsx` - the tab's rail badge and the per-Project summary it is read from.
 - `frontend/src/FleetQueue.tsx` - the agent schedule request cards.
 - `frontend/src/HistoryBrowser.tsx`, `frontend/src/App.tsx` - the two places a resume is seeded from.
 

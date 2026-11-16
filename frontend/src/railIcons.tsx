@@ -336,6 +336,15 @@ export const HelpIcon = () => <svg {...stroke}>
   <line x1="12" y1="17.2" x2="12" y2="17.3" />
 </svg>
 
+/** A lowercase i in a ring: more about the line it sits on, shown on hover, focus or
+ *  a press. Distinct from the question mark on purpose - that one opens the help
+ *  surface, this one only expands a sentence that is already half on screen. */
+export const InfoIcon = () => <svg {...stroke}>
+  <circle cx="12" cy="12" r="9" />
+  <line x1="12" y1="11" x2="12" y2="16.5" />
+  <line x1="12" y1="7.6" x2="12" y2="7.7" />
+</svg>
+
 /** A plus. Add one more of the thing this surface lists. */
 export const PlusIcon = () => <svg {...stroke}>
   <line x1="12" y1="5" x2="12" y2="19" />

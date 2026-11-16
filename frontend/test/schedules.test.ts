@@ -203,6 +203,43 @@ test('the list is cut into what needs the reader, what is armed, and what is off
   assert.deepEqual(scheduleSections([]), { attention: [], armed: [], off: [] })
 })
 
+test('the badge counts exactly the rows the tab does not fold away', () => {
+  // The daemon counts the tab's badge from three stored columns
+  // (`schedule_store.counts_as_active`), and the tab decides what to fold from the whole
+  // row. This table is what holds the two to one answer; `tests/test_schedules_api.py`
+  // reads the same file. A badge that counted a row the tab then hid under "Paused and
+  // finished" would promise a number the tab does not show.
+  const table = JSON.parse(
+    readFileSync(join(import.meta.dirname, 'fixtures', 'scheduleActiveCases.json'), 'utf8'),
+  ) as {
+    cases: {
+      name: string
+      enabled: boolean
+      approval_state: Schedule['approval_state']
+      last_outcome: string
+      blocked?: Schedule['blocked']
+      target_missing?: boolean
+      active: boolean
+    }[]
+  }
+  assert.ok(table.cases.length > 0)
+  for (const item of table.cases) {
+    const row = (item.target_missing ? resuming : schedule)({
+      enabled: item.enabled,
+      next_fire_at: item.enabled ? 2_000 : null,
+      approval_state: item.approval_state,
+      last_outcome: item.last_outcome,
+      blocked: item.blocked ?? '',
+      ...(item.target_missing ? { target: { run_id: 'run_a', missing: true } } : {}),
+    })
+    const sections = scheduleSections([row])
+    assert.equal(sections.off.length === 0, item.active, item.name)
+  }
+  // Both answers are in the table, or it could pass by never asking for one of them.
+  assert.ok(table.cases.some(item => item.active))
+  assert.ok(table.cases.some(item => !item.active))
+})
+
 test('the every-Project view groups rows under their Project without reordering them', () => {
   const rows = orderSchedules([
     schedule({ id: 'b1', project_id: 'b', project_name: 'Beta', next_fire_at: 1_000 }),

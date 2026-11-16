@@ -269,6 +269,30 @@ def _row_to_schedule(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def counts_as_active(*, enabled: object, approval_state: object, last_outcome: object) -> bool:
+    """Whether a schedule is one the Schedule tab leads with rather than folds away.
+
+    Armed, waiting on a person's decision, or stopped on a failure somebody has yet
+    to look at. Everything else - paused, finished, expired, cancelled, dismissed -
+    is a record of something that will not run, and is what the tab draws folded.
+
+    This is the rule behind the tab's badge, and it is the complement of the tab's
+    own "Paused and finished" section (`scheduleSections` in
+    `frontend/src/schedules.ts`): a badge that counted rows the tab then hid would
+    promise a number the tab does not show. The two are pinned to one table,
+    `frontend/test/fixtures/scheduleActiveCases.json`, read by both test suites.
+
+    It reads stored columns only. The two live conditions the tab also reports -
+    a Project that has not opted in, a resume whose conversation is gone - apply
+    to an armed row alone, so they cannot move a row across this line.
+    """
+    return (
+        bool(enabled)
+        or str(approval_state or "") == APPROVAL_PENDING
+        or str(last_outcome or "") == "failed"
+    )
+
+
 def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": str(row["id"]),
@@ -741,6 +765,33 @@ class ScheduleStore:
                     "SELECT * FROM schedules ORDER BY project_id, created_at"
                 ).fetchall()
             return [_row_to_schedule(row) for row in rows]
+
+        return await self._run(op)
+
+    async def project_counts(self) -> dict[str, dict[str, int]]:
+        """How many schedules each Project holds, and how many of them are active.
+
+        Three stored columns per row and no run history, live permission answer or
+        resolved target, because this is read for a badge on every schedule change
+        rather than for a list somebody opened. A Project with no schedules has no
+        entry.
+        """
+
+        def op() -> dict[str, dict[str, int]]:
+            rows = self._db.execute(
+                "SELECT project_id, enabled, approval_state, last_outcome FROM schedules"
+            ).fetchall()
+            counts: dict[str, dict[str, int]] = {}
+            for row in rows:
+                entry = counts.setdefault(str(row["project_id"]), {"total": 0, "active": 0})
+                entry["total"] += 1
+                if counts_as_active(
+                    enabled=row["enabled"],
+                    approval_state=row["approval_state"],
+                    last_outcome=row["last_outcome"],
+                ):
+                    entry["active"] += 1
+            return counts
 
         return await self._run(op)
 

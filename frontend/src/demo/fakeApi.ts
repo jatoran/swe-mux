@@ -838,6 +838,9 @@ const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/api\/history\/projects$/, handler: () => historyProjectsPayload() },
   { method: 'GET', pattern: /^\/api\/history\/backfills$/, handler: () => ({ items: [] }) },
   { method: 'GET', pattern: /^\/api\/schedules$/, handler: () => schedulesPayload() },
+  // The Schedule tab's badge. The demo's Projects hold no schedules, which is an empty
+  // map rather than a zero per Project - the same answer the daemon gives.
+  { method: 'GET', pattern: /^\/api\/schedules\/summary$/, handler: () => ({ projects: {} }) },
 
   // ---------------------------------------------------------------- the queue
   { method: 'GET', pattern: /^\/api\/queue$/, handler: () => queueSummaryPayload() },

@@ -36,8 +36,24 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   A session's own choice wins over its Project's.
   A new setting under Settings → Alerts, **Which sessions send push alerts**, picks the default: every session, as before, or only the sessions and Projects you turn on.
   The choice applies on every device, and it only narrows which sessions qualify: a push still needs a subscribed device with alerts and push switched on, and you are told when you switch one on and nothing would receive it.
+- **The Schedule tab now shows how many schedules the Project has active.**
+  A small count on the tab's button says how many of the current Project's schedules are armed, waiting on your decision, or stopped on a failed run, so you can tell whether a Project runs anything on its own without opening the tab.
+  Paused and finished schedules are not counted, and a Project with none shows no count.
 
 ### Changed
+
+- **Send now in the Queue tab sends on the first press.**
+  It used to ask first when the agent was not ready for a message: the first press showed why, the button became **Send anyway**, and the second press sent it.
+  One press now sends, including into an agent that is mid-turn and ahead of a message's own schedule.
+  The button turns amber when the agent is not ready, and its tooltip says why.
+  A message still cannot be sent into an approval prompt, a question the agent asked you, or a session that has ended; the button is dashed when that applies, and pressing it says why nothing was sent.
+  The send-to-agent dialog is unchanged.
+- **The Queue tab no longer moves the list when it has something to say.**
+  A refused or failed send used to appear as a line above the list, pushing every message down, including the one you had just pressed.
+  It now appears over the bottom of the tab and goes away after a few seconds, or when you dismiss it.
+  The line saying whether the agent can take a message is now always one line: hover the **ⓘ** at its end, or press it, to see what would clear the block.
+- **Queued messages are easier to scan.**
+  Each row's edit, copy, more and delete buttons are drawn without boxes until you point at them, an armed message has a coloured left edge, and **Send now** says **Sending…** while a message is being delivered.
 
 - **Scheduled runs no longer stop at three open sessions.**
   The install-wide limit on scheduled sessions counted every session a schedule had started that was still open, finished ones included, so three idle panes anywhere made every other schedule skip its run.

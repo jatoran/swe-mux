@@ -162,24 +162,39 @@ separately opt-in.
   It draws nothing at zero, with no focused session, or while the daemon has not answered, caps at `99+`, and carries the count into the button's accessible name and tooltip.
   It sits at the button's foot in the accent colour rather than beside the amber Alerts badge at the head, because a staged message is not an alert (`ui.md`, the utility drawer).
 - **The Queue tab states whether its target will take a message, and why not, continuously.**
-  A strip under the header reads `deliverable`, `not deliverable — <reason>`, or `readiness unknown — <reason>`, and when it is not safe it also says what would clear it.
+  A strip under the header reads `deliverable`, `not deliverable <reason>`, or `readiness unknown <reason>`.
   It is permanently on screen rather than behind a disclosure because that is the question the pane is opened to decide, and the alternative is learning the answer by pressing Send and reading back the name of the check that fired.
-  The vocabulary lives once, in `deliveryReadiness.ts`, and every surface that prints a daemon refusal reason goes through it - the queue's own refusal line, the send-to-agent dialog, the prompt library's staging note, and the per-message blocked marks all used to `join(', ')` the raw codes independently.
+  The vocabulary lives once, in `deliveryReadiness.ts`, and every surface that prints a daemon refusal reason goes through it - the queue's own refusal notice, the send-to-agent dialog, the prompt library's staging note, and the per-message blocked marks all used to `join(', ')` the raw codes independently.
   An unmapped code passes through as itself: the vocabulary is the daemon's and it grows, and a reader shown a code they can search for is better served than one shown nothing.
   A frontend test reads the reason list out of `delivery_readiness.py`, so a new code lands as a failing test rather than as a raw identifier in front of a user.
+- **The strip is one line, whatever it has to say.**
+  What would clear a block, the composer narration, the note that a protection cannot be overridden, any further reasons, and the note that a mid-turn message can still land are a paragraph, and that paragraph used to sit in the strip's flow.
+  A target's readiness flips every time its agent starts or ends a turn, so the strip grew and shrank several times a minute and moved the whole list each time.
+  The reason is clipped to the line, and everything else opens as a detail drawn **over** the list from the mark at the line's end: on hover with a mouse, on keyboard focus, and on a press, which pins it open and is what a touch screen has instead of a hover.
+  The detail repeats the line unclipped, so a reason too long for one line is readable somewhere.
+  A deliverable target draws no mark, because it has nothing more to say.
 - **The strip is advisory and never disables the Send button.**
-  The daemon re-evaluates at send and its verdict is the only one that acts; the browser's copy can be stale, and a stale advisory that removed the operator's only override would be a false block with no way out - strictly worse than a wrong label, and the same failure mode the four corrections in `delivery-readiness.md` were about.
-  So the two-step is unchanged: the first press asks, the daemon refuses with reasons measured at that instant, and `Send anyway` confirms *that* refusal.
-  What the advisory adds is that a protection which cannot be overridden is named **before** the press, rather than being indistinguishable from an ordinary block until the button behaves differently.
-  `protected_reasons` in `prompt_queue.py` is the single implementation of that classification, shared by `send_next` and by the display payload.
+  The daemon re-evaluates at send and its verdict is the only one that acts; the browser's copy can be stale, and a stale advisory that removed the operator's only way to send would be a false block with no way out - strictly worse than a wrong label, and the same failure mode the four corrections in `delivery-readiness.md` were about.
+  `protected_reasons` in `prompt_queue.py` is the single implementation of which reasons no send may override, shared by `send_next` and by the display payload.
+- **`Send now` is one press** (changed 2026-11-15).
+  The press carries `confirm: true`, so a target that reads not deliverable, and a message that is scheduled for later, are both sent by the press that asked for them.
+  It used to be two: the first press asked, the daemon refused with its reasons, the button became `Send anyway`, and the second press confirmed.
+  That refusal was a thing to click through rather than read, because the same verdict was already on screen in the strip, and it moved the list under the pointer while it was shown.
+  The override is still a human act by construction (`confirm_requires_user`), still recorded only where one was needed (`queue_deliveries.confirmed` is set when readiness was not `safe`, never because the flag was sent), and still refused for the protections.
+  The button says what the press will do before it is pressed: amber when it will send over a not-deliverable verdict, dashed and muted when a protection will refuse it, with the reason in its tooltip, and `Sending…` while the delivery is in flight.
+  The send-to-agent dialog is a separate sender and keeps its own two steps.
+- **Nothing the pane reports moves the list.**
+  A refused send, a failed write and a recorded unsafe-delivery report are events, so they are drawn as a notice over the foot of the pane, above the compose control, and leave by themselves after a few seconds (a pointer resting on one holds it, and it has a dismiss control).
+  As a paragraph between the strip and the list, the same text pushed every row down the moment it appeared, the pressed row included, and stayed until something replaced it.
+  Standing facts are not notices: a refused message's state and reasons stay on its row, and the target's readiness stays in the strip.
 - **Readiness reaches the tab three ways, and the ordering between them is by `observed_at`.**
   `GET /api/sessions` carries it on every session row; `GET /api/queue/messages` carries the target's own reading, so opening the tab never paints a verdict it corrects a moment later; and the daemon's readiness watcher pushes changes in between.
   Neither of the first two is reliably the newer one, so the freshest stamp wins and an unstamped payload loses by construction.
   A reading older than a few seconds renders its age, which is not decoration: `sessionSnapshots.ts` preserves the last known readiness across raw PTY snapshots, so without a stamp a minute-old verdict renders identically to a current one.
-- **A pane showing the session is what clears a typed-then-deleted composer, and the strip says so.**
+- **A pane showing the session is what clears a typed-then-deleted composer, and the strip's detail says so.**
   `terminal_input_after_completion` used to be the reason an operator was most likely to read as a bug: the composer really was empty, the session really did read idle, and the queue still refused until the next turn, because the guard counted keystrokes and backspaces advanced the count too.
   Since 2026-10-18 a pane's screen reading of an empty composer lifts it (`delivery-readiness.md` § The composer), so the reason now means "typed since the turn ended, and nothing has read the composer since" and lasts only until a pane looks.
-  The strip may still say "nothing appears to be sitting in the composer" beside it, using `unsent_input`, and adds that a pane showing the session will confirm it - and that is all the estimate may do here.
+  The strip's detail may still say "nothing appears to be sitting in the composer" beside it, using `unsent_input`, and adds that a pane showing the session will confirm it - and that is all the estimate may do here.
   An estimate that concluded "empty" is never an input that permits a delivery; a pending one blocks it as `composer_holds_draft`.
 - **The focused Queue draft editor is a named Conversation text sink.**
   Voice Send fills the open editor at its caret but never stages, arms, delivers, or presses Enter; those remain explicit Queue acts.
@@ -214,6 +229,11 @@ separately opt-in.
 - **Built for the drawer's 300 px minimum as well as its viewport-derived maximum.**
   Rows carry `Send now` (head) and the arm toggle inline on the left, then a right-aligned strip of marks - edit, copy, `⋯`, delete - which wraps as one group rather than control by control, because letting it wrap individually left a lone red bin on a line of its own.
   Only the two acts whose glyphs nobody has to learn became marks; arm, the delivery mode and the schedule presets keep their words, because each of those is a sentence.
+- **A row has one filled control at most, and its marks have no boxes.**
+  `Send now` is the only filled button in the list: it is on exactly one row and it is the act the tab is opened for.
+  The four marks are drawn as ink and gain a box only when pointed at or focused, and the bin turns red only then or while it is asking for its second press; four bordered squares on every row, one of them red, outweighed the two controls a row exists for.
+  Their hit area is unchanged.
+  A row wears its state down its leading edge - accent for armed and delivering, red for blocked and failed, amber for stranded - so a queue reads at a glance without each row's chip being read; the arm toggle is a plain button in both states, because the chip and the edge already say which.
   Move, cancel/skip, the delivery mode and the schedule presets live behind the per-row `⋯` that opens a tray under the row rather than a floating menu.
   The draft field is about four rows tall before it is typed into and grows to its content up to `40vh`.
   Terminal-state items (sent/failed/cancelled) collapse behind a `N delivered or closed` disclosure instead of rendering crossed out in place.
@@ -361,14 +381,15 @@ newlines**. One message is unaccounted for entirely. The queue reported all seve
 - `src/swe_mux/spawn_contract.py` — `SpawnRequest.seed_text` / `SpawnRequest.stage_text`
   (mutually exclusive).
 - `frontend/src/queueApi.ts` - typed session-queue and fleet-queue clients plus refusal mapping.
-- `frontend/src/QueuePane.tsx` - session-scoped Queue in drawer-following and pinned-pop-out renderings, the install-wide auto-delivery brakes, and the control that opens the fleet queue.
+- `frontend/src/QueuePane.tsx` - session-scoped Queue in drawer-following and pinned-pop-out renderings, the one-press send, the readiness strip and its detail, the notice, the install-wide auto-delivery brakes, and the control that opens the fleet queue.
+- `frontend/src/paneTransients.ts` - the notice that leaves by itself and the hover-or-press detail, as hooks; the Queue pane's only timers live here, because the pane itself may hold none.
 - `frontend/src/FleetQueue.tsx` - the fleet-wide modal: authorship and target filters, provenance rows, revocation.
 - `frontend/src/drawerTabs.ts` + `railIcons.tsx` - the `queue` drawer tab, its mark, and `drawerTabBadge` (the focused session's pending count on the tab's rail button).
 - `frontend/src/UtilityDrawer.tsx` - drawer rendering and the Queue-to-fleet-queue handoff.
 - `frontend/src/SendToAgentPicker.tsx` - queue sender and confirm flow.
 - `frontend/src/App.tsx` - `deliverToAgent`, `openQueueForSession` versus `openQueueTab`, `openFleetQueue`, `toggleAutoPaused`, pane chip, fleet pending total, the focused session's depth for the tab badge, and event re-dispatch.
 - `frontend/src/layout.ts` - `queue` leaf kind.
-- Tests: `tests/test_prompt_queue.py`, `frontend/test/queueApi.test.ts`.
+- Tests: `tests/test_prompt_queue.py`, `frontend/test/queueApi.test.ts`, `frontend/test/queuePane.test.ts`, and the renderer specs `frontend/test/renderer/queue-send.spec.ts`, `queue-readiness.spec.ts` and `queue-draft.spec.ts`.
 
 ## Relates to
 

@@ -8,7 +8,7 @@ import { Dropdown } from './Dropdown'
 import { CompactGrantFlag } from './GrantGate'
 import { SettingLink } from './SettingLink'
 import { StateIndicator } from './StateIndicator'
-import { CopyIcon, PlusIcon, RenameIcon, TrashIcon } from './railIcons'
+import { CopyIcon, InfoIcon, PlusIcon, RenameIcon, TrashIcon } from './railIcons'
 import { useSessionRowConfig } from './sessionRowPrefs'
 import { agentTargetName, agentTargets } from './agentTargets'
 import {
@@ -29,6 +29,7 @@ import { reportPromptSubmitted } from './projectRecency'
 import { serverNow } from './serverClock.ts'
 import { forgetEditorFocus, noteEditorFocus } from './insertTarget'
 import type { EditorHandle } from './insertTarget'
+import { useHoverDetail, useNotice } from './paneTransients'
 
 // The prompt queue's session-scoped surface, in two renderings.
 //
@@ -55,6 +56,21 @@ import type { EditorHandle } from './insertTarget'
 // explicit Save — sharing a 300px column. Composing is now the same act as editing:
 // `+` appends a blank draft, opens it, and autosaves it, so a message is a row from the
 // first keystroke and the drawer can be swiped shut without losing it.
+//
+// Send is one press. A person pressing it has the target's readiness on screen above the
+// list, so the press carries the override itself instead of asking, being refused, and
+// asking again - the two-step taught people to click through a refusal rather than read
+// it. What no press may override (an approval or question on screen, a target that is
+// gone) the daemon still refuses, and the button says so before it is pressed.
+//
+// Nothing the pane reports may move the list. A refusal, a failed write and a recorded
+// report are events, so they are drawn as a notice over the foot of the pane and leave by
+// themselves; standing facts - a row's state, the target's readiness - stay on the row and
+// in the strip. The readiness strip is one line for the same reason: what would clear a
+// block, and everything else worth knowing about it, opens over the list from its mark.
+//
+// Both of those run on a timer, and neither timer is here (`paneTransients.ts`): this pane
+// holds none, because when a queued message goes is the daemon's to keep.
 //
 // Every bound is the daemon's — this view shows state and forwards user acts.
 
@@ -227,9 +243,10 @@ export function QueuePane({
 }: Props) {
   const rowConfig = useSessionRowConfig()
   const [view, setView] = useState<QueueTargetView | null>(null)
-  const [error, setError] = useState('')
+  // What the pane has to report, drawn over its foot and leaving by itself.
+  const { notice, say, dismiss: dismissNotice, hold: holdNotice } = useNotice()
   const [busyId, setBusyId] = useState('')
-  const [confirmId, setConfirmId] = useState('')
+  const [sendingId, setSendingId] = useState('')
   const [deleteConfirmId, setDeleteConfirmId] = useState('')
   const [menuId, setMenuId] = useState('')
   const [editing, setEditing] = useState<EditingState | null>(null)
@@ -306,9 +323,9 @@ export function QueuePane({
       setAuto(policy)
       setView(next)
     } catch (cause) {
-      if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+      if (alive.current) say(cause instanceof Error ? cause.message : String(cause))
     }
-  }, [sessionId, targetable])
+  }, [sessionId, targetable, say])
 
   useEffect(() => {
     alive.current = true
@@ -354,8 +371,8 @@ export function QueuePane({
     if (key) void queueDraftSaver.flush(key).then(() => queueDraftSaver.close(key))
   }, [sessionId])
   useEffect(() => {
-    setEditing(null); setDraftState(null); setConfirmId(''); setDeleteConfirmId('')
-    setMenuId(''); setRetargetFor(''); setError('')
+    setEditing(null); setDraftState(null); setDeleteConfirmId('')
+    setMenuId(''); setRetargetFor(''); dismissNotice()
   }, [sessionId])
 
   const messages = view?.messages ?? []
@@ -379,40 +396,44 @@ export function QueuePane({
 
   const run = async (id: string, action: () => Promise<unknown>) => {
     setBusyId(id)
-    setError('')
+    say('')
     try {
       await action()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      say(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setBusyId('')
       void refresh()
     }
   }
 
-  /** `revision` is overridable because an autosaved edit advances it and this view learns
+  /** Send the head, in one press.
+   *
+   *  The press *is* the override. `confirm` tells the daemon a person chose to send into a
+   *  target it reads as not deliverable, or ahead of the message's own schedule; the
+   *  daemon records it as an override only where one was actually needed, and refuses the
+   *  protections no person may override whatever this carries. Asking first and
+   *  confirming second is what this replaced: the refusal it produced was a thing to click
+   *  through, and it moved the list under the pointer while it did.
+   *
+   *  `revision` is overridable because an autosaved edit advances it and this view learns
    *  that from the save's own response, not from a fetch it has not made yet. Sending on
    *  the fetched revision after editing the row is a guaranteed `revision_conflict`. */
-  const send = async (message: QueueMessage, confirm: boolean, revision = message.revision) => {
+  const send = async (message: QueueMessage, revision = message.revision) => {
     setBusyId(message.id)
-    setError('')
+    setSendingId(message.id)
+    say('')
     const outcome = await sendQueueMessage(message.id, revision, {
-      confirm,
+      confirm: true,
       idempotencyKey: browserUuid(),
     })
     setBusyId('')
+    setSendingId('')
     if (outcome.status === 'sent') {
       reportPromptSubmitted(sessionId)
-      setConfirmId('')
       if (onSelectSession) onSelectSession(sessionId)
-    } else if (outcome.status === 'blocked' && !outcome.protected) {
-      // The daemon refused without confirmation; surface the reasons and offer
-      // the explicit "send anyway" that is the queue's one override point.
-      setConfirmId(message.id)
-      setError(describeOutcome(outcome))
     } else {
-      setConfirmId('')
-      setError(describeOutcome(outcome))
+      say(describeOutcome(outcome))
     }
     void refresh()
   }
@@ -527,10 +548,10 @@ export function QueuePane({
    *  body the daemon happens to be holding, rather than the one on screen, is the failure a
    *  debounce makes possible and an explicit Save used to rule out. The flush's own response
    *  carries the revision the send has to quote. */
-  const sendFromRow = async (message: QueueMessage, isEditing: boolean, confirm: boolean) => {
+  const sendFromRow = async (message: QueueMessage, isEditing: boolean) => {
     const key = editingRef.current?.key
     const saved = isEditing && key ? await queueDraftSaver.flush(key) : null
-    await send(message, confirm, saved?.revision ?? message.revision)
+    await send(message, saved?.revision ?? message.revision)
   }
 
   /** The arm toggle, in the editor and out of it. */
@@ -751,6 +772,10 @@ export function QueuePane({
     const detached = isEditing && !!editing?.messageId && !message
     const midTurn = message ? message.constraints?.delivery === 'now' : !!editing?.interrupt
     const canStage = isEditing && !detached && (!!message || !!editing?.body.trim())
+    const sending = !!message && sendingId === message.id
+    // What this press will do, said on the button before it is pressed: refused by a
+    // protection, sent over a not-deliverable verdict, or sent ahead of its own schedule.
+    const advice = message ? sendAdvice(message) : { tone: '', hint: '' }
     return (
       <div class={`queue-item-actions${isEditing ? ' queue-edit-actions' : ''}`}>
         {isEditing && (<label
@@ -766,21 +791,17 @@ export function QueuePane({
             <span>{t("QueuePane.3a56461823")}</span>
           </label>)}
         {(pending && settled) || (isEditing && !message) ? (<>
-            {isHead && message && (confirmId === message.id ? (<button
-                  type="button"
-                  class="queue-send queue-send-confirm"
-                  disabled={busy}
-                  onClick={() => void sendFromRow(message, isEditing, true)}
-                >{t("QueuePane.3bdd9831a4")}</button>) : (<button
-                  type="button"
-                  class={`queue-send${sendHint ? ' queue-send-hinted' : ''}`}
-                  title={sendHint}
-                  disabled={busy}
-                  onClick={() => void sendFromRow(message, isEditing, false)}
-                >{t("QueuePane.5880328783")}</button>))}
+            {isHead && message && (<button
+                type="button"
+                class={`queue-send${advice.tone ? ` queue-send-${advice.tone}` : ''}`}
+                title={advice.hint || undefined}
+                disabled={busy}
+                aria-busy={sending}
+                onClick={() => void sendFromRow(message, isEditing)}
+              >{sending ? t("QueuePane.sending") : t("QueuePane.5880328783")}</button>)}
             <button
               type="button"
-              class={message?.state === 'armed' ? 'queue-armed' : ''}
+              class="queue-arm"
               title={isEditing && !message ? t("QueuePane.cc2a6867d8") : undefined}
               disabled={busy || (isEditing && !canStage)}
               onClick={() => void armFromRow(message, isEditing)}
@@ -963,14 +984,52 @@ export function QueuePane({
   // on mount from memory, and the fetch that was already happening corrects it.
   const readiness = freshestReadiness(session?.delivery_readiness, view?.target.delivery_readiness)
   const verdict = describeReadiness(readiness)
-  const sendHint = !verdict || verdict.state === 'safe'
-    ? ''
-    : verdict.protected
-      ? t("QueuePane.1c65f8557d", { value1: verdict.summary })
-      : t("QueuePane.fe59df8919", { value1: verdict.summary })
+  const sessionTargetedNow = targetable && live
+  /** What pressing Send on this message will do, for the button's own look and tooltip.
+   *
+   *  Advisory like the strip it is derived from: the daemon judges again at the press, so
+   *  this never disables anything. `refused` and `override` are about the target, and a
+   *  message that asked for mid-turn delivery into a turn the tracker reads as safely
+   *  running is neither. A schedule is about the message alone. */
+  const sendAdvice = (message: QueueMessage): { tone: '' | 'refused' | 'override'; hint: string } => {
+    if (verdict && verdict.state !== 'safe') {
+      if (verdict.protected) return { tone: 'refused', hint: t("QueuePane.1c65f8557d", { value1: verdict.summary }) }
+      const interjects = message.constraints?.delivery === 'now' && readiness?.interject_state === 'safe'
+      if (!interjects) return { tone: 'override', hint: t("QueuePane.fe59df8919", { value1: verdict.summary }) }
+    }
+    if (scheduleStatus(message) === 'scheduled') return { tone: '', hint: t("QueuePane.sendAheadOfSchedule") }
+    return { tone: '', hint: '' }
+  }
+  // Everything the strip knows beyond its one line. Kept out of the flow so the strip is
+  // the same height whatever the verdict, and opened over the list from the strip's mark.
+  const readinessNotes: string[] = []
+  if (verdict && verdict.state !== 'safe') {
+    if (verdict.clears) readinessNotes.push(verdict.clears)
+    // Narration, never evidence. This reason now means "typed since the turn ended, and
+    // no pane has read the composer since": the estimate behind `unsent_input` can block
+    // a delivery but never lift one, so an estimate of nothing is what makes the block
+    // look wrong - and a pane drawing the composer is what actually clears it.
+    if (
+      verdict.state === 'blocked'
+      && readiness?.reasons?.includes('terminal_input_after_completion')
+      && !session?.unsent_input
+    ) readinessNotes.push(t("QueuePane.d180396165"))
+    if (verdict.protected) readinessNotes.push(t("QueuePane.9c0df3ed9a"))
+    if (verdict.also.length > 0) readinessNotes.push(t("QueuePane.84608cecf1", { value1: verdict.also.join('; ') }))
+    // A mid-turn message is decided by a second, strictly narrower predicate, so "this
+    // agent is mid-turn" is not the end of the story for one.
+    if (verdict.state === 'blocked' && readiness?.interject_state === 'safe') readinessNotes.push(t("QueuePane.69e7de319b"))
+  }
+  const readinessDetailId = `queue-readiness-detail-${sessionId}`
+  // Any verdict short of deliverable has a reason, and a reason is what the one line may
+  // have had to clip - so the mark is there whenever there is something to say.
+  const hasReadinessDetail = sessionTargetedNow && !!verdict && verdict.state !== 'safe'
+  // Open on hover or focus, pinned by a press. Closed when the verdict turns deliverable
+  // and takes the mark away, and when the pane is handed another session.
+  const readinessDetail = useHoverDetail<HTMLSpanElement>(hasReadinessDetail, sessionId)
   /** A live agent this pane can stage for. The per-session auto-delivery policy is
    *  meaningless without one; the install-wide state and its brakes are not. */
-  const sessionTargeted = targetable && live
+  const sessionTargeted = sessionTargetedNow
   const policy = auto?.sessions.find(item => item.session_id === sessionId) ?? null
   const autoOn = !!policy?.enabled
   const setPolicy = (patch: Parameters<typeof setSessionAutoPolicy>[1]) =>
@@ -1004,40 +1063,65 @@ export function QueuePane({
       {/* Whether this target can take a message right now, and why not.
          *
          * Permanently on screen rather than behind a disclosure, because the
-         * question it answers is the one the pane is opened to decide, and the
-         * alternative — learning the answer by pressing Send and reading a refusal
-         * naming a check like `terminal_input_after_completion` — is how the
-         * confirmation that exists to stop a genuinely unsafe send became a thing
-         * to click through. Advisory only: the daemon re-evaluates at send and its
-         * verdict is the one that counts, which is also why nothing here disables
-         * the Send button. A stale advisory that removes the operator's only
-         * override would be a false block with no way out, which is strictly worse
-         * than the wrong label. */}
+         * question it answers is the one the pane is opened to decide. Advisory
+         * only: the daemon re-evaluates at send and its verdict is the one that
+         * counts, which is also why nothing here disables the Send button. A stale
+         * advisory that removed the operator's only way to send would be a false
+         * block with no way out, which is strictly worse than the wrong label.
+         *
+         * One line, always. What would clear a block, and the rest of what is known
+         * about it, is a paragraph - and a paragraph permanently above the list is
+         * what the list was being pushed down by. It opens over the list from the
+         * mark instead: on hover with a mouse, on focus from the keyboard, and on a
+         * press, which is what a touch screen has and what keeps it open to read. */}
       {sessionTargeted && verdict && (<div class={`queue-readiness queue-readiness-${verdict.state}`}>
           <div class="queue-readiness-line">
             <span class="queue-readiness-headline">{verdict.headline}</span>
-            {verdict.summary && <span class="queue-readiness-summary">{verdict.summary}</span>}
+            {verdict.summary && <span class="queue-readiness-summary" title={verdict.summary}>{verdict.summary}</span>}
             {/* Shown only once it is old enough to matter. The stream holds this at
                 zero for a followed session, so a visible age is itself the signal
                 that this reading is a poll result rather than a live one. */}
             {readinessAgeLabel(verdict) && (<span class="queue-readiness-age" title={t("QueuePane.c37ee26d66")}>
                 {readinessAgeLabel(verdict)}
               </span>)}
+            {hasReadinessDetail && (<span
+                ref={readinessDetail.hostRef}
+                class="queue-readiness-more"
+                // A mouse only: a touch has no hover, and treating its press as one
+                // would open the detail and then toggle it shut in the same gesture.
+                onPointerEnter={event => { if (event.pointerType === 'mouse') readinessDetail.hover(true) }}
+                onPointerLeave={event => { if (event.pointerType === 'mouse') readinessDetail.hover(false) }}
+              >
+                <button
+                  type="button"
+                  class={`queue-readiness-info${readinessDetail.state ? ' open' : ''}`}
+                  aria-label={t("QueuePane.readinessMore")}
+                  aria-expanded={!!readinessDetail.state}
+                  aria-controls={readinessDetailId}
+                  onClick={readinessDetail.toggle}
+                  onFocus={event => { if (event.currentTarget.matches(':focus-visible')) readinessDetail.hover(true) }}
+                  onBlur={() => readinessDetail.hover(false)}
+                  onKeyDown={event => {
+                    if (event.key !== 'Escape' || !readinessDetail.state) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    readinessDetail.close()
+                  }}
+                >
+                  <InfoIcon />
+                </button>
+                {readinessDetail.state && verdict && (<div id={readinessDetailId} class="queue-readiness-detail" role="note">
+                    {/* The line again, unclipped: the strip gives a long reason one
+                        line, and this is where the rest of that sentence is. */}
+                    <p class="queue-readiness-detail-lead">
+                      <span class="queue-readiness-headline">{verdict.headline}</span>
+                      {' '}
+                      {verdict.summary}
+                    </p>
+                    {readinessNotes.map(note => <p key={note}>{note}</p>)}
+                  </div>)}
+              </span>)}
           </div>
-          {verdict.state !== 'safe' && verdict.clears && (<p class="queue-readiness-clears">{verdict.clears}</p>)}
-          {/* Narration, never evidence. This reason now means "typed since the turn
-              ended, and no pane has read the composer since": the estimate behind
-              `unsent_input` can block a delivery but never lift one, so an estimate of
-              nothing is what makes the block look wrong - and a pane drawing the
-              composer is what actually clears it. */}
-          {verdict.state === 'blocked'
-            && readiness?.reasons?.includes('terminal_input_after_completion')
-            && !session?.unsent_input && (<p class="queue-readiness-clears">{t("QueuePane.d180396165")}</p>)}
-          {verdict.protected && (<p class="queue-readiness-protected">{t("QueuePane.9c0df3ed9a")}</p>)}
-          {verdict.also.length > 0 && (<p class="queue-readiness-also">{rich("QueuePane.84608cecf1", { value1: verdict.also.join('; ') })}</p>)}
-          {/* A mid-turn message is decided by a second, strictly narrower predicate,
-              so "this agent is mid-turn" is not the end of the story for one. */}
-          {verdict.state === 'blocked' && readiness?.interject_state === 'safe' && (<p class="queue-readiness-also">{t("QueuePane.69e7de319b")}</p>)}
         </div>)}
       <div class="queue-auto-strip">
         <button
@@ -1117,16 +1201,12 @@ export function QueuePane({
               title={t("QueuePane.e56deccbbf")}
               onClick={() => void run('auto', async () => {
                 setAuto(await reportUnsafeDelivery(t("QueuePane.0aa3dff18c")))
-                setError(t("QueuePane.9d27c6fbd8"))
+                say(t("QueuePane.9d27c6fbd8"), 'info')
               })}
             >{t("QueuePane.c755588ba5")}</button>
             {auto?.promotion && (<span class="queue-promotion">{rich("QueuePane.4beb1c328d", { auto_sends: auto.promotion.auto_sends, required_sends: auto.promotion.required_sends, proving_days: auto.promotion.proving_days, required_days: auto.promotion.required_days, unsafe_reports: auto.promotion.unsafe_reports })}</span>)}
           </div>
         </div>)}
-
-      {error && (<p class="queue-pane-error" role="alert">
-          {error}
-        </p>)}
 
       {/* The compose control belongs to the list, not to the panel's chrome.
          *
@@ -1160,6 +1240,25 @@ export function QueuePane({
             {listEmpty && (<p class="queue-empty-note">{t("QueuePane.a269959dae")}</p>)}
           </li>)}
       </ul>
+      {/* Over the foot of the pane, never in its flow. As a paragraph above the list this
+          pushed every row down the moment it appeared - including the row whose button
+          had just been pressed - and stayed until something replaced it. */}
+      {notice && (<div
+          key={notice.id}
+          class={`queue-notice queue-notice-${notice.tone}`}
+          role={notice.tone === 'error' ? 'alert' : 'status'}
+          onPointerEnter={() => holdNotice(true)}
+          onPointerLeave={() => holdNotice(false)}
+        >
+          <span class="queue-notice-text">{notice.text}</span>
+          <button
+            type="button"
+            class="queue-notice-close"
+            aria-label={t("QueuePane.dismissNotice")}
+            title={t("QueuePane.dismissNotice")}
+            onClick={dismissNotice}
+          >×</button>
+        </div>)}
     </div>
   )
 }

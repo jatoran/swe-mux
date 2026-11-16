@@ -139,6 +139,18 @@ export type ScheduleStatus = {
   armed: number
 }
 
+/** One Project's schedules, counted by the daemon for the Schedule tab's badge.
+ *
+ *  `active` is what the tab leads with: armed, waiting on a decision, or stopped on a
+ *  failure - everything `scheduleSections` does not fold under "Paused and finished".
+ *  The daemon counts it (`schedule_store.counts_as_active`) from stored columns alone,
+ *  so the badge costs no listing; `test/fixtures/scheduleActiveCases.json` holds the two
+ *  rules to one table. */
+export type ScheduleProjectCounts = { total: number; active: number }
+
+/** `GET /api/schedules/summary`. A Project with no schedules has no entry. */
+export type ScheduleSummary = { projects: Record<string, ScheduleProjectCounts> }
+
 export type ScheduleDraft = {
   label: string
   prompt: string

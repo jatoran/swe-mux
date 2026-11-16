@@ -5,7 +5,7 @@ Design: `../../../design/features/prompt-queue.md`, `../../../design/features/sc
 
 ## Prompt queue and fleet queue
 
-`queueApi.ts`, `QueuePane.tsx`, `queueDraftSaver.ts`, `FleetQueue.tsx`, `deliveryReadiness.ts`
+`queueApi.ts`, `QueuePane.tsx`, `queueDraftSaver.ts`, `paneTransients.ts`, `FleetQueue.tsx`, `deliveryReadiness.ts`
 
 Neither surface is a conversation, and the daemon owns every safety decision.
 
@@ -21,8 +21,37 @@ Readiness reaches a surface three ways - the session row, the queue's own target
 An unstamped payload loses by construction, and a reading older than a few seconds renders its age: `sessionSnapshots.ts` preserves the last known readiness across raw PTY snapshots, so an unlabelled stale verdict is indistinguishable from a current one.
 The tab's zero-lag paint is the same mechanism: the row's copy is already in memory at mount, so the strip renders before any fetch, and the fetch the pane was making anyway corrects it.
 
-`QueuePane` is strictly session-scoped: ordered list, arm/edit/reorder/cancel/skip/delete, send-now confirmation, stranded retarget, the draft editor, conversation auto-delivery disclosure, and schedule presets.
+`QueuePane` is strictly session-scoped: ordered list, arm/edit/reorder/cancel/skip/delete, the one-press send, stranded retarget, the draft editor, conversation auto-delivery disclosure, and schedule presets.
 Its drawer rendering follows focus, and its `queue:` pane leaf pins a target.
+
+Two rules keep the list still, and both are about where a thing is drawn rather than what it says.
+`send` passes `confirm: true` on the one press, so there is no refusal to click through and no second button state.
+`sendAdvice` derives the button's tone and tooltip from the advisory verdict and never disables it.
+Nothing is drawn in the flow between the header and the list except two one-line strips.
+What the pane reports is a `Notice` drawn `position:absolute` over the foot of the pane, said through `say` and gone after `NOTICE_MS` unless a pointer rests on it.
+What the readiness strip knows beyond its line is `readinessNotes`, drawn as a detail over the list from the strip's mark: `hover` from a mouse or keyboard focus, `pinned` from a press.
+
+```tsx
+// CORRECT: an event the pane has to report, drawn over the pane.
+say(describeOutcome(outcome))
+
+// WRONG: a paragraph in the flow above the list, which moves every row when it
+// appears - including the one whose button was just pressed.
+{error && <p class="queue-pane-error">{error}</p>}
+```
+
+`paneTransients.ts` owns the two timers those need, as `useNotice` and `useHoverDetail`, and `QueuePane.tsx` holds none.
+That split is a contract rather than tidiness: when a queued message goes is a constraint on the item, kept by the daemon, and `tests/test_frontend_phase5_contract.py` refuses any browser timer in the pane's source.
+Nothing in `paneTransients.ts` can send, schedule or write; it only decides how long something already on screen stays there.
+
+```tsx
+// CORRECT: the pane asks for a notice and never touches a clock.
+const { notice, say, dismiss, hold } = useNotice()
+
+// WRONG: a timer in QueuePane.tsx, however harmless this one is. The next one is a
+// "send in five minutes" that dies with the tab.
+window.setTimeout(() => setNotice(null), 8000)
+```
 
 There is exactly one text field and it belongs to a row (2026-08-31): `+ New message` appends a blank draft and opens it, the row's pencil opens an existing one, and a double-click on a pending body does the same.
 The compose control is the list's last row rather than a pinned footer, in three placements from one sticky rule: centred in the tab when nothing is queued, under the last item when the list does not overflow, and stuck to the scrollport's edge once it does.
@@ -48,7 +77,7 @@ It delivers nothing and owns no control; it reports install-wide auto-delivery s
 Its `fetchFleetQueue` calls `/api/queue/mailbox`, whose name predates the surface's.
 
 `App.tsx` owns Queue drawer and pop-out placement, `openFleetQueue`, `toggleAutoPaused` (the `autodelivery.pause` command that needs nothing open), fleet pending totals, the focused session's depth for the Queue tab's rail badge, and `mux:queue-changed` re-dispatch.
-The badge itself is `drawerTabBadge` in `drawerTabs.ts` - one JSX-free rule for both badged tabs, called by the drawer's strips and the collapsed launcher - so the two rails cannot disagree on which tabs count, the `99+` cap, or that zero draws nothing.
+The badge itself is `drawerTabBadge` in `drawerTabs.ts` - one JSX-free rule for every badged tab, called by the drawer's strips and the collapsed launcher - so the two rails cannot disagree on which tabs count, the `99+` cap, or that zero draws nothing.
 
 ## Scheduled runs
 
@@ -58,6 +87,11 @@ The drawer's Project-scoped Schedule tab, with its own Project/all-Projects scop
 It draws the inventory in three sections - what needs the reader, what is armed, and what is off and folded - with each row folded to an arm/pause switch, name, countdown, cadence and action.
 Run now, Edit, a two-press Delete, the next and last run, the prompt and the run history are in the opened row.
 Its full-column editor replaces the list rather than opening beside it, because at drawer width a form and a list side by side leaves neither usable.
+
+The tab's rail badge is the active Project's count of active schedules, which is every row the tab does not fold under "Paused and finished".
+`App.tsx` reads it for every Project at once from `GET /api/schedules/summary`, keyed by Project id so a Project switch re-reads nothing, and refreshes it off `mux:schedules-changed`, the event the tab itself re-reads on.
+It is not derived from the listing, which resolves each row's live permission answer, target and runs.
+The daemon's rule (`schedule_store.counts_as_active`) and `scheduleSections` are held to one table, `frontend/test/fixtures/scheduleActiveCases.json`, read by both test suites; change the table first.
 
 `schedules.ts` owns the types and the pure presentation: cadence and duration wording, the countdown, ordering (armed and soonest first), and draft/body conversion.
 It also owns `attentionReason`, the one reason a row needs the reader, most urgent first; it is never the install-wide stop, which is stated once above the list, and never a deliberate pause.

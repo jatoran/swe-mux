@@ -116,30 +116,62 @@ test('headered bodies keep compact headings while content-first bodies start wit
 
 test('the Queue tab badges the focused session\'s pending count and nothing at zero', () => {
   // The tab is session-scoped, so its badge is the number its body draws when opened.
-  assert.deepEqual(drawerTabBadge('queue', { unread: 0, queueDepth: 3 }), { text: '3', label: '3 queued messages' })
-  assert.deepEqual(drawerTabBadge('queue', { unread: 0, queueDepth: 1 }), { text: '1', label: '1 queued message' })
+  assert.deepEqual(drawerTabBadge('queue', { unread: 0, queueDepth: 3, schedules: 0 }), { text: '3', label: '3 queued messages' })
+  assert.deepEqual(drawerTabBadge('queue', { unread: 0, queueDepth: 1, schedules: 0 }), { text: '1', label: '1 queued message' })
   // An empty queue is not a claim that there is something; it draws nothing, not `0`.
-  assert.equal(drawerTabBadge('queue', { unread: 7, queueDepth: 0 }), null)
+  assert.equal(drawerTabBadge('queue', { unread: 7, queueDepth: 0, schedules: 0 }), null)
   // No focused session, an ended target, or a daemon that has not answered yet all read
   // as "nothing counted" - never as a badge.
-  assert.equal(drawerTabBadge('queue', { unread: 0, queueDepth: -1 }), null)
-  assert.equal(drawerTabBadge('queue', { unread: 0, queueDepth: Number.NaN }), null)
+  assert.equal(drawerTabBadge('queue', { unread: 0, queueDepth: -1, schedules: 0 }), null)
+  assert.equal(drawerTabBadge('queue', { unread: 0, queueDepth: Number.NaN, schedules: 0 }), null)
   // A runaway count is capped so it cannot widen the button, but the label keeps the number.
-  const many = drawerTabBadge('queue', { unread: 0, queueDepth: DRAWER_BADGE_CAP + 151 })
+  const many = drawerTabBadge('queue', { unread: 0, queueDepth: DRAWER_BADGE_CAP + 151, schedules: 0 })
   assert.deepEqual(many, { text: `${DRAWER_BADGE_CAP}+`, label: `${DRAWER_BADGE_CAP + 151} queued messages` })
-  assert.equal(drawerTabBadge('queue', { unread: 0, queueDepth: DRAWER_BADGE_CAP })?.text, String(DRAWER_BADGE_CAP))
+  assert.equal(drawerTabBadge('queue', { unread: 0, queueDepth: DRAWER_BADGE_CAP, schedules: 0 })?.text, String(DRAWER_BADGE_CAP))
 })
 
 test('Alerts badges the unread count and no other tab badges at all', () => {
-  // Each badge reads its own count and never the other's: a queue depth may not badge
-  // Alerts, and an unread count may not badge Queue.
-  assert.deepEqual(drawerTabBadge('notifications', { unread: 2, queueDepth: 9 }), { text: '2', label: '2 unread alerts' })
-  assert.deepEqual(drawerTabBadge('notifications', { unread: 1, queueDepth: 9 }), { text: '1', label: '1 unread alert' })
-  assert.equal(drawerTabBadge('notifications', { unread: 0, queueDepth: 9 }), null)
+  // Each badge reads its own count and never another's: a queue depth may not badge
+  // Alerts, and an unread count may not badge Queue or Schedule.
+  assert.deepEqual(drawerTabBadge('notifications', { unread: 2, queueDepth: 9, schedules: 4 }), { text: '2', label: '2 unread alerts' })
+  assert.deepEqual(drawerTabBadge('notifications', { unread: 1, queueDepth: 9, schedules: 4 }), { text: '1', label: '1 unread alert' })
+  assert.equal(drawerTabBadge('notifications', { unread: 0, queueDepth: 9, schedules: 4 }), null)
   for (const tab of DRAWER_TABS) {
-    if (tab.id === 'queue' || tab.id === 'notifications') continue
-    assert.equal(drawerTabBadge(tab.id, { unread: 5, queueDepth: 5 }), null, tab.id)
+    if (tab.id === 'queue' || tab.id === 'notifications' || tab.id === 'schedule') continue
+    assert.equal(drawerTabBadge(tab.id, { unread: 5, queueDepth: 5, schedules: 5 }), null, tab.id)
   }
+})
+
+test('the Schedule tab badges the active Project\'s active schedules and nothing at zero', () => {
+  // Whether a Project runs anything on its own, readable from the rail without the tab open.
+  assert.deepEqual(drawerTabBadge('schedule', { unread: 0, queueDepth: 0, schedules: 3 }), { text: '3', label: '3 active schedules' })
+  assert.deepEqual(drawerTabBadge('schedule', { unread: 0, queueDepth: 0, schedules: 1 }), { text: '1', label: '1 active schedule' })
+  // A Project with none, or with only paused and finished ones, draws nothing: the daemon
+  // counts those out, and a badge is a claim that there is something.
+  assert.equal(drawerTabBadge('schedule', { unread: 7, queueDepth: 7, schedules: 0 }), null)
+  assert.equal(drawerTabBadge('schedule', { unread: 0, queueDepth: 0, schedules: Number.NaN }), null)
+  assert.equal(
+    drawerTabBadge('schedule', { unread: 0, queueDepth: 0, schedules: DRAWER_BADGE_CAP + 1 })?.text,
+    `${DRAWER_BADGE_CAP}+`,
+  )
+})
+
+test('the Schedule badge is the active Project\'s count, read from the daemon\'s summary', () => {
+  const host = withCatalogText(readFileSync(join(import.meta.dirname, '..', 'src', 'UtilityDrawer.tsx'), 'utf8'))
+  const app = withCatalogText(readFileSync(join(import.meta.dirname, '..', 'src', 'App.tsx'), 'utf8'))
+  const css = withCatalogText(readFileSync(join(import.meta.dirname, '..', 'src', 'style.css'), 'utf8'))
+  // The summary route, not the listing: a listing resolves every row's live permission
+  // answer, target and run history, which is the wrong cost for a number on a rail.
+  assert.ok(app.includes("api<ScheduleSummary>('GET','/api/schedules/summary'"))
+  // The Project the drawer sits beside, whatever scope the tab itself was left on.
+  assert.ok(app.includes('const activeScheduleCount=projectId?(scheduleSummary[projectId]?.active||0):0'))
+  assert.ok(app.includes('scheduleCount={activeScheduleCount}'))
+  // Refreshed off the event the tab itself re-reads on, so the two move together.
+  assert.ok(app.includes("window.addEventListener('mux:schedules-changed',reload)"))
+  assert.ok(host.includes('schedules: props.scheduleCount'))
+  // Drawn exactly like the Queue's: at the foot and tinted, because a schedule somebody
+  // set up is not an alert and must not read as one.
+  assert.match(css, /\.drawer-badge\.queue-badge,\.drawer-badge\.schedule-badge\{/)
 })
 
 test('both rails draw their badges from one rule, and the Queue badge sits at the foot', () => {
@@ -148,8 +180,8 @@ test('both rails draw their badges from one rule, and the Queue badge sits at th
   const css = withCatalogText(readFileSync(join(import.meta.dirname, '..', 'src', 'style.css'), 'utf8'))
   // The drawer's strips and the collapsed launcher each call the shared rule rather than
   // testing ids inline, so neither can badge a tab the other does not or cap differently.
-  assert.ok(host.includes('drawerTabBadge(id, { unread: props.unread, queueDepth: props.queueDepth })'))
-  assert.ok(app.includes('drawerTabBadge(tab.id,{unread:notificationUnread,queueDepth:focusedQueueDepth})'))
+  assert.ok(host.includes('drawerTabBadge(id, { unread: props.unread, queueDepth: props.queueDepth, schedules: props.scheduleCount })'))
+  assert.ok(app.includes('drawerTabBadge(tab.id,{unread:notificationUnread,queueDepth:focusedQueueDepth,schedules:activeScheduleCount})'))
   assert.doesNotMatch(host, /'99\+'/, 'the cap lives in drawerTabBadge, not in the strip')
   assert.doesNotMatch(app, /notificationUnread>99/, 'the cap lives in drawerTabBadge, not in the launcher')
   // The count on the badge is the focused session's, not the fleet total the `fleet`
@@ -164,7 +196,7 @@ test('both rails draw their badges from one rule, and the Queue badge sits at th
   assert.ok(app.includes('<i class={`drawer-badge ${tab.id}-badge`} aria-hidden="true">{badge.text}</i>'))
   // Bottom-right, and not amber: a staged message is not an alert. The corner it takes is
   // the session-scope dot's, which is hidden underneath rather than left to peek out.
-  const queueBadge = css.match(/\.drawer-badge\.queue-badge\{([^}]*)\}/)?.[1] ?? ''
+  const queueBadge = css.match(/\.drawer-badge\.queue-badge,\.drawer-badge\.schedule-badge\{([^}]*)\}/)?.[1] ?? ''
   assert.match(queueBadge, /(^|;)top:auto(;|$)/)
   assert.match(queueBadge, /(^|;)color:var\(--accent\)(;|$)/)
   // Inside the button box, never hanging past it: the title-mode launcher button is

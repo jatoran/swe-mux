@@ -4901,8 +4901,10 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
    surfaces - the title-mode launcher button is `overflow:hidden` and the drawer strip is an
    `overflow-x:auto` scroller, which clips on the cross axis too - and the head gets away with it
    only because the rail's top padding absorbs the overhang. And a count of messages you staged
-   yourself is not a beacon: the tint reads at a glance without competing with the alert. */
-.drawer-badge.queue-badge{top:auto;right:2px;bottom:2px;min-width:12px;height:12px;padding:0 2px;border-radius:6px;background:color-mix(in srgb,var(--accent) 26%,var(--panel2));color:var(--accent);font-size:7px}
+   yourself is not a beacon: the tint reads at a glance without competing with the alert.
+   The Schedule tab's count of the active Project's schedules is the same kind of number -
+   something somebody set up, not something that needs them - so it is drawn the same way. */
+.drawer-badge.queue-badge,.drawer-badge.schedule-badge{top:auto;right:2px;bottom:2px;min-width:12px;height:12px;padding:0 2px;border-radius:6px;background:color-mix(in srgb,var(--accent) 26%,var(--panel2));color:var(--accent);font-size:7px}
 .drawer-tabs button:has(>.queue-badge):before,.utility-rail button:has(>.queue-badge):before{display:none}
 .drawer-tabs-rail{--overflow-rail-bg:var(--panel2);--overflow-rail-accent:var(--accent);flex:none}
 .drawer-tabs{width:100%;flex:1 1 auto;min-width:0;display:flex;flex-wrap:nowrap;align-items:stretch;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x;-webkit-overflow-scrolling:touch}
@@ -5729,7 +5731,9 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 /* ---- Prompt queue: the drawer's Queue tab, its pop-out pane, and the pane chip ----
    One stylesheet for both renderings. Everything here has to survive the drawer's
    300px minimum, which is narrower than the pop-out pane. */
-.queue-pane{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1 1 auto;height:100%;background:var(--bg);color:var(--text)}
+/* Positioned, because two things are drawn over the pane rather than in its flow: the
+   notice at its foot and the readiness detail under its strip. Neither may move a row. */
+.queue-pane{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;flex:1 1 auto;height:100%;background:var(--bg);color:var(--text)}
 /* Compact segmented filters inside Queue-adjacent surfaces. */
 .queue-scope{display:flex;gap:4px;padding:5px 10px;border-bottom:1px solid var(--line)}
 .queue-scope button{flex:1 1 0;min-width:0;min-height:26px;padding:0 6px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -5738,7 +5742,19 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .queue-pane-header .queue-popout{min-height:22px;padding:0 6px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font:inherit;cursor:pointer}
 .queue-pane-header strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .queue-pane-header .queue-pane-status{margin-left:auto;color:var(--muted);white-space:nowrap}
-.queue-pane-error{margin:0;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--red)}
+/* What the pane has to report - a refused send, a failed write, a recorded report - is an
+   event, so it floats over the foot of the pane and leaves by itself. As a paragraph above
+   the list it pushed every row down the moment it appeared, the pressed one included.
+   It clears the compose row rather than covering it: `--queue-notice-lift` is that row's
+   height plus the list's bottom gutter, and the mobile rule raises it with the button. */
+.queue-notice{--queue-notice-lift:46px;position:absolute;left:10px;right:10px;bottom:var(--queue-notice-lift);z-index:5;display:flex;align-items:flex-start;gap:6px;padding:7px 6px 7px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);line-height:1.45;box-shadow:0 6px 18px #000a;animation:queue-notice-in .14s ease-out}
+.queue-notice-error{border-color:color-mix(in srgb,var(--red) 55%,var(--line));background:color-mix(in srgb,var(--red) 9%,var(--panel2))}
+.queue-notice-info{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.queue-notice-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.queue-notice-close{flex:none;min-width:22px;min-height:20px;padding:0;border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;line-height:1;cursor:pointer}
+.queue-notice-close:hover,.queue-notice-close:focus-visible{color:var(--text)}
+@keyframes queue-notice-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.queue-notice{animation:none}}
 /* The gutter is a variable because the pinned compose row has to cancel the bottom half of
    it: a sticky offset is measured against the scrollport *minus this padding*, so `bottom:0`
    parks the row a gutter short of the edge and rows scroll through the gap. Two rules
@@ -5747,6 +5763,12 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .queue-empty{padding:20px 8px;color:var(--muted);line-height:1.45}
 .queue-item{border:1px solid var(--line);background:var(--panel);padding:7px 9px;display:grid;gap:6px}
 .queue-item-head{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+/* A row's state down its leading edge, so a queue reads at a glance without each row's
+   chip being read: armed is ready to go, red will not go as it stands, amber has lost its
+   target. An inset shadow rather than a thicker border, so no row changes size with it. */
+.queue-item-armed,.queue-item-delivering{box-shadow:inset 2px 0 0 var(--accent)}
+.queue-item-blocked,.queue-item-failed{box-shadow:inset 2px 0 0 var(--red)}
+.queue-item-stranded{box-shadow:inset 2px 0 0 var(--amber)}
 .queue-item-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px;color:var(--muted);font-size:9px}
 .queue-state{padding:1px 6px;border:1px solid var(--line)}
 .queue-state-armed{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));color:var(--accent)}
@@ -5760,8 +5782,18 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .queue-item-cancelled .queue-item-body,.queue-item-failed .queue-item-body{opacity:.55}
 .queue-item-actions{display:flex;flex-wrap:wrap;gap:5px}
 .queue-item-actions button,.queue-item-actions select,.queue-item-actions .dropdown-trigger{min-height:26px;padding:0 8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;cursor:pointer}
-.queue-item-actions .queue-send{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));color:var(--accent)}
-.queue-item-actions .queue-send-confirm{border-color:color-mix(in srgb,var(--red) 55%,var(--line));color:var(--red)}
+/* Send is the one filled control in the list: it is on exactly one row, and it is the act
+   the tab is opened for. Its tone says what the press will do before it is pressed - amber
+   sends over a verdict that reads not deliverable, dashed and muted will be refused by a
+   protection - and it is never disabled for either, because the verdict here is advisory
+   and the daemon's at the press is the one that acts. */
+.queue-item-actions .queue-send{border-color:color-mix(in srgb,var(--accent) 60%,var(--line));background:color-mix(in srgb,var(--accent) 16%,var(--panel2));color:var(--accent);font-weight:600}
+.queue-item-actions .queue-send:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 26%,var(--panel2))}
+.queue-item-actions .queue-send-override{border-color:color-mix(in srgb,var(--amber) 60%,var(--line));background:color-mix(in srgb,var(--amber) 14%,var(--panel2));color:var(--amber)}
+.queue-item-actions .queue-send-override:hover:not(:disabled){background:color-mix(in srgb,var(--amber) 24%,var(--panel2))}
+.queue-item-actions .queue-send-refused{border-style:dashed;border-color:var(--line);background:transparent;color:var(--muted);font-weight:400}
+.queue-item-actions .queue-send-refused:hover:not(:disabled){background:var(--panel2)}
+.queue-item-actions .queue-send[aria-busy="true"]{cursor:progress}
 .queue-item-actions .danger{border-color:color-mix(in srgb,var(--red) 45%,var(--line));color:var(--red)}
 .queue-item-actions .danger.confirming{background:color-mix(in srgb,var(--red) 14%,var(--panel2));border-color:var(--red)}
 /* The row's right-hand cluster is chrome: edit, copy, overflow, delete, all mark-sized, all
@@ -5771,20 +5803,25 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .queue-item-spacer{flex:1 1 0;min-width:0}
 /* The marks travel as one group. At the 300px floor the strip does not fit beside "Send
    now" and "Arm", and wrapping control by control left a lone red bin on its own line. */
-.queue-item-marks{display:flex;flex-wrap:nowrap;gap:5px;margin-left:auto}
+.queue-item-marks{display:flex;flex-wrap:nowrap;gap:1px;margin-left:auto}
 .queue-item-actions .queue-item-menu{min-width:26px;padding:0 4px;color:var(--muted)}
 /* Icon-only acts. Sized like the overflow so the whole cluster reads as one strip, and
    drawn as marks rather than words because "edit" and "copy" are the two acts whose glyphs
    nobody has to learn — which is not true of arm, mid-turn, or a schedule preset, and is
    why those keep their words. */
 .queue-item-actions .queue-item-icon,.queue-item-actions .queue-item-delete{min-width:28px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center}
-.queue-item-actions .queue-item-icon{color:var(--muted)}
-.queue-item-actions .queue-item-icon:hover{color:var(--text)}
+/* And drawn without a box until one is pointed at. Four bordered squares on every row -
+   one of them red - outweighed the two controls the row exists for, and a queue of five
+   messages was twenty boxes of chrome. The hit area is unchanged; only the ink is, and the
+   group closes up (`.queue-item-marks`) because boxes needed air between them and ink does not. */
+.queue-item-actions .queue-item-icon,.queue-item-actions .queue-item-menu,.queue-item-actions .queue-item-delete:not(.confirming){border-color:transparent;background:transparent;color:var(--muted)}
+.queue-item-actions .queue-item-icon:hover:not(:disabled),.queue-item-actions .queue-item-icon:focus-visible,.queue-item-actions .queue-item-menu:hover:not(:disabled),.queue-item-actions .queue-item-menu:focus-visible{border-color:var(--line);background:var(--panel2);color:var(--text)}
+/* The bin turns red when it is about to be used, not while it is merely there. */
+.queue-item-actions .queue-item-delete:not(.confirming):hover:not(:disabled),.queue-item-actions .queue-item-delete:not(.confirming):focus-visible{border-color:color-mix(in srgb,var(--red) 45%,var(--line));background:var(--panel2);color:var(--red)}
 .queue-item-actions svg{width:13px;height:13px;display:block}
 /* The confirming delete widens on its own when its label replaces the bin. */
-.queue-item-actions .queue-item-delete.confirming{min-width:0}
-.queue-item-actions .queue-armed{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));color:var(--accent)}
-.queue-item-actions .queue-item-menu.open{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));color:var(--accent)}
+.queue-item-actions .queue-item-delete.confirming{min-width:0;margin-left:4px}
+.queue-item-actions .queue-item-menu.open{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));background:var(--panel2);color:var(--accent)}
 .queue-item-more{padding-top:6px;border-top:1px dashed var(--line)}
 /* Terminal-state items are audit, not work: one line until asked for. */
 .queue-done button{width:100%;text-align:left;min-height:26px;padding:0 8px;border:1px dashed var(--line);background:transparent;color:var(--muted);font:inherit;cursor:pointer}
@@ -5837,15 +5874,31 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
    policy that rarely changes, this one reports whether the thing you are about to do
    will work. It is also the one place the reason is spelled out, so it takes the
    vertical space a wrapped sentence needs rather than truncating to a code. */
-.queue-readiness{display:grid;gap:3px;padding:5px 10px;border-bottom:1px solid var(--line);font-size:9px;line-height:1.45}
-.queue-readiness-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
-.queue-readiness-headline{font-weight:600;text-transform:lowercase}
-.queue-readiness-summary{flex:1 1 auto;min-width:0;color:var(--text)}
+/* One line, whatever the verdict. A strip that grew a paragraph each time the agent
+   started a turn moved the whole list with it, several times a minute, and the paragraph
+   was the same one every time. The reason is clipped to the line and said in full in the
+   detail, which opens over the list from the mark at the line's end. */
+.queue-readiness{position:relative;padding:5px 10px;border-bottom:1px solid var(--line);font-size:9px;line-height:1.45}
+.queue-readiness-line{display:flex;align-items:center;gap:6px;min-width:0}
+.queue-readiness-headline{flex:none;font-weight:600;text-transform:lowercase}
+.queue-readiness-summary{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
 /* Only rendered once the reading is old enough to matter, so it reads as an
    exception rather than as a permanent timestamp nobody looks at. */
-.queue-readiness-age{color:var(--muted);white-space:nowrap}
-.queue-readiness-clears,.queue-readiness-protected,.queue-readiness-also{margin:0;color:var(--muted);line-height:1.45}
-.queue-readiness-protected{color:var(--amber)}
+.queue-readiness-age{flex:none;color:var(--muted);white-space:nowrap}
+.queue-readiness-more{flex:none;display:inline-flex;margin-left:auto}
+/* Taller than the line it sits on would allow, so the negative margin gives the height
+   back: the mark must not be what makes the strip two different heights. The pseudo
+   element widens what a finger can hit without widening what is drawn. */
+.queue-readiness-info{position:relative;width:18px;height:18px;margin:-3px -4px -3px 0;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--muted);cursor:help}
+.queue-readiness-info:before{content:"";position:absolute;inset:-7px -6px}
+.queue-readiness-info svg{width:13px;height:13px;display:block}
+.queue-readiness-info:hover,.queue-readiness-info:focus-visible,.queue-readiness-info.open{color:var(--text)}
+/* Anchored to the strip, not to the mark: it is as wide as the column and overlaps the
+   strip's own bottom padding, so a pointer going from the mark into it never crosses a
+   gap that belongs to neither. */
+.queue-readiness-detail{position:absolute;left:8px;right:8px;top:calc(100% - 4px);z-index:6;display:grid;gap:5px;padding:8px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font-size:10px;line-height:1.5;box-shadow:0 6px 18px #000a;cursor:default}
+.queue-readiness-detail p{margin:0}
+.queue-readiness-detail-lead{color:var(--text)}
 .queue-readiness-safe .queue-readiness-headline{color:var(--green)}
 .queue-readiness-blocked .queue-readiness-headline{color:var(--amber)}
 .queue-readiness-unknown .queue-readiness-headline{color:var(--muted)}
@@ -5853,9 +5906,6 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
    and colouring the common case as an error teaches the reader to stop seeing it. */
 .queue-readiness-blocked{background:color-mix(in srgb,var(--amber) 7%,transparent)}
 .queue-readiness-unknown{background:color-mix(in srgb,var(--muted) 7%,transparent)}
-/* Send stays enabled whatever this says — the daemon re-evaluates at send and its
-   verdict is the only one that acts. The hint is a hint. */
-.queue-send-hinted{border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
 
 /* ---- Auto-delivery, schedules, fleet queue, spawn requests ---- */
 /* One status line, disclosed. Two labelled checkboxes and a sentence cost three wrapped
@@ -5951,6 +6001,9 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 :where(:root[data-workspace-layout="mobile"]) .queue-item-actions button,:where(:root[data-workspace-layout="mobile"]) .queue-item-actions select,:where(:root[data-workspace-layout="mobile"]) .queue-item-actions .dropdown-trigger{min-height:38px}
 :where(:root[data-workspace-layout="mobile"]) .queue-scope button,:where(:root[data-workspace-layout="mobile"]) .queue-done button{min-height:38px}
 :where(:root[data-workspace-layout="mobile"]) .queue-new{min-height:44px}
+:where(:root[data-workspace-layout="mobile"]) .queue-notice{--queue-notice-lift:60px}
+:where(:root[data-workspace-layout="mobile"]) .queue-notice-close{min-width:32px;min-height:28px}
+:where(:root[data-workspace-layout="mobile"]) .queue-readiness-info:before{inset:-8px -10px}
 :where(:root[data-workspace-layout="mobile"]) .queue-item-actions .queue-item-icon,:where(:root[data-workspace-layout="mobile"]) .queue-item-actions .queue-item-delete,:where(:root[data-workspace-layout="mobile"]) .queue-item-actions .queue-item-menu{min-width:38px}
 :where(:root[data-workspace-layout="mobile"]) .queue-item-actions svg,:where(:root[data-workspace-layout="mobile"]) .queue-new svg{width:15px;height:15px}
 :where(:root[data-workspace-layout="mobile"]) .queue-edit-field{min-height:132px}

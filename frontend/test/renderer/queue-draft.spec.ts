@@ -190,7 +190,7 @@ test('sending from an open editor sends the text on screen', async ({ page }) =>
   await page.locator('.queue-edit-actions').getByRole('button', { name: 'Send now' }).click()
 
   await expect.poll(() => rowsOf(page)).toEqual([{ body: 'final wording', state: 'sent' }])
-  await expect(page.locator('.queue-pane-error')).toHaveCount(0)
+  await expect(page.locator('.queue-notice')).toHaveCount(0)
   expect(await writesOf(page)).toEqual([
     'create:first wording',
     'update:final wording',

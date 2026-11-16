@@ -146,11 +146,13 @@ export function drawerTab(id: DrawerTabId): DrawerTab {
   return DRAWER_TABS.find(tab => tab.id === id) || DRAWER_TABS[0]
 }
 
-/** The two counts a rail button may badge: unread attention items, and the number of
- *  prompt-queue messages pending for the **focused** session. */
+/** The counts a rail button may badge: unread attention items, the prompt-queue messages
+ *  pending for the **focused** session, and the active schedules of the **active**
+ *  Project. */
 export type DrawerTabCounts = {
   unread: number
   queueDepth: number
+  schedules: number
 }
 
 export type DrawerTabBadge = {
@@ -166,7 +168,7 @@ export const DRAWER_BADGE_CAP = 99
 /**
  * The count badge a tab's rail button draws, or `null` for none.
  *
- * Exactly two tabs badge, and both rails - the drawer's own strips and the collapsed
+ * Exactly three tabs badge, and both rails - the drawer's own strips and the collapsed
  * desktop launcher - call this rather than testing ids inline, so the pair can never
  * disagree about which tabs count, how a count is capped, or when a badge disappears.
  *
@@ -176,10 +178,19 @@ export const DRAWER_BADGE_CAP = 99
  * that tab never shows; the fleet count labels the `fleet` control inside it instead), and
  * it is not an alert, since the person reading it staged them. Zero draws nothing rather
  * than `0`: a badge is a claim that there is something, and an empty queue is not.
+ *
+ * Schedule counts the active Project's active schedules - armed, waiting on a decision,
+ * or stopped on a failure - which is what says at a glance whether a Project uses
+ * scheduled runs at all. It is the active Project's and not whatever scope the tab was
+ * last left on, for the Queue's reason: the tab opens onto that Project. And it leaves
+ * out what the tab folds under "Paused and finished", because a count of records would
+ * badge a Project that has not run anything on its own in months. It is drawn like the
+ * Queue's, at the foot and tinted, because a schedule somebody set up is not an alert.
  */
 export function drawerTabBadge(id: DrawerTabId, counts: DrawerTabCounts): DrawerTabBadge | null {
   if (id === 'notifications') return countBadge(counts.unread, t("drawerTabs.8dda7e664f"))
   if (id === 'queue') return countBadge(counts.queueDepth, t("drawerTabs.2891026185"))
+  if (id === 'schedule') return countBadge(counts.schedules, t("drawerTabs.activeSchedule"))
   return null
 }
 

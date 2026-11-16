@@ -150,12 +150,13 @@ test('every surface that prints refusal reasons goes through one wording', () =>
 })
 
 test('readiness is advisory and never disables the send', () => {
-  // A stale advisory that removes the operator's only override would be a false
-  // block with no way out, which is strictly worse than a wrong label. The confirm
-  // is always the second press against a refusal the daemon issued that instant.
+  // A stale advisory that removes the operator's only way to send would be a false
+  // block with no way out, which is strictly worse than a wrong label. The verdict
+  // colours the button and words its tooltip (`sendAdvice`); the daemon's own verdict
+  // at the press is the only one that refuses anything.
   const queuePane = src('QueuePane.tsx')
-  const start = queuePane.indexOf('class={`queue-send${sendHint')
-  assert.ok(start > 0, 'the resting send button should carry the hint class')
+  const start = queuePane.indexOf('class={`queue-send${advice.tone')
+  assert.ok(start > 0, 'the send button should carry its advised tone as a class')
   // Searched forward from the button, not from the top of the file: the phrase also
   // appears in the schedule copy above it, and slicing to the first match yielded an
   // empty string that every assertion below passed vacuously.

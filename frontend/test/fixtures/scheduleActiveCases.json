@@ -1,0 +1,25 @@
+{
+  "about": "Which schedules the Schedule tab's badge counts. Read by tests/test_schedules_api.py (schedule_store.counts_as_active) and frontend/test/schedules.test.ts (scheduleSections), so the number on the tab is the number of rows the tab leads with. `blocked` and `target_missing` are live answers only the browser sees; the cases that carry them prove neither can move a row across the line.",
+  "cases": [
+    { "name": "armed", "enabled": true, "approval_state": "", "last_outcome": "", "active": true },
+    { "name": "armed, last run started a session", "enabled": true, "approval_state": "", "last_outcome": "spawned", "active": true },
+    { "name": "armed, last run skipped", "enabled": true, "approval_state": "", "last_outcome": "skipped", "active": true },
+    { "name": "armed, last run failed", "enabled": true, "approval_state": "", "last_outcome": "failed", "active": true },
+    { "name": "an agent's schedule armed under its grant", "enabled": true, "approval_state": "granted", "last_outcome": "", "active": true },
+    { "name": "an agent's schedule a person approved", "enabled": true, "approval_state": "approved", "last_outcome": "delivered", "active": true },
+    { "name": "an agent's request waiting on a decision", "enabled": false, "approval_state": "pending", "last_outcome": "", "active": true },
+    { "name": "stopped on a failed run", "enabled": false, "approval_state": "", "last_outcome": "failed", "active": true },
+    { "name": "paused before it ever ran", "enabled": false, "approval_state": "", "last_outcome": "", "active": false },
+    { "name": "paused after a run", "enabled": false, "approval_state": "", "last_outcome": "spawned", "active": false },
+    { "name": "a one-off that ran and finished", "enabled": false, "approval_state": "", "last_outcome": "delivered", "active": false },
+    { "name": "paused after a skipped run", "enabled": false, "approval_state": "", "last_outcome": "skipped", "active": false },
+    { "name": "paused after a missed window", "enabled": false, "approval_state": "", "last_outcome": "missed", "active": false },
+    { "name": "an agent's request a person dismissed", "enabled": false, "approval_state": "dismissed", "last_outcome": "", "active": false },
+    { "name": "an approved agent schedule, later paused", "enabled": false, "approval_state": "approved", "last_outcome": "spawned", "active": false },
+    { "name": "armed in a Project that has not opted in", "enabled": true, "approval_state": "", "last_outcome": "", "blocked": "automation_disabled", "active": true },
+    { "name": "armed while the install switch is off", "enabled": true, "approval_state": "", "last_outcome": "", "blocked": "install_disabled", "active": true },
+    { "name": "paused in a Project that has not opted in", "enabled": false, "approval_state": "", "last_outcome": "", "blocked": "automation_disabled", "active": false },
+    { "name": "an armed resume whose conversation is gone", "enabled": true, "approval_state": "", "last_outcome": "", "target_missing": true, "active": true },
+    { "name": "a paused resume whose conversation is gone", "enabled": false, "approval_state": "", "last_outcome": "", "target_missing": true, "active": false }
+  ]
+}

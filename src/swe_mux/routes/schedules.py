@@ -150,6 +150,19 @@ async def list_schedules(request: web.Request) -> web.Response:
     )
 
 
+async def schedule_summary(request: web.Request) -> web.Response:
+    """Per-Project schedule counts, for the Schedule tab's badge.
+
+    Deliberately not the listing: a listing resolves every row's live permission
+    answer, its target conversation and its recent runs, which is the right cost
+    for a tab somebody opened and the wrong one for a number redrawn on every
+    schedule change. `active` is what the tab leads with (`counts_as_active`), so
+    the badge and the tab cannot disagree about how many there are.
+    """
+    store: ScheduleStore = request.app[keys.SCHEDULE_STORE]
+    return json_response({"projects": await store.project_counts()})
+
+
 async def list_project_schedules(request: web.Request) -> web.Response:
     project = _observations_project(request)
     store: ScheduleStore = request.app[keys.SCHEDULE_STORE]
@@ -338,6 +351,9 @@ ROUTES: tuple[web.RouteDef, ...] = (
     # exactly one Project) while the listing is also reachable unscoped,
     # because "what fires tonight" spans them.
     web.get("/api/schedules", list_schedules),
+    # Registered ahead of the `{schedule_id}` resources so the literal path is the
+    # one that answers a GET for it.
+    web.get("/api/schedules/summary", schedule_summary),
     web.post("/api/schedules/preview", preview_schedule),
     web.get("/api/projects/{project_id}/schedules", list_project_schedules),
     web.post("/api/projects/{project_id}/schedules", create_project_schedule),

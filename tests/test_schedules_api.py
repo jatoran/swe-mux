@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,12 +10,13 @@ from typing import Any
 
 import pytest
 from aiohttp import web
-from aiohttp.test_utils import TestClient, TestServer
+from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 
 from swe_mux import app_keys as keys
 from swe_mux.config import Config
 from swe_mux.routes.branch import history_branch_points
 from swe_mux.routes.schedules import (
+    ROUTES,
     create_project_schedule,
     delete_schedule,
     list_project_schedules,
@@ -23,10 +25,17 @@ from swe_mux.routes.schedules import (
     patch_schedule,
     preview_schedule,
     run_schedule_now,
+    schedule_summary,
 )
 from swe_mux.schedule_authoring import ScheduleAuthoringService
-from swe_mux.schedule_store import ScheduleStore
+from swe_mux.schedule_store import (
+    APPROVAL_PENDING,
+    DISABLED_AWAITING_APPROVAL,
+    ScheduleStore,
+    counts_as_active,
+)
 from swe_mux.scheduler import ScheduleService
+from swe_mux.schedules import parse_spec
 from swe_mux.server import error_middleware
 
 from .support.claude_transcript import SOURCE_ID, write_source
@@ -136,6 +145,7 @@ def build_app(tmp_path: Path, *, enabled: frozenset[str]) -> tuple[web.Applicati
         enqueue=enqueue,
     )
     app.router.add_get("/api/schedules", list_schedules)
+    app.router.add_get("/api/schedules/summary", schedule_summary)
     app.router.add_post("/api/schedules/preview", preview_schedule)
     app.router.add_get("/api/projects/{project_id}/schedules", list_project_schedules)
     app.router.add_post("/api/projects/{project_id}/schedules", create_project_schedule)
@@ -294,6 +304,85 @@ async def test_unknown_schedule_is_a_404(app_and_spawns) -> None:  # type: ignor
         assert (await client.post("/api/schedules/sch_nope/run")).status == 404
         assert (await client.delete("/api/schedules/sch_nope")).status == 404
         assert (await client.get("/api/schedules/sch_nope/runs")).status == 404
+
+
+# The one table both suites read, so the number on the Schedule tab's badge is the
+# number of rows the tab leads with (`scheduleSections` in `frontend/src/schedules.ts`).
+_ACTIVE_CASES = json.loads(
+    (
+        Path(__file__).resolve().parents[1]
+        / "frontend"
+        / "test"
+        / "fixtures"
+        / "scheduleActiveCases.json"
+    ).read_text(encoding="utf-8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", _ACTIVE_CASES, ids=lambda case: str(case["name"]))
+def test_the_badge_rule_matches_the_table_the_tab_is_held_to(case: dict[str, Any]) -> None:
+    assert (
+        counts_as_active(
+            enabled=case["enabled"],
+            approval_state=case["approval_state"],
+            last_outcome=case["last_outcome"],
+        )
+        is case["active"]
+    )
+
+
+async def test_summary_counts_each_project_and_leaves_out_what_is_off(tmp_path: Path) -> None:
+    """A paused or finished schedule is a record, and a badge is not a count of records."""
+    store = ScheduleStore(tmp_path / "mux.db")
+    try:
+        spec = parse_spec(definition())
+        armed = await store.create(
+            project_id="p1", project_root=str(tmp_path), spec=spec, next_fire_at=time.time() + 60
+        )
+        paused = await store.create(
+            project_id="p1", project_root=str(tmp_path), spec=spec, next_fire_at=None
+        )
+        await store.set_enabled(str(paused["id"]), False, next_fire_at=None, reason="paused")
+        # An agent's request is waiting on a person, so it counts while it waits.
+        await store.create(
+            project_id="p2",
+            project_root=str(tmp_path),
+            spec=spec,
+            next_fire_at=None,
+            enabled=False,
+            disabled_reason=DISABLED_AWAITING_APPROVAL,
+            approval_state=APPROVAL_PENDING,
+        )
+        assert await store.project_counts() == {
+            "p1": {"total": 2, "active": 1},
+            "p2": {"total": 1, "active": 1},
+        }
+        # Pausing the last armed one empties the count without emptying the Project.
+        await store.set_enabled(str(armed["id"]), False, next_fire_at=None, reason="paused")
+        assert (await store.project_counts())["p1"] == {"total": 2, "active": 0}
+    finally:
+        store.close()
+
+
+async def test_summary_route_answers_for_every_project_at_once(app_and_spawns) -> None:  # type: ignore[no-untyped-def]
+    app, _ = app_and_spawns
+    async with TestClient(TestServer(app)) as client:
+        # No schedules is an empty map, not a row of zeroes per Project.
+        assert await (await client.get("/api/schedules/summary")).json() == {"projects": {}}
+        row = await (await client.post("/api/projects/p1/schedules", json=definition())).json()
+        await client.post("/api/projects/p1/schedules", json=definition(label="Second"))
+        await client.patch(f"/api/schedules/{row['id']}", json={"enabled": False})
+        payload = await (await client.get("/api/schedules/summary")).json()
+        assert payload == {"projects": {"p1": {"total": 2, "active": 1}}}
+
+
+async def test_the_summary_path_is_not_read_as_a_schedule_id() -> None:
+    # `/api/schedules/{schedule_id}` matches this path too, and answers PATCH and DELETE.
+    # The literal has to win for GET in the route table the daemon actually registers.
+    app = web.Application()
+    app.add_routes(ROUTES)
+    match = await app.router.resolve(make_mocked_request("GET", "/api/schedules/summary"))
+    assert match.handler is schedule_summary
 
 
 def resume_definition(**overrides: Any) -> dict[str, Any]:

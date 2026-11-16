@@ -78,6 +78,48 @@ test('nothing acts on a body the daemon has not got yet', () => {
   assert.match(send, /saved\?\.revision \?\? message\.revision/)
 })
 
+test('send is one press, and the press carries the override', () => {
+  // The two-step - ask, be refused, press `Send anyway` - taught people to click through a
+  // refusal rather than read it, and moved the list under the pointer while it did. A
+  // person pressing Send has the target's readiness on screen above the list; the daemon
+  // still refuses what no person may override, whatever the request carries.
+  const send = queuePane.slice(
+    queuePane.indexOf('const send = async'),
+    queuePane.indexOf('const retire = async'),
+  )
+  assert.match(send, /confirm: true,/)
+  assert.doesNotMatch(send, /confirm: false|confirm,/)
+  // One call site, so there is no second path that asks first.
+  assert.equal(queuePane.split('sendQueueMessage(').length - 1, 1)
+  assert.ok(!queuePane.includes('confirmId'), 'no row may be waiting on a confirmation')
+  assert.ok(!queuePane.includes('queue-send-confirm'))
+  // The button is never disabled by the advisory verdict - only while its own row is busy.
+  const button = queuePane.slice(queuePane.indexOf('class={`queue-send$'), queuePane.indexOf('class="queue-arm"'))
+  assert.match(button, /disabled=\{busy\}/)
+  assert.doesNotMatch(button, /disabled=\{[^}]*(verdict|advice|readiness)/)
+})
+
+test('nothing the pane reports is drawn in the flow above the list', () => {
+  // A paragraph between the header and the list pushed every row down the moment it
+  // appeared - including the row whose button had just been pressed.
+  const css = src('style.css')
+  assert.ok(!queuePane.includes('queue-pane-error'))
+  assert.ok(!css.includes('.queue-pane-error'))
+  const list = queuePane.indexOf('<ul class={`queue-list')
+  const listEnd = queuePane.indexOf('</ul>', list)
+  const notice = queuePane.indexOf('class={`queue-notice queue-notice-${notice.tone}`}')
+  assert.ok(list > 0 && listEnd > list)
+  assert.ok(notice > listEnd, 'the notice is drawn after the list, not before it')
+  assert.match(css, /\.queue-notice\{[^}]*position:absolute/)
+  // The readiness strip is one line for the same reason; the rest of what it knows is a
+  // detail drawn over the list.
+  assert.match(css, /\.queue-readiness-detail\{[^}]*position:absolute/)
+  assert.match(css, /\.queue-readiness-summary\{[^}]*white-space:nowrap/)
+  for (const gone of ['queue-readiness-clears', 'queue-readiness-protected', 'queue-readiness-also']) {
+    assert.ok(!queuePane.includes(gone), `${gone} was a paragraph in the strip's flow`)
+  }
+})
+
 test('leaving the pane saves the open editor instead of dropping it', () => {
   // Moving focus to another session retargets the whole pane and unmounts this one; the
   // drawer being swiped shut does the same. Neither is a decision to discard anything.
