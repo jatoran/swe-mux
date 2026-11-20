@@ -483,6 +483,25 @@ def _string_list(value: Any, label: str, *, maximum: int = 50) -> tuple[str, ...
     return cleaned
 
 
+def _optional_flag(args: dict[str, Any], key: str) -> bool:
+    """A boolean argument that is off unless the caller turned it on.
+
+    `bool(value)` is the wrong reading: `swemux agent call` sends `key=value`
+    pairs as strings, so `watch=false` arrives as the truthy string "false" and
+    would switch on the very thing the caller declined. Absent or null is off,
+    a JSON boolean is taken as given, the two spellings a string transport
+    produces are accepted, and anything else is refused rather than guessed.
+    """
+    value = args.get(key)
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in {"true", "false"}:
+        return value.strip().lower() == "true"
+    raise ValueError(f"{key} must be true or false when given, got {value!r}")
+
+
 def _query_signature(payload: dict[str, Any]) -> str:
     encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()[:20]
@@ -828,7 +847,7 @@ TOOLS: list[dict[str, Any]] = [
             "an inert draft into the Fleet Queue and a person decides. A Project "
             "an operator has granted agent spawn creates the session directly "
             "instead, inside a per-origin budget, and the result carries its live "
-            "session id - watch it with get_session/read_transcript and end it "
+            "session id - check on it with get_session/read_transcript and end it "
             "with end_session when its work is done. Use it when work should "
             "continue in a separate session, and only when a human asked for it. "
             "The session belongs to your Project unless you name another one."
@@ -875,11 +894,16 @@ TOOLS: list[dict[str, Any]] = [
                 "reason": {"type": "string", "description": "Why a separate session is warranted"},
                 "watch": {
                     "type": "boolean",
+                    "default": False,
                     "description": (
-                        "Also arm a one-shot settle watch on the new session, so "
-                        "exactly one notice enters YOUR prompt queue when it "
-                        "stops working, ends, or the watch times out - the same "
-                        "notice watch_session would arm, without a second call. "
+                        "Off by default; leave it out unless you will act on the "
+                        "new session's outcome. True also arms a one-shot settle "
+                        "watch, so exactly one notice enters YOUR prompt queue "
+                        "when the session stops working, ends, or the watch times "
+                        "out - the same notice watch_session would arm. That "
+                        "notice costs you a turn, so do not set it for "
+                        "fire-and-forget work, or when the person who asked "
+                        "for the spawn said not to watch it. "
                         "On the draft path the watch arms only if a human "
                         "approves the spawn, and only if your conversation has "
                         "not rolled over by then. A watch that cannot be armed "
@@ -5413,7 +5437,7 @@ class McpService:
             raise ValueError(
                 'pane must be "split_horizontal" or "split_vertical" when given'
             )
-        watch = bool(args.get("watch"))
+        watch = _optional_flag(args, "watch")
         watch_timeout = args.get("watch_timeout_minutes")
         if self.session_control is not None:
             result = await self.session_control.spawn(

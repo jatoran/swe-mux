@@ -97,6 +97,9 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   This applies to every menu opened by a long press.
 - **The address bar now follows a selection made while an overlay was open.**
   Choosing a Project or session from the sidebar search, the palette or another overlay selected it, but closing the overlay put the previous Project back in the URL, so a reload or a copied link opened the wrong view.
+- **An agent that declines a watch on a session it spawns no longer gets one.**
+  `swemux agent call request_spawn ... watch=false` sends `false` as text, and `request_spawn` read any non-empty text as yes, so it armed the watch anyway and the agent later received a notice it had not asked for.
+  `watch` now takes only true or false and refuses anything else before spawning, and the tool now tells agents that watching is off unless they ask and that they should leave it off for work they will not follow up.
 
 ## [0.4.2] - 2026-11-06
 

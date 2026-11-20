@@ -2083,6 +2083,61 @@ async def test_a_drafted_spawn_reports_the_watch_as_pending() -> None:
 
 
 @pytest.mark.asyncio
+async def test_request_spawn_arms_no_watch_unless_asked() -> None:
+    """Watching is opt-in: the schema says so, and a spawn that leaves the
+    field out arms nothing and tells the spawn path nothing was deferred."""
+    from swe_mux.mcp import TOOLS
+
+    schema = next(tool for tool in TOOLS if tool["name"] == "request_spawn")["inputSchema"]
+    assert schema["properties"]["watch"]["default"] is False
+
+    caller = live_session("s1", token="tok")
+    control = SpawnControlStub()
+    watch = AwaitStub()
+    service = service_for(caller)
+    service.session_control = control
+    service.session_watch = watch
+    result = await service.request_spawn(caller, {"prompt": "go"})
+    assert result["status"] == "spawned"
+    assert "watch" not in result
+    assert watch.calls == []
+    assert control.calls[0]["watch"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("value", "armed"), [("false", False), ("False", False), ("true", True), (False, False)]
+)
+async def test_request_spawn_reads_watch_as_a_flag_not_as_truthiness(
+    value: Any, armed: bool
+) -> None:
+    """`swemux agent call request_spawn watch=false` sends the string "false",
+    which `bool()` reads as true; declining a watch must not arm one."""
+    caller = live_session("s1", token="tok")
+    control = SpawnControlStub()
+    watch = AwaitStub()
+    service = service_for(caller)
+    service.session_control = control
+    service.session_watch = watch
+    result = await service.request_spawn(caller, {"prompt": "go", "watch": value})
+    assert ("watch" in result) is armed
+    assert bool(watch.calls) is armed
+    assert control.calls[0]["watch"] is armed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", ["yes", "", 1, "0"])
+async def test_request_spawn_refuses_a_watch_value_that_is_not_a_flag(value: Any) -> None:
+    caller = live_session("s1", token="tok")
+    control = SpawnControlStub()
+    service = service_for(caller)
+    service.session_control = control
+    with pytest.raises(ValueError, match="watch must be true or false"):
+        await service.request_spawn(caller, {"prompt": "go", "watch": value})
+    assert control.calls == []
+
+
+@pytest.mark.asyncio
 async def test_request_spawn_refuses_an_unknown_pane_hint() -> None:
     caller = live_session("s1", token="tok")
     service = service_for(caller)
