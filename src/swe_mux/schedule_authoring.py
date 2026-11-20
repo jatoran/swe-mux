@@ -47,6 +47,7 @@ from datetime import datetime
 from typing import Any
 
 from .harness import is_agent_harness
+from .mcp_contract import tool_flag
 from .project_scope import resolve_project_scope
 from .prompt_queue import QueueError
 from .schedule_store import (
@@ -311,7 +312,7 @@ class ScheduleAuthoringService:
         Every refusal is a typed `QueueError` whose message names the next call that
         would work, because the caller is an agent that will act on the text.
         """
-        dry_run = bool(args.get("dry_run"))
+        dry_run = tool_flag(args, "dry_run")
         now = self._clock()
         if not bool(getattr(self.config, "scheduled_runs_enabled", True)):
             raise QueueError(
@@ -480,8 +481,8 @@ class ScheduleAuthoringService:
     async def list_for_agent(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         """`mux.list_schedules`: what is scheduled in a scope, and what the rules are."""
         scope = resolve_project_scope(args.get("project"), caller.record, self.projects)
-        mine = bool(args.get("mine"))
-        include_inactive = bool(args.get("include_inactive"))
+        mine = tool_flag(args, "mine")
+        include_inactive = tool_flag(args, "include_inactive")
         limit = max(1, min(int(args.get("limit") or DEFAULT_LIST_LIMIT), MAX_LIST_LIMIT))
         now = self._clock()
         rows = await self.store.list_schedules(None if scope.fleet else scope.project_id or None)
@@ -721,7 +722,7 @@ class ScheduleAuthoringService:
             # A one-off an agent parks is something it is waiting on, so a laptop that
             # was asleep at the time should still run it when it wakes. A recurring one
             # simply waits for its next window, the way a person's does by default.
-            "catch_up": bool(args.get("catch_up", not recurring)),
+            "catch_up": tool_flag(args, "catch_up", default=not recurring),
             "session_name": str(args.get("name") or "").strip()[:80],
             "daily_run_cap": args.get("daily_run_cap") or 0,
         }

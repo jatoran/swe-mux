@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 READ_TOOL_NAMES = (
     "list_sessions",
     "get_session",
@@ -194,3 +197,23 @@ def claude_read_permissions() -> list[str]:
     return [
         f"mcp__mux__{name}" for name in (*READ_TOOL_NAMES, *CONFIGURATOR_READ_TOOL_NAMES)
     ]
+
+
+def tool_flag(args: Mapping[str, Any], key: str, default: bool = False) -> bool:
+    """Read a boolean tool argument as the flag the schema declares it to be.
+
+    `bool(value)` is the wrong reading: `swemux agent call` sends `key=value`
+    pairs as strings, so `dry_run=false` arrives as the truthy string "false"
+    and would switch on the very thing the caller declined. Absent or null takes
+    `default`, a JSON boolean is taken as given, the two spellings a string
+    transport produces are accepted, and anything else is a `ValueError` - the
+    dispatcher's invalid-params answer - rather than a guess.
+    """
+    value = args.get(key)
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in {"true", "false"}:
+        return value.strip().lower() == "true"
+    raise ValueError(f"{key} must be true or false when given, got {value!r}")

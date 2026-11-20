@@ -1117,10 +1117,10 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       <div class="relgroups">
         <div><span class="k">Added</span> <span class="sep">6 entries</span></div>
         <div><span class="k">Changed</span> <span class="sep">12 entries</span></div>
-        <div><span class="k">Fixed</span> <span class="sep">4 entries</span></div>
+        <div><span class="k">Fixed</span> <span class="sep">5 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 22 entries</summary>
+        <summary>all 23 entries</summary>
         <div class="changetype">Added</div>
         <ul class="bullets">
           <li><span><b>Agents can now schedule runs themselves, through three new mux MCP tools.</b> <code>request_schedule</code> sets up a one-off or recurring run in any Project, starting a new session or resuming a conversation (including the agent's own, so "continue this tomorrow morning" works), <code>list_schedules</code> shows them, and <code>cancel_schedule</code> withdraws one. An agent's schedule may be anything yours may be: any trigger, with or without an end date, and the agent chooses whether a run is skipped while the session the previous one started is still open. Every agent schedule names the session that wrote it and is checked against its Project's authority again every time it fires, and an hourly limit on requests per session stops an agent stuck in a loop. A new per-Project authority, <b>Agent schedules</b> (<code>schedule_grant</code>), decides whether agents' schedules arm directly, which is the default, or wait for your approval in the Fleet Queue. It only takes effect where the Project has scheduled runs switched on; otherwise every agent schedule waits for your approval.</span></li>
@@ -1152,7 +1152,8 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
           <li><span><b>All projects in the Schedule tab now stays selected.</b> Choosing it snapped straight back to the current Project, so schedules in other Projects could not be listed together.</span></li>
           <li><span><b>Long-pressing on a phone can no longer press a menu row by itself.</b> A menu opens under your finger, so lifting that finger could immediately run whichever row it had landed on, most often Rename on a Project low on the screen. This applies to every menu opened by a long press.</span></li>
           <li><span><b>The address bar now follows a selection made while an overlay was open.</b> Choosing a Project or session from the sidebar search, the palette or another overlay selected it, but closing the overlay put the previous Project back in the URL, so a reload or a copied link opened the wrong view.</span></li>
-          <li><span><b>An agent that declines a watch on a session it spawns no longer gets one.</b> <code>swemux agent call request_spawn ... watch=false</code> sends <code>false</code> as text, and <code>request_spawn</code> read any non-empty text as yes, so it armed the watch anyway and the agent later received a notice it had not asked for. <code>watch</code> now takes only true or false and refuses anything else before spawning, and the tool now tells agents that watching is off unless they ask and that they should leave it off for work they will not follow up.</span></li>
+          <li><span><b>An agent that says <code>false</code> to a yes/no option of a mux tool now gets false.</b> <code>swemux agent call</code> sends <code>key=value</code> as text, and the tools read any non-empty text as yes. So <code>notify ... dry_run=false</code> only rehearsed the message instead of sending it, <code>request_spawn ... watch=false</code> armed a watch the agent had declined, and <code>request_land ... report_success=false</code> reported anyway; the same held for every other yes/no option of the mux tools, including <code>request_schedule</code>'s <code>catch_up</code>. Each one now takes only true or false and refuses anything else before acting.</span></li>
+          <li><span><b><code>request_spawn</code> now tells agents that watching the new session is off unless they ask</b>, and to leave it off for work they will not follow up, so a spawned session no longer brings back a notice nobody wanted.</span></li>
         </ul>
       </details>
     </div>

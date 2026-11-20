@@ -405,7 +405,7 @@ name or id. `notify` also accepts `"Project name/session name"` as its `target`.
 `request_spawn` refuses `"fleet"`.
 
 `request_spawn`'s `watch` is off unless passed (schema `default: false`), and the tool text tells agents to leave it out for fire-and-forget work, because an unwanted settle notice still costs the requester a turn.
-It is read as a strict flag: the `"false"` string from `swemux agent call` arms nothing, and any value other than a boolean or `"true"`/`"false"` is refused before anything spawns.
+It and `notify`'s `dry_run` are read as strict flags (`mux-mcp.md`, "Boolean arguments"): the `"false"` string from `swemux agent call` means false, and any value other than a boolean or `"true"`/`"false"` is refused before the tool acts.
 The settle watch itself is described in `mux-mcp.md` ("Session-settle watches").
 
 ## Configuration

@@ -78,6 +78,7 @@ from .mcp_contract import (
     CONFIGURATOR_WRITE_TOOL_NAMES,
     READ_TOOL_NAMES,
     WRITE_TOOL_NAMES,
+    tool_flag,
 )
 from .project_actions import project_actions_schema
 from .project_files import (
@@ -481,25 +482,6 @@ def _string_list(value: Any, label: str, *, maximum: int = 50) -> tuple[str, ...
     if len(cleaned) > maximum:
         raise ValueError(f"{label} accepts at most {maximum} values")
     return cleaned
-
-
-def _optional_flag(args: dict[str, Any], key: str) -> bool:
-    """A boolean argument that is off unless the caller turned it on.
-
-    `bool(value)` is the wrong reading: `swemux agent call` sends `key=value`
-    pairs as strings, so `watch=false` arrives as the truthy string "false" and
-    would switch on the very thing the caller declined. Absent or null is off,
-    a JSON boolean is taken as given, the two spellings a string transport
-    produces are accepted, and anything else is refused rather than guessed.
-    """
-    value = args.get(key)
-    if value is None:
-        return False
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str) and value.strip().lower() in {"true", "false"}:
-        return value.strip().lower() == "true"
-    raise ValueError(f"{key} must be true or false when given, got {value!r}")
 
 
 def _query_signature(payload: dict[str, Any]) -> str:
@@ -2819,7 +2801,7 @@ class McpService:
     async def list_sessions(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         scope = self._requested_scope(caller, args)
         limit = max(1, min(int(args.get("limit") or 25), LIST_MAX_SESSIONS))
-        include_ended = bool(args.get("include_ended"))
+        include_ended = tool_flag(args, "include_ended")
         query = str(args.get("query") or "").strip().casefold()
         after: tuple[int, str, str] | None = None
         if args.get("cursor"):
@@ -3349,7 +3331,7 @@ class McpService:
         direction = str(args.get("from") or (cursor or {}).get("from") or "tail")
         if direction not in {"head", "tail"}:
             raise ValueError("from must be head or tail")
-        include_system = bool(args.get("include_system", False))
+        include_system = tool_flag(args, "include_system")
         max_output_bytes = max(
             1024,
             min(
@@ -3984,7 +3966,7 @@ class McpService:
             **self._covered_projects(projects, truncated),
             **self._scope_envelope(scope),
         }
-        if args.get("include_schema"):
+        if tool_flag(args, "include_schema"):
             result["schema"] = project_actions_schema()
         return result
 
@@ -4861,17 +4843,17 @@ class McpService:
                 SCAN_RECORDS_MAX_LIMIT,
             ),
         )
-        newest_first = not bool(args.get("oldest_first", False))
+        newest_first = not tool_flag(args, "oldest_first")
         rows = await self.automation_store.scan_records(
             session_id=session_id,
             since_t1=_parse_time_bound(args.get("since_t1"), "since_t1"),
             until_t1=_parse_time_bound(args.get("until_t1"), "until_t1"),
             exclude_triggers=(
-                sorted(HEARTBEAT_TRIGGERS) if args.get("exclude_heartbeat") else None
+                sorted(HEARTBEAT_TRIGGERS) if tool_flag(args, "exclude_heartbeat") else None
             ),
             work_phase=work_phase,
             approach_status=approach_status,
-            blocked_only=bool(args.get("blocked_only", False)),
+            blocked_only=tool_flag(args, "blocked_only"),
             target_fragment=str(args.get("target") or "") or None,
             newest_first=newest_first,
             limit=limit,
@@ -5361,7 +5343,7 @@ class McpService:
         not authority (`CONTROL_PLANE_ROADMAP.md` §7.1). The sender is the
         token's session; there is no sender argument to forge.
         """
-        dry_run = bool(args.get("dry_run"))
+        dry_run = tool_flag(args, "dry_run")
         # Optional, and absent means the install's `agent_message_default_delivery`
         # - mid-turn unless the operator changed it (2026-11-08). It was required
         # from 2026-08-30 so senders would weigh *when* to land, and they weighed
@@ -5437,7 +5419,7 @@ class McpService:
             raise ValueError(
                 'pane must be "split_horizontal" or "split_vertical" when given'
             )
-        watch = _optional_flag(args, "watch")
+        watch = tool_flag(args, "watch")
         watch_timeout = args.get("watch_timeout_minutes")
         if self.session_control is not None:
             result = await self.session_control.spawn(
@@ -5682,7 +5664,7 @@ class McpService:
                 reason=str(args.get("reason") or ""),
                 # Only `request_land` offers it; a verify-only pass already reports,
                 # and its schema refuses the key rather than accepting a no-op.
-                report_success=bool(args.get("report_success")),
+                report_success=tool_flag(args, "report_success"),
             )
         except LandRefusal as refusal:
             # The service's refusals are the ordinary answers here — the branch is

@@ -97,9 +97,11 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   This applies to every menu opened by a long press.
 - **The address bar now follows a selection made while an overlay was open.**
   Choosing a Project or session from the sidebar search, the palette or another overlay selected it, but closing the overlay put the previous Project back in the URL, so a reload or a copied link opened the wrong view.
-- **An agent that declines a watch on a session it spawns no longer gets one.**
-  `swemux agent call request_spawn ... watch=false` sends `false` as text, and `request_spawn` read any non-empty text as yes, so it armed the watch anyway and the agent later received a notice it had not asked for.
-  `watch` now takes only true or false and refuses anything else before spawning, and the tool now tells agents that watching is off unless they ask and that they should leave it off for work they will not follow up.
+- **An agent that says `false` to a yes/no option of a mux tool now gets false.**
+  `swemux agent call` sends `key=value` as text, and the tools read any non-empty text as yes.
+  So `notify ... dry_run=false` only rehearsed the message instead of sending it, `request_spawn ... watch=false` armed a watch the agent had declined, and `request_land ... report_success=false` reported anyway; the same held for every other yes/no option of the mux tools, including `request_schedule`'s `catch_up`.
+  Each one now takes only true or false and refuses anything else before acting.
+- **`request_spawn` now tells agents that watching the new session is off unless they ask**, and to leave it off for work they will not follow up, so a spawned session no longer brings back a notice nobody wanted.
 
 ## [0.4.2] - 2026-11-06
 

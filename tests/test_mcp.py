@@ -1623,6 +1623,12 @@ async def test_request_land_can_ask_to_be_told_it_landed(
         caller, "request_land", {"report_success": True}
     )
     assert land.calls[0]["report_success"] is True
+    # `swemux agent call request_land report_success=false` sends text; declining
+    # the report must not turn it on.
+    await _land_service(caller, land).dispatch_tool(
+        caller, "request_land", {"report_success": "false"}
+    )
+    assert land.calls[1]["report_success"] is False
 
     schema = next(item for item in TOOLS if item["name"] == "request_land")["inputSchema"]
     assert schema["properties"]["report_success"]["type"] == "boolean"
@@ -2102,6 +2108,84 @@ async def test_request_spawn_arms_no_watch_unless_asked() -> None:
     assert "watch" not in result
     assert watch.calls == []
     assert control.calls[0]["watch"] is False
+
+
+@pytest.mark.parametrize(
+    ("value", "default", "expected"),
+    [
+        (None, False, False),
+        (None, True, True),
+        (True, False, True),
+        (False, True, False),
+        ("true", False, True),
+        (" TRUE ", False, True),
+        ("false", True, False),
+        ("False", True, False),
+    ],
+)
+def test_tool_flag_reads_booleans_and_the_cli_spellings(
+    value: Any, default: bool, expected: bool
+) -> None:
+    """Every boolean a mux tool takes is read through this one parser, because
+    `swemux agent call` sends `key=value` as text and `bool("false")` is true."""
+    from swe_mux.mcp_contract import tool_flag
+
+    args = {} if value is None else {"flag": value}
+    assert tool_flag(args, "flag", default=default) is expected
+
+
+@pytest.mark.parametrize("value", ["yes", "", "0", "1", 0, 1, [], {}])
+def test_tool_flag_refuses_what_is_not_a_flag(value: Any) -> None:
+    from swe_mux.mcp_contract import tool_flag
+
+    with pytest.raises(ValueError, match="flag must be true or false"):
+        tool_flag({"flag": value}, "flag")
+
+
+def test_no_mux_tool_reads_a_boolean_argument_by_truthiness() -> None:
+    """A new boolean read with `bool(args.get(...))` reintroduces the
+    `"false"`-is-true bug on the CLI transport; this keeps the parser the only
+    reading."""
+    import re
+    from pathlib import Path
+
+    import swe_mux
+
+    root = Path(swe_mux.__file__).parent
+    pattern = re.compile(r"bool\(\s*args\.get\(")
+    offenders = [
+        f"{name}:{number}"
+        for name in ("mcp.py", "schedule_authoring.py")
+        for number, line in enumerate(
+            (root / name).read_text(encoding="utf-8").splitlines(), start=1
+        )
+        if pattern.search(line)
+    ]
+    assert offenders == []
+
+
+@pytest.mark.asyncio
+async def test_notify_dry_run_false_as_text_really_sends() -> None:
+    """`swemux agent call notify ... dry_run=false` must send, not rehearse."""
+    caller = live_session("s1", token="tok")
+    service = service_for(caller)
+    seen: list[bool] = []
+
+    class MessagingStub:
+        async def notify(self, _caller: Any, **kwargs: Any) -> dict[str, Any]:
+            seen.append(kwargs["dry_run"])
+            return {"state": "pending"}
+
+    async def resolve_target(_caller: Any, target: str, project: str) -> tuple[str, str]:
+        return target, project
+
+    service._messaging = MessagingStub  # type: ignore[method-assign,assignment]
+    service._notify_target = resolve_target  # type: ignore[method-assign]
+    await service.notify(caller, {"target": "s2", "body": "hi", "dry_run": "false"})
+    await service.notify(caller, {"target": "s2", "body": "hi", "dry_run": "true"})
+    assert seen == [False, True]
+    # Only the real send counts as a write.
+    assert service.writes == 1
 
 
 @pytest.mark.asyncio
