@@ -130,6 +130,10 @@ export interface HarnessDescriptor {
    *  submitting it. Absent from older daemon payloads; a missing value defaults
    *  to ESC+CR, which is what mux sent every agent before the field existed. */
   composer_newline?: string
+  /** What to send for Ctrl+Backspace (delete the previous word). Empty or absent
+   *  means send what xterm sends (BS), which is what every harness was given
+   *  before the field existed. */
+  composer_word_erase?: string
   /** Whether this CLI reads a bracketed paste whose FIRST character is a newline
    *  as Enter. Absent means "not declared", which is read as false - the bytes
    *  mux has always sent. */
@@ -350,6 +354,17 @@ export const DEFAULT_COMPOSER_NEWLINE = '\x1b\r'
 /** The key sequence that inserts a newline into this CLI's composer. */
 export const composerNewline = (name: string | undefined): string =>
   harnessDescriptor(name)?.composer_newline || DEFAULT_COMPOSER_NEWLINE
+
+/**
+ * What Ctrl+Backspace sends to this CLI, or '' to leave xterm's own byte alone.
+ *
+ * xterm encodes Ctrl+Backspace as a bare BS, which agy reads as a one-character
+ * backspace (measured against agy 1.5.13), so a harness that needs another key
+ * declares it. Nothing is assumed for an undeclared harness: it keeps the bytes it
+ * has always been sent.
+ */
+export const composerWordErase = (name: string | undefined): string =>
+  harnessDescriptor(name)?.composer_word_erase || ''
 
 /**
  * Whether a bracketed paste beginning with a newline submits this CLI's composer.

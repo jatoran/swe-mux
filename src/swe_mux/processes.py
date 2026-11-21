@@ -2941,7 +2941,7 @@ class PreviewRegistry:
         self._conflicts_logged: dict[str, tuple[tuple[int, ...], int | None]] = {}
         # (session id, pid, port) already logged as an agent CLI's own listener, so
         # the skip is recorded once per listener rather than on every poll.
-        self._harness_listeners_logged: set[tuple[str, int, int]] = set()
+        self._agent_cli_listeners_logged: set[tuple[str, int, int]] = set()
         # The loopback ports swe-mux itself serves on - the daemon's own port and
         # whatever its infrastructure (supervisor, desktop WebView2) listens on. A
         # callable because the infrastructure half is only known after sampling.
@@ -2953,30 +2953,47 @@ class PreviewRegistry:
             self._restore(store)
 
     @staticmethod
-    def harness_process_pids(session: Any) -> frozenset[int]:
-        """The agent CLI's own processes in this session, whose ports are never probed.
+    def agent_cli_process(session: Any, process: dict[str, Any]) -> tuple[str, str] | None:
+        """`(harness, signal)` when this process is an agent CLI itself, else None.
 
-        An agent CLI listens for its own plumbing - agy runs two local HTTPS servers
-        for its language server - and a preview probe is a plaintext `GET /`. Go's
-        HTTPS server logs every such request to stderr, which is the agent's own
-        terminal, so each probe wrote a line into agy's screen and wrecked the
-        frame it was drawing; the retry backoff repeated it at 5, 10, 20, 40, 80 and
-        160 seconds and then every 5 minutes for the pane's life (measured
-        2026-11-21: the daemon was the only client of those ports). Nothing an agent
-        CLI serves itself is a page anyone previews; what an agent starts - a dev
-        server, a static file server - is a child process and is still probed.
+        An agent CLI's own ports are never probed. They are its plumbing - agy runs
+        two local HTTPS servers for its language server - and a preview probe is a
+        plaintext `GET /`. Go's HTTPS server logs every such request to stderr,
+        which is the agent's own terminal, so each probe wrote a line into agy's
+        screen and wrecked the frame it was drawing; the retry backoff repeated it at
+        5, 10, 20, 40, 80 and 160 seconds and then every 5 minutes for the pane's life
+        (measured 2026-11-21: the daemon was the only client of those ports). Nothing
+        an agent CLI serves itself is a page anyone previews; what an agent starts -
+        a dev server, a static file server - is a child process and is still probed.
 
-        The session's root pid counts only for an agent session, where it is the
-        CLI or its launcher; a task or shell session's root may be the server itself.
+        Three signals, any one sufficient, because the CLI is not always the root:
+        an agent session's root pid, the pid the launch shim reported (which is also
+        what covers an agent started from a shell pane), and the registry's own
+        reading of the command line (`harness_for_command`), which covers an agent
+        CLI run anywhere in a session's tree with no report at all - an agent
+        launching another headless, or a shim-less launch. A task or shell
+        session's root is never assumed, since there the root may be the server.
         """
-        from .harness import is_agent_harness
+        from .harness import harness_for_command, is_agent_harness
         from .session import agent_process_pid
 
         record = getattr(session, "record", None)
-        if not is_agent_harness(getattr(record, "backend", None)):
-            return frozenset()
-        candidates = (getattr(record, "pid", None), agent_process_pid(session))
-        return frozenset(pid for pid in candidates if isinstance(pid, int) and pid > 0)
+        backend = getattr(record, "backend", None)
+        pid = process.get("pid")
+        if isinstance(pid, int) and pid > 0:
+            if is_agent_harness(backend) and pid == getattr(record, "pid", None):
+                return str(backend), "session_root"
+            if pid == agent_process_pid(session):
+                return str(backend), "shim_report"
+        executable = str(process.get("executable") or "")
+        # `command` is the argv joined by spaces, so the entry script of a CLI run
+        # through Node is one of its first few tokens rather than a parsed argv[1].
+        tokens = str(process.get("command") or "").split()[1:6]
+        for candidate in tokens or [""]:
+            harness = harness_for_command(executable, (candidate,))
+            if harness is not None:
+                return harness, "command"
+        return None
 
     def reserved_ports(self) -> frozenset[int]:
         """Loopback ports that belong to swe-mux and can never be a Preview destination."""
@@ -3222,10 +3239,10 @@ class PreviewRegistry:
             if session is None:
                 continue
             endpoints: dict[tuple[str, int], tuple[str, str, str, bool]] = {}
-            harness_pids = self.harness_process_pids(session)
             for process in group.get("processes", []):
-                if process.get("pid") in harness_pids:
-                    self._note_harness_listeners(session, process)
+                agent_cli = self.agent_cli_process(session, process)
+                if agent_cli is not None:
+                    self._note_agent_cli_listeners(session, process, *agent_cli)
                     continue
                 for listener in process.get("listeners", []):
                     if listener.get("loopback") is not True:
@@ -3323,21 +3340,24 @@ class PreviewRegistry:
         if probe_targets:
             await asyncio.gather(*(classify(item, url) for item, url in probe_targets))
 
-    def _note_harness_listeners(self, session: Any, process: dict[str, Any]) -> None:
+    def _note_agent_cli_listeners(
+        self, session: Any, process: dict[str, Any], harness: str, signal: str
+    ) -> None:
         """Log, once per listener, that an agent CLI's own port was not probed."""
         session_id = str(getattr(session.record, "id", "") or "")
         pid = int(process.get("pid") or 0)
         for listener in process.get("listeners", []):
             port = int(listener.get("port") or 0)
             key = (session_id, pid, port)
-            if not port or key in self._harness_listeners_logged:
+            if not port or key in self._agent_cli_listeners_logged:
                 continue
-            self._harness_listeners_logged.add(key)
+            self._agent_cli_listeners_logged.add(key)
             log.info(
-                "preview detection skips agent CLI listener session_id=%s backend=%s pid=%s "
-                "host=%s port=%s",
+                "preview detection skips agent CLI listener session_id=%s harness=%s "
+                "signal=%s pid=%s host=%s port=%s",
                 session_id,
-                getattr(session.record, "backend", None),
+                harness,
+                signal,
                 pid,
                 listener.get("host"),
                 port,

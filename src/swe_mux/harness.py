@@ -738,6 +738,17 @@ class HarnessDescriptor:
     # codex are measured, and a later measurement changes one row here rather than
     # anything downstream.
     composer_newline: str
+    # What the browser sends for Ctrl+Backspace, the delete-previous-word key.
+    #
+    # xterm.js encodes Ctrl+Backspace as a bare BS (0x08), which a CLI may read as an
+    # ordinary one-character backspace. Measured 2026-11-21 against agy 1.5.13 over a
+    # real ConPTY, on `alpha beta gamma`: BS removed one character, while Ctrl+W
+    # (0x17) and Alt+Backspace (ESC DEL) each removed the last word. agy declares
+    # Ctrl+W, a single byte, rather than ESC DEL, whose ESC is agy's cancel key if the
+    # pair were ever split. Empty means "send what xterm sends", which is the bytes
+    # every harness was given before this field existed and is the only honest
+    # value for a CLI nobody has measured.
+    composer_word_erase: str
     # Whether this CLI reads a bracketed paste whose *first* character is a
     # newline as Enter, submitting whatever the composer already held.
     #
@@ -1342,6 +1353,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         app_tail_reset="submit",
         composer_clear_keys="",
         composer_newline="\x1b\r",
+        composer_word_erase="",
         paste_leading_newline_submits=False,
         paste_submit_settle_seconds=0.18,
         paste_submit_settle_per_kib_seconds=0.08,
@@ -1499,6 +1511,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         app_tail_reset="none",
         composer_clear_keys="",
         composer_newline="\x1b\r",
+        composer_word_erase="",
         paste_leading_newline_submits=True,
         paste_submit_settle_seconds=0.6,
         paste_submit_settle_per_kib_seconds=0.25,
@@ -1614,6 +1627,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         app_tail_reset="none",
         composer_clear_keys="",
         composer_newline="\x1b\r",
+        composer_word_erase="",
         paste_leading_newline_submits=False,
         paste_submit_settle_seconds=0.18,
         paste_submit_settle_per_kib_seconds=0.08,
@@ -1734,6 +1748,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         app_tail_reset="none",
         composer_clear_keys="",
         composer_newline="\x1b\r",
+        composer_word_erase="",
         paste_leading_newline_submits=False,
         paste_submit_settle_seconds=0.18,
         paste_submit_settle_per_kib_seconds=0.08,
@@ -1872,6 +1887,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         app_tail_reset="none",
         composer_clear_keys="",
         composer_newline="\x1b\r",
+        composer_word_erase="",
         paste_leading_newline_submits=False,
         paste_submit_settle_seconds=0.18,
         paste_submit_settle_per_kib_seconds=0.08,
@@ -2015,6 +2031,8 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         # Measured 2026-11-20: ESC+CR put a newline into the draft
         # (`line-one\nline-two` reached the PreInvocation hook as one prompt).
         composer_newline="\x1b\r",
+        # Measured: BS is a one-character backspace here; Ctrl+W erases a word.
+        composer_word_erase="\x17",
         paste_leading_newline_submits=False,
         paste_submit_settle_seconds=0.18,
         paste_submit_settle_per_kib_seconds=0.08,
@@ -2961,6 +2979,7 @@ def public_harness_registry(
                 "skill_invocation_prefix": harness.skill_invocation_prefix,
                 "composer_clear_keys": harness.composer_clear_keys,
                 "composer_newline": harness.composer_newline,
+                "composer_word_erase": harness.composer_word_erase,
                 "paste_leading_newline_submits": harness.paste_leading_newline_submits,
                 "paste_submit_settle_seconds": harness.paste_submit_settle_seconds,
                 "paste_submit_settle_per_kib_seconds": (

@@ -229,7 +229,7 @@ async def test_an_agent_clis_own_listeners_are_never_probed() -> None:
     is still a candidate. The pids are fake, which is safe here: detection reads
     the snapshot it is handed and walks no real process table."""
     record = session_record("agent", "project-a")
-    record.backend = "agy"
+    record.backend = cast(Any, "agy")
     record.pid = 4100
     session = FakeSession(record)
 
@@ -271,13 +271,70 @@ async def test_an_agent_clis_own_listeners_are_never_probed() -> None:
 
     assert probes == ["http://127.0.0.1:5173/"]
     assert {item.port for item in registry.items.values()} == {5173}
-    # A shim-reported CLI pid counts the same way for a shell-promoted pane.
-    record.pid = 4000
-    record.agent_process_pid = 4100
-    assert PreviewRegistry.harness_process_pids(session) == frozenset({4000, 4100})
-    # A task or shell session's root may be the server itself, so it never counts.
-    record.backend = "shell"
-    assert PreviewRegistry.harness_process_pids(session) == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("backend", "root", "shim", "process", "expected"),
+    [
+        # The agent session's own root.
+        ("agy", 4100, None, {"pid": 4100}, ("agy", "session_root")),
+        # agy run from a shell pane, reported by the launch shim.
+        ("shell", 4000, 4100, {"pid": 4100}, ("shell", "shim_report")),
+        # agy run anywhere in the tree with no report: the registry reads its name.
+        (
+            "claude",
+            4000,
+            None,
+            {
+                "pid": 4100,
+                "executable": "C:\\Users\\u\\agy\\bin\\agy.exe",
+                "command": "agy.exe -p hi",
+            },
+            ("agy", "command"),
+        ),
+        # A CLI run through Node, behind a node path that holds a space.
+        (
+            "shell",
+            4000,
+            None,
+            {
+                "pid": 4100,
+                "executable": "C:\\Program Files\\nodejs\\node.exe",
+                "command": "C:\\Program Files\\nodejs\\node.exe "
+                "C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js exec",
+            },
+            ("codex", "command"),
+        ),
+        # A shell pane's root may be the server itself, so it is never assumed.
+        (
+            "shell",
+            4100,
+            None,
+            {"pid": 4100, "executable": "python.exe", "command": "python.exe -m http.server"},
+            None,
+        ),
+        # A dev server an agent started is a child, and is still a candidate.
+        (
+            "agy",
+            4000,
+            None,
+            {"pid": 4200, "executable": "node.exe", "command": "node.exe vite.js"},
+            None,
+        ),
+    ],
+)
+def test_an_agent_cli_process_is_recognised_by_any_one_signal(
+    backend: str,
+    root: int,
+    shim: int | None,
+    process: dict[str, Any],
+    expected: tuple[str, str] | None,
+) -> None:
+    record = session_record("pane", "project-a")
+    record.backend = cast(Any, backend)
+    record.pid = root
+    record.agent_process_pid = shim
+    assert PreviewRegistry.agent_cli_process(FakeSession(record), process) == expected
 
 
 @pytest.mark.asyncio

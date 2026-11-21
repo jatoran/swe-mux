@@ -796,6 +796,23 @@ def test_every_harness_declares_how_long_its_paste_needs() -> None:
         assert harness.paste_submit_settle_per_kib_seconds >= 0, name
 
 
+def test_only_a_measured_harness_redirects_ctrl_backspace() -> None:
+    """agy reads xterm's BS as one character; every other row keeps xterm's byte.
+
+    An empty value is a claim too - "send what xterm sends" - so a new harness that
+    leaves it empty keeps the bytes every harness had before the field existed,
+    and the published payload carries the value so the browser holds no copy.
+    """
+    assert HARNESSES["agy"].composer_word_erase == "\x17"
+    for name, harness in HARNESSES.items():
+        if name != "agy":
+            assert harness.composer_word_erase == "", name
+    payload = public_harness_registry()
+    items = {item["name"]: item for item in payload["harnesses"]}  # type: ignore[attr-defined]
+    assert items["agy"]["composer_word_erase"] == "\x17"
+    assert items["claude"]["composer_word_erase"] == ""
+
+
 def test_codex_needs_longer_than_claude_at_every_size() -> None:
     for size in (0, 1024, 4096, 64 * 1024):
         assert paste_submit_settle_seconds("codex", size) >= paste_submit_settle_seconds(

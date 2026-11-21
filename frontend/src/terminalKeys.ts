@@ -1,5 +1,5 @@
 import { isComposingKey, type CompositionKey } from './inputComposition.ts'
-import { DEFAULT_COMPOSER_NEWLINE, composerNewline, isAgentBackend } from './harnessRegistry.ts'
+import { DEFAULT_COMPOSER_NEWLINE, composerNewline, composerWordErase, isAgentBackend } from './harnessRegistry.ts'
 
 export type TerminalKeyDecision =
   | { kind: 'pass' }
@@ -39,6 +39,10 @@ export function terminalKeyDecision(
   const key = event.key.toLowerCase()
   if (key === 'enter' && (event.shiftKey || event.ctrlKey) && !event.altKey && !event.metaKey) {
     if (isAgentBackend(backend)) return { kind: 'sendInput', data: composerNewline(backend) }
+  }
+  if (key === 'backspace' && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey) {
+    const erase = composerWordErase(backend)
+    if (erase) return { kind: 'sendInput', data: erase }
   }
   if (event.ctrlKey && !event.altKey && !event.metaKey && key === 'v') return { kind: 'browserPaste' }
   if (event.ctrlKey && !event.altKey && !event.metaKey && key === 'c' && hasSelection) {

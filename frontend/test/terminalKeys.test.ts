@@ -48,6 +48,25 @@ for (const backend of ['claude', 'codex', 'omp']) {
   })
 }
 
+test('Ctrl+Backspace sends the word erase a harness declares, and xterm\'s own byte elsewhere', () => {
+  // agy reads xterm's BS as a one-character backspace and Ctrl+W as a word erase.
+  const erase = { kind: 'sendInput', data: '\x17' }
+  assert.deepEqual(terminalKeyDecision(key('Backspace', { ctrlKey: true }), false, false, 'agy'), erase)
+  // A selection does not change what the key means, and keyup never fires input.
+  assert.deepEqual(terminalKeyDecision(key('Backspace', { ctrlKey: true }), false, true, 'agy'), erase)
+  assert.deepEqual(terminalKeyDecision({ ...key('Backspace', { ctrlKey: true }), type: 'keyup' }, false, false, 'agy'), { kind: 'pass' })
+  // Plain, Alt and other modified Backspaces keep xterm's own encodings.
+  assert.deepEqual(terminalKeyDecision(key('Backspace'), false, false, 'agy'), { kind: 'pass' })
+  assert.deepEqual(terminalKeyDecision(key('Backspace', { altKey: true }), false, false, 'agy'), { kind: 'pass' })
+  assert.deepEqual(terminalKeyDecision(key('Backspace', { ctrlKey: true, shiftKey: true }), false, false, 'agy'), { kind: 'pass' })
+  // A claimed chord stays claimed.
+  assert.deepEqual(terminalKeyDecision(key('Backspace', { ctrlKey: true }), true, false, 'agy'), { kind: 'claimed' })
+  // An undeclared harness, a shell, and no backend at all are sent what xterm sends.
+  for (const backend of ['claude', 'codex', 'omp', 'pi', 'opencode', 'shell', undefined]) {
+    assert.deepEqual(terminalKeyDecision(key('Backspace', { ctrlKey: true }), false, false, backend), { kind: 'pass' })
+  }
+})
+
 test('shell panes keep Shift+Enter and Ctrl+Enter as a submit', () => {
   assert.deepEqual(terminalKeyDecision(key('Enter', { shiftKey: true }), false, false, 'shell'), { kind: 'pass' })
   assert.deepEqual(terminalKeyDecision(key('Enter', { ctrlKey: true }), false, false, 'shell'), { kind: 'pass' })

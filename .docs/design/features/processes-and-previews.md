@@ -455,7 +455,9 @@ and differs where § Static document previews says it does.
   A bounded HTTP probe automatically lists 2xx HTML/XHTML responses, HTML signatures, and relative redirects as browser-facing Previews.
   Authenticated, error, JSON, debugger, tool-bridge, non-HTTP, and unreachable endpoints stay route-only.
   Negative results retry with exponential backoff capped at five minutes and reset immediately when listener process identity changes.
-  An agent CLI's own process is never probed and never registered (`PreviewRegistry.harness_process_pids`: an agent session's root pid and the shim-reported CLI pid).
+  An agent CLI's own process is never probed and never registered (`PreviewRegistry.agent_cli_process`).
+  Any one of three signals identifies it, because the CLI is not always a session's root: an agent session's root pid, the pid the launch shim reported (which also covers an agent started from a shell pane), and `harness_for_command` reading the process's executable and command line (which covers an agent run anywhere in a tree with no report, such as one agent launching another headless).
+  A shell or task session's root is never assumed to be a CLI, because there it may be the server itself.
   Its ports are its own plumbing, and the probe is a plaintext `GET /`: agy's two local HTTPS servers log each one as `http: TLS handshake error ... client sent an HTTP request to an HTTPS server` on stderr, which is the agent's terminal, so every probe wrote a line into its screen and the backoff repeated it for the pane's whole life (measured 2026-11-21, the daemon the only client).
   What an agent starts, such as a dev server, is a child process and is still probed.
   A terminal-link click, Processes action, or explicit `POST /previews` also promotes the stable identity to `listed=true`.
