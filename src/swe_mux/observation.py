@@ -4848,12 +4848,19 @@ async def apply_hook_observation(
             )
     elif event_type == "approval_resolved":
         cancel_pending_approval(session, "hook:approval_resolved")
-        _observation_state(session).pop("active_approval_tool_use_id", None)
+        state = _observation_state(session)
+        state.pop("active_approval_tool_use_id", None)
         if session.record.state == "awaiting" and session.record.awaiting_reason == "approval":
+            # A dialog answered inside a turn hands control back to that turn. One
+            # raised with no turn running - agy's folder-trust dialog, which it keeps
+            # up while a seed prompt's turn runs and ends - returns to idle, because
+            # resuming to `working` would show a turn that nothing is running and that
+            # nothing would ever end.
+            resumed: SessionState = "working" if state.get("root_turn_active") else "idle"
             await _transition(
                 session,
                 events,
-                "working",
+                resumed,
                 source="hook",
                 force=True,
                 evidence="hook:approval_resolved",

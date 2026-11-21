@@ -792,6 +792,13 @@ Two consumers read it, and they read it differently.
   `approval_resolved` claims no `approved` value, because an allowed call and a cancelled one look the same on this channel.
   The approval goes through the ordinary 5 s stabilization, and agy declares `hook_approval_decisions=False`, so mux never answers one.
   The reseed and attach replays feed the same parser to rebuild the reading and deliberately apply nothing, because replaying last hour's approval would raise it again.
+- **A standing block is re-delivered once** (`terminal_status_block`, a watchdog rule).
+  agy runs a seed prompt while its folder-trust dialog stays up (measured 2026-11-21 in the live app), so the prompt hook supersedes the dialog's approval before it stabilizes, the turn ends into `idle`, and agy reports nothing more because nothing changed.
+  When a session reads `idle` while its harness's latest report still blocks on a permission dialog for `STATE_WATCHDOG_TERMINAL_BLOCK_SECONDS` (10 s, longer than the 5 s stabilization so the live edge's own approval always lands first), the watchdog re-delivers that report's `approval_needed` through the same hook path, once per block (`terminal_block_observation`).
+  It needs no stall or no-turn gate, because the evidence is the CLI's own current statement rather than a screen that may have scrolled.
+  The report leaving `blocked` clears it exactly as it clears the live edge's.
+- **Answering a dialog with no turn running returns to `idle`.**
+  `approval_resolved` resumes to `working` only while a root turn is active; a dialog raised outside one (agy's trust dialog at launch, or a re-delivered block) would otherwise show a turn that nothing is running and nothing would end.
 - **The latest report is a screen region** (`osc_status`, its summary without `msg`, which would otherwise put the whole final reply in a cache key).
   Its three rules (`status.osc7501.*`) sit ahead of every footer rule, because agy's working footer says `esc to cancel` and the generic dialog rule reads that as a dialog.
   This is what the watchdog and the unwitnessed first-turn fallback read before agy's first hook, which fires with the first prompt rather than at launch.
@@ -838,6 +845,11 @@ The durable timeline records the raw result as `pty_tail_screen`, the effective 
   tail read. They were captured before it, so an approval raised inside that window used to
   be judged against pre-approval evidence and instantly resumed to `working`.
 - "esc to interrupt" on screen always reads busy: a genuine long tool is never cut short.
+- **A harness-reported block**: `idle` while a `terminal_status_protocol` harness's latest
+  report blocks on a permission dialog for `STATE_WATCHDOG_TERMINAL_BLOCK_SECONDS` (10 s) →
+  re-deliver that report's `approval_needed` through the hook path, once per block
+  (`terminal_status_block`; "In-band run state" above). Fixture tests:
+  `tests/test_agy_harness.py`.
 - **Startup dialogs**: a session **no turn has ever run this agent run** whose screen
   reads `approval` continuously for `STATE_WATCHDOG_STARTUP_DIALOG_SECONDS` (10 s) →
   `awaiting(approval)` with evidence `startup_dialog` (source `watchdog-pty`, inferred,

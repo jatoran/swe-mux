@@ -48,6 +48,7 @@ from swe_mux.session import (
     session_status_health,
     session_terminal_status_summary,
     startup_dialog_observation,
+    terminal_block_observation,
     terminal_exit_outcome,
     watchdog_decision,
 )
@@ -207,6 +208,7 @@ class ReplaySession:
         self.watchdog_recoveries = 0
         # Startup-dialog and classifier-blindness tracking, mirroring Session.
         self.startup_dialog_screen_since: float | None = None
+        self.terminal_block_since: float | None = None
         self.classifier_blind_since: float | None = None
         self.classifier_blind_counted = False
         self.blind_repaint_at: float | None = None
@@ -693,6 +695,7 @@ class DetectionReplay:
             session.classifier_blind_since = None
             session.classifier_blind_counted = False
         startup_raised = bool(session.observation_state.get("startup_dialog_raised"))
+        block_seconds = terminal_block_observation(session, now)
         # Mirrors _watchdog_check_session: the unwitnessed pair is evaluated first
         # (it is the only rule that reads an idle session), then the awaiting-resume
         # pass before the transcript tail is even read, because after an approval the
@@ -710,6 +713,7 @@ class DetectionReplay:
             startup_no_turn=startup_no_turn,
             startup_dialog_seconds=dialog_seconds,
             startup_dialog_raised=startup_raised,
+            terminal_block_seconds=block_seconds,
         )
         verdict: str | None = None
         if action == "none":

@@ -280,6 +280,68 @@ async def test_a_late_tool_result_never_reopens_a_stopped_turn() -> None:
     assert results and results[-1]["success"] is False
 
 
+async def _run_seed_behind_the_trust_dialog(replay: DetectionReplay) -> None:
+    """The live sequence of a seeded agy spawn into an untrusted folder.
+
+    Measured 2026-11-21 in the redeployed app: agy reported the trust dialog
+    (`blocked:permission`, "Trust this folder?"), then ran the `-i` prompt while the
+    dialog stayed up, and reported nothing further, so the turn ended on its
+    transcript with the dialog still waiting.
+    """
+    await replay.step(
+        {"kind": "osc", "data": _osc("blocked", "permission", "Trust this folder?")}
+    )
+    await replay.step({"kind": "timer", "seconds": 1.9})
+    await replay.step({"kind": "hook", "event": "UserPromptSubmit", "payload": {}})
+    await replay.step({"kind": "transcript", "record": _user(0, "reply"), "ts_offset": 0})
+    final = _planner(1, "2026-11-21T06:43:37Z", content="AGY_LIVE_OK")
+    await replay.step({"kind": "transcript", "record": final, "ts_offset": 0})
+
+
+async def test_a_turn_that_ends_under_a_reported_dialog_leaves_it_awaiting() -> None:
+    replay = DetectionReplay("agy")
+    await _run_seed_behind_the_trust_dialog(replay)
+    assert replay.session.record.state == "idle"
+    for _ in range(4):
+        await replay.step({"kind": "timer", "seconds": 5})
+        await replay.step({"kind": "watchdog"})
+    assert replay.session.record.state == "awaiting"
+    assert replay.session.record.awaiting_reason == "approval"
+    # Answering the dialog is the report leaving `blocked`, which the live edge
+    # already translates; nothing else may clear it.
+    await replay.step({"kind": "osc", "data": _osc("idle")})
+    assert replay.session.record.state == "idle"
+    await replay.step({"kind": "timer", "seconds": 30})
+    await replay.step({"kind": "watchdog"})
+    assert replay.session.record.state == "idle"
+
+
+async def test_a_trust_dialog_at_launch_awaits_and_answering_it_returns_to_idle() -> None:
+    """With no seed prompt nothing supersedes the live edge, so it raises the block
+    itself; answering it with no turn running is idle, not a phantom turn."""
+    replay = DetectionReplay("agy")
+    await replay.step(
+        {"kind": "osc", "data": _osc("blocked", "permission", "Trust this folder?")}
+    )
+    await replay.step({"kind": "timer", "seconds": 6})
+    await replay.step({"kind": "watchdog"})
+    assert replay.session.record.state == "awaiting"
+    await replay.step({"kind": "osc", "data": _osc("idle")})
+    assert replay.session.record.state == "idle"
+    raised = [item for item in replay.normalized if item["type"] == "approval_needed"]
+    assert len(raised) == 1
+
+
+async def test_a_standing_block_is_raised_once_not_on_every_pass() -> None:
+    replay = DetectionReplay("agy")
+    await _run_seed_behind_the_trust_dialog(replay)
+    for _ in range(12):
+        await replay.step({"kind": "timer", "seconds": 5})
+        await replay.step({"kind": "watchdog"})
+    raised = [item for item in replay.normalized if item["type"] == "approval_needed"]
+    assert len(raised) == 2  # the live edge's, and the one re-delivery
+
+
 def test_the_screen_rules_read_the_report_before_the_footer() -> None:
     """agy's working footer says `esc to cancel`, which the generic dialog rule reads
     as a dialog; the report is ordered ahead of it."""

@@ -246,6 +246,14 @@ STATE_WATCHDOG_PTY_STUCK_SECONDS = 60.0
 # raises `awaiting(approval)` — two poll passes, so a dialog flashing through a
 # repaint cannot raise a phantom block.
 STATE_WATCHDOG_STARTUP_DIALOG_SECONDS = 10.0
+# How long a harness's own in-band report (`terminal_status.py`) may say it is
+# blocked on a permission dialog while the session reads idle before the watchdog
+# re-delivers that block. Longer than the approval stabilization window, so the live
+# edge's own approval always lands first and this only catches the one the session
+# lost. Measured 2026-11-21: a seeded agy spawn into an untrusted folder reported its
+# trust dialog, ran the seed prompt with the dialog still up, and reported nothing
+# more, so the prompt's turn ended into idle over a dialog that was still waiting.
+STATE_WATCHDOG_TERMINAL_BLOCK_SECONDS = 10.0
 # Classifier-drift self-check: a witnessed session continuously `working` for
 # this long while every screen read in the window returns "unknown" means the
 # tail classifier cannot see the current CLI at all — the 2026-07-31 failure
@@ -1321,6 +1329,7 @@ WatchdogAction = Literal[
     "end_pty_turn",
     "startup_dialog_block",
     "startup_dialog_clear",
+    "terminal_status_block",
 ]
 
 # What the CLI is showing right now, read from named parts of its terminal
@@ -2102,6 +2111,7 @@ def watchdog_decision(
     startup_no_turn: bool = False,
     startup_dialog_seconds: float | None = None,
     startup_dialog_raised: bool = False,
+    terminal_block_seconds: float | None = None,
 ) -> WatchdogAction:
     """Pure quiescence-watchdog decision, shared with the replay harness.
 
@@ -2134,7 +2144,19 @@ def watchdog_decision(
 
     ``tail_verdict=None`` means the transcript tail has not been read: the
     caller is doing the cheap pass that can only resume an awaiting session.
+
+    ``terminal_status_block`` reads an `idle` session too, and needs no stall or
+    no-turn gate, because its evidence is not the screen: it is the harness saying,
+    in-band, that it is blocked on a dialog (`terminal_block_observation`). Every
+    transition of that report is delivered, so a standing one is current rather
+    than a repaint that may have scrolled away.
     """
+    if (
+        state == "idle"
+        and terminal_block_seconds is not None
+        and terminal_block_seconds >= STATE_WATCHDOG_TERMINAL_BLOCK_SECONDS
+    ):
+        return "terminal_status_block"
     if unwitnessed:
         if state == "idle" and unwitnessed_turn_armed and pty_state == "working":
             return "begin_pty_turn"
@@ -2204,6 +2226,38 @@ def startup_dialog_observation(
     if session.startup_dialog_screen_since is None:
         session.startup_dialog_screen_since = now
     return True, max(0.0, now - session.startup_dialog_screen_since)
+
+
+def terminal_block_observation(session: Any, now: float) -> float | None:
+    """Seconds this harness has reported, in-band, a permission block not yet re-raised.
+
+    None unless the harness declares a run-state protocol, its latest report blocks
+    on a permission dialog, and the watchdog has not already re-delivered this block
+    (`terminal_status_block`). Shared by the live watchdog pass and the replay
+    harness. The clock starts when a pass first sees the block, which is at most one
+    pass late, and both trackers reset the moment the report stops blocking - so a
+    block is re-delivered once, and the next one is a new block.
+    """
+    backend = getattr(getattr(session, "record", None), "backend", None)
+    harness = HARNESSES.get(backend) if isinstance(backend, str) else None
+    status = getattr(getattr(session, "osc_signals", None), "status", None)
+    blocked = (
+        harness is not None
+        and harness.terminal_status_protocol is not None
+        and status is not None
+        and status.blocks_on_permission
+    )
+    if not blocked:
+        session.terminal_block_since = None
+        session.observation_state.pop("terminal_block_raised", None)
+        return None
+    if session.observation_state.get("terminal_block_raised"):
+        return None
+    since = session.terminal_block_since
+    if not isinstance(since, (int, float)):
+        since = now
+        session.terminal_block_since = since
+    return max(0.0, now - float(since))
 
 
 def note_classifier_blindness(session: Any, pty_state: PtyTailState, now: float) -> bool:
@@ -2310,6 +2364,32 @@ async def apply_watchdog_recovery(
     """
     from .observation import _begin_root_turn, _finish_root_turn, _transition
 
+    if action == "terminal_status_block":
+        # The harness still reports the dialog the session lost: re-deliver the
+        # report's own hook event, through the path the live edge takes, so it is
+        # stabilized, ledgered and answered exactly as that edge's would have been,
+        # and cleared by the same `approval_resolved` when the report moves on.
+        from .observation import apply_hook_observation
+
+        session.observation_state["terminal_block_raised"] = True
+        session.note_watchdog_recovery(
+            "terminal_status_block",
+            stalled_seconds=stalled_seconds,
+            tail_verdict=tail_verdict,
+        )
+        status = session.osc_signals.status
+        translated = hook_events_for_transition(None, status) if status is not None else []
+        log.info(
+            "terminal_status_block session=%s backend=%s report=%s standing_s=%s events=%s",
+            session.record.id,
+            session.record.backend,
+            status.summary if status is not None else None,
+            round(stalled_seconds, 1) if stalled_seconds is not None else None,
+            ",".join(event_type for event_type, _payload in translated) or None,
+        )
+        for event_type, payload in translated:
+            await apply_hook_observation(session, event_type, payload, events)
+        return
     if action == "startup_dialog_block":
         # A blocking dialog on a session no turn has ever run. Not a turn event:
         # nothing started, nothing can finish — only the displayed state and the
@@ -2784,6 +2864,9 @@ class Session:
         # Startup-dialog rule: when the screen began continuously reading
         # `approval` on a session no turn has ever run (see watchdog_decision).
         self.startup_dialog_screen_since: float | None = None
+        # When a watchdog pass first saw this harness report itself blocked on a
+        # dialog (`terminal_block_observation`); None while it does not.
+        self.terminal_block_since: float | None = None
         # Classifier-drift self-check: when the current continuous
         # working-but-screen-unknown window began, and whether it was counted.
         self.classifier_blind_since: float | None = None
@@ -7211,6 +7294,27 @@ class SessionManager:
         # Codex pane is stranded in for its whole first turn.
         if session_is_unwitnessed(session) and await self._check_unwitnessed_pty_turn(session, now):
             return
+        # A harness that reports its own dialogs in-band can be left idle under one
+        # (its live edge superseded by a prompt that ran while the dialog stayed
+        # up); the report is the CLI's own and current, so re-deliver it.
+        block_seconds = terminal_block_observation(session, now)
+        if record.state == "idle" and block_seconds is not None:
+            block_action = watchdog_decision(
+                record.state,
+                stalled_seconds=now - session.last_state_change_ts,
+                tail_verdict=None,
+                pty_state="approval",
+                terminal_block_seconds=block_seconds,
+            )
+            if block_action == "terminal_status_block":
+                await apply_watchdog_recovery(
+                    session,
+                    self.events,
+                    block_action,
+                    stalled_seconds=block_seconds,
+                    tail_verdict=None,
+                )
+                return
         # Startup dialogs also read idle sessions: a trust/update dialog blocks
         # before any turn has ever run while hook-sourced idle wins the display.
         # Inline rather than a method so the lightweight manager stand-ins in
