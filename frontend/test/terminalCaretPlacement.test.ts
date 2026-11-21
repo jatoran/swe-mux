@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   caretResolverForBackend,
   caretSteerCommand,
+  resolveAgyCaretTarget,
   resolveAnchoredCaretTarget,
   resolveCodexCaretTarget,
   resolveOmpCaretTarget,
@@ -71,6 +72,9 @@ test('tap routing forwards on measured mouse tracking and steers the mouse-less 
   assert.equal(terminalTapAction({...base,backend:'omp',pointerType:'touch',mouseTracking:false}),'steer-caret')
   assert.equal(terminalTapAction({...base,backend:'pi',pointerType:'touch',mouseTracking:false}),'steer-caret')
   assert.equal(terminalTapAction({...base,backend:'pi',pointerType:'mouse',mouseTracking:false}),'steer-caret')
+  // agy negotiates no mouse protocol (measured against 1.5.13), so a click steers its caret.
+  assert.equal(terminalTapAction({...base,backend:'agy',pointerType:'mouse',mouseTracking:false}),'steer-caret')
+  assert.equal(terminalTapAction({...base,backend:'agy',pointerType:'touch',mouseTracking:false}),'steer-caret')
   // opencode is mouse-driven, so it must never reach the steering path even if a
   // pane reports no tracking mode yet - it has no composer contract to steer.
   assert.equal(terminalTapAction({...base,backend:'opencode',pointerType:'touch',mouseTracking:false}),'none')
@@ -81,6 +85,7 @@ test('tap routing forwards on measured mouse tracking and steers the mouse-less 
   assert.equal(caretResolverForBackend('codex'),resolveCodexCaretTarget)
   assert.equal(caretResolverForBackend('omp'),resolveOmpCaretTarget)
   assert.equal(caretResolverForBackend('pi'),resolvePiCaretTarget)
+  assert.equal(caretResolverForBackend('agy'),resolveAgyCaretTarget)
   assert.equal(caretResolverForBackend('claude'),null)
   assert.equal(caretResolverForBackend('opencode'),null)
   // The registry is a Map, so an inherited property name is not a backend.

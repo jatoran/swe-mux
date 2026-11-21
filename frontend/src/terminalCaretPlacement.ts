@@ -360,8 +360,18 @@ function piRowEnd(
   row: number,
   current: TerminalCaretPosition,
 ): number {
-  let end = PI_TEXT_START
-  for (let column = PI_TEXT_START; column < snapshot.cols; column += 1) {
+  return visibleRowEnd(snapshot, row, current, PI_TEXT_START)
+}
+
+/** One past a row's last visible character, widened on the caret's row to the caret. */
+function visibleRowEnd(
+  snapshot: TerminalCaretSnapshot,
+  row: number,
+  current: TerminalCaretPosition,
+  textStart: number,
+): number {
+  let end = textStart
+  for (let column = textStart; column < snapshot.cols; column += 1) {
     const cell = cellAt(snapshot, row, column)
     if (!cellHasVisibleText(cell)) continue
     end = column + Math.max(1, cell?.width ?? 1)
@@ -434,6 +444,82 @@ export function resolvePiCaretTarget(
   }
 }
 
+// Measured against agy 1.5.13 (2026-11-21, a real ConPTY at 140x45): the composer
+// is bracketed by two full-width `─` rules, the first draft row carries `>` at
+// column 0 and a blank at column 1, continuation rows leave both columns blank, and
+// text starts at column 2 on every row. agy negotiates no mouse protocol (only
+// bracketed paste, focus reports and the alternate screen), shows the hardware
+// cursor, and parks it on the caret. It word-wraps, so a row ends where its last
+// visible character does rather than at a fixed column. Left and Right step one
+// character through the draft, crossing a line break as one step, and Up and Down
+// move between lines.
+const AGY_RULE = '─'
+const AGY_PROMPT = '>'
+const AGY_TEXT_START = 2
+
+/** True for the two gutter columns agy leaves blank on a continuation row. */
+function agyGutterIsClear(snapshot: TerminalCaretSnapshot, row: number): boolean {
+  for (let column = 0; column < AGY_TEXT_START; column += 1) {
+    if (cellHasVisibleText(cellAt(snapshot, row, column))) return false
+  }
+  return true
+}
+
+/**
+ * Resolve a click/tap to a reachable cursor position inside agy's composer.
+ *
+ * The rules and the `>` prompt are the positive detection, and every row between
+ * the rules after the first must have a clear gutter: a picker or dialog drawn in
+ * that frame marks its rows in the gutter, and arrow keys sent into a list move a
+ * selection, which is a real mutation rather than a harmlessly missed click.
+ */
+export function resolveAgyCaretTarget(
+  snapshot: TerminalCaretSnapshot,
+  requested: TerminalCaretPosition,
+): ResolvedCaretTarget | null {
+  if (snapshot.cols < AGY_TEXT_START + 2 || snapshot.rows < 3 || snapshot.viewportY !== snapshot.baseY) return null
+  const viewportEnd = snapshot.viewportY + snapshot.rows
+  const cursorRow = snapshot.baseY + snapshot.cursorY
+  if (cursorRow < snapshot.viewportY || cursorRow >= viewportEnd) return null
+  const current = { column: clamp(snapshot.cursorX, 0, snapshot.cols), row: cursorRow }
+
+  let topRule = -1
+  for (let row = cursorRow - 1; row >= snapshot.viewportY; row -= 1) {
+    if (rowIsFullWidthRule(snapshot, row, AGY_RULE)) { topRule = row; break }
+  }
+  if (topRule < 0) return null
+  let bottomRule = -1
+  for (let row = cursorRow + 1; row < viewportEnd; row += 1) {
+    if (rowIsFullWidthRule(snapshot, row, AGY_RULE)) { bottomRule = row; break }
+  }
+  if (bottomRule < 0 || bottomRule - topRule < 2) return null
+
+  const firstRow = topRule + 1
+  const lastRow = bottomRule - 1
+  if (cellAt(snapshot, firstRow, 0)?.chars !== AGY_PROMPT) return null
+  if (cellHasVisibleText(cellAt(snapshot, firstRow, 1))) return null
+  for (let row = firstRow + 1; row <= lastRow; row += 1) {
+    if (!agyGutterIsClear(snapshot, row)) return null
+  }
+  if (current.column < AGY_TEXT_START) return null
+
+  const targetRow = requested.row
+  if (targetRow < firstRow || targetRow > lastRow) return null
+  let targetColumn = clamp(requested.column, AGY_TEXT_START, visibleRowEnd(snapshot, targetRow, current, AGY_TEXT_START))
+  const targetCell = cellAt(snapshot, targetRow, targetColumn)
+  if (targetCell?.width === 0) targetColumn = Math.max(AGY_TEXT_START, targetColumn - 1)
+
+  return {
+    current,
+    target: { column: targetColumn, row: targetRow },
+    promptRow: topRule,
+    firstRow,
+    lastRow,
+    textStart: AGY_TEXT_START,
+    textEnd: snapshot.cols,
+  }
+}
+
 /**
  * The single declared home for per-harness caret deviations.
  *
@@ -446,6 +532,7 @@ const CARET_RESOLVERS = new Map<string, CaretTargetResolver>([
   ['codex', resolveCodexCaretTarget],
   ['omp', resolveOmpCaretTarget],
   ['pi', resolvePiCaretTarget],
+  ['agy', resolveAgyCaretTarget],
 ])
 
 /** The caret resolver a backend steers with, or null when taps must not send keys. */

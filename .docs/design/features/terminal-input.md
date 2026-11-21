@@ -64,7 +64,7 @@ That suppression is also why one tap produces exactly one press/release pair.
 
 Everything else enables no terminal mouse mode, so its path is bounded cursor steering rather than a fabricated mouse sequence.
 `caretResolverForBackend` is the single declared home for those per-harness deviations: a harness either appears in that registry or gets no tap behaviour, and adding one means measuring its composer rather than adding a name check anywhere else.
-Codex, OMP, and pi are the three entries.
+Codex, OMP, pi, and agy are the four entries.
 The client recognizes the Codex composer from its `›`/`!`/`»` prefix, two-column text inset, visible hardware cursor, tail position, and either its background block or its blank-row textarea frame, then sends unicast Left/Right batches through xterm's ordinary input path.
 The frame fallback is required because Codex deliberately uses the terminal's default background when its palette probe is unavailable.
 The OMP composer is its measured 17.2.10 box: a top border embedding the status line that reads `╭── π` at columns 0-4, `│` interior draft rows, the final draft line fused into the `╰─ … ─╯` bottom border, and text starting at column 3 on every draft row.
@@ -74,6 +74,12 @@ pi hides the hardware cursor and paints its own reverse-video caret, so the care
 pi's own pickers (`/model`, `/settings`) reuse the same bracketing rules, and two positive detections refuse them: a picker lays a blank row directly under the top rule with its content below that, and marks its selected row with `→` in column 0.
 `/settings` additionally parks the hardware cursor at the bottom-right corner, outside the rules entirely.
 Neither refusal is a contiguity test, because Ctrl+J inserts a newline and a draft may legitimately contain blank rows further down.
+The agy composer is its measured 1.5.13 shape (2026-11-21, a real ConPTY at 140x45): two full-width `─` rules bracket the draft, the first draft row carries `>` at column 0 and a blank at column 1, continuation rows leave both columns blank, and text starts at column 2.
+agy negotiates no mouse protocol and parks its visible hardware cursor on the caret, so it is steered like Codex.
+It word-wraps, so a row ends at its own last visible character rather than at a fixed column; Left and Right step one character through the draft across both soft wraps and line breaks, and are inert past either end, so a batch that overshoots cannot do anything but move back.
+Its dialogs are refused by structure rather than by name: the tool approval marks its options with the same `>` at column 0 but draws no bottom rule and hides the caret, the folder-trust dialog draws no rules at all, and `/model` leaves the composer drawn while parking the hidden caret in the picker below it, where Left and Right would change the effort level.
+The `/` completion list draws below the bottom rule and leaves the caret in the draft, so the draft stays steerable while it is open, and so does a composer under a running turn.
+These refusals are asserted against real captured screens (`frontend/test/fixtures/composer/agy-1.5.13*.json`), parsed by the app's own xterm.
 Each batch waits for the CLI's redraw and re-reads the hardware cursor before continuing.
 If the movement crosses the target it switches to single-key precision; popup height changes are handled by anchoring the target row to the composer's own anchor row.
 The operation stops on user input, selection, resize, replay, ownership loss, buffer changes, hidden panes, missing progress, or a changed composer.
@@ -298,7 +304,7 @@ work, while a claim that changes owners must use the freshly registered viewport
   So the mode is not an input to the decision (`pasteNeedsManualBracketing`, `attachmentNeedsManualBracketing`, both now single-purpose on the harness trait).
   Nothing changes when the mirror was telling the truth: `term.paste` and `bracketedPaste` write identical bytes - the same `\n`→`\r` rewrite inside the same wrapper - so removing the condition can only change what happens when it was lying.
   The mirror is still *read*, on both paste paths, and recorded in the trace as evidence.
-- Pointer-generated mouse reports and caret-steering keys (Codex, OMP, pi) are unicast regardless of broadcast membership.
+- Pointer-generated mouse reports and caret-steering keys (Codex, OMP, pi, agy) are unicast regardless of broadcast membership.
   A pointer target belongs only to the pane in which it was chosen.
 
 ## Inserting authored text

@@ -50,7 +50,7 @@ It also names the `PASTE_UNCLAIMED_PHASE` its content-free sibling reports under
 
 `terminalCaretPlacement.ts` is the tap-routing and caret-steering arithmetic, and the single declared home for per-harness caret deviations.
 Routing keys on the terminal's **measured mouse mode** rather than on a harness name, so any application that negotiated tracking is handed a forwarded touch tap and positions its own caret.
-`caretResolverForBackend` is the registry the mouse-less harnesses (Codex, OMP, pi) are steered through; each resolver encodes one measured composer contract and the refusals that keep arrow keys out of that harness's pickers.
+`caretResolverForBackend` is the registry the mouse-less harnesses (Codex, OMP, pi, agy) are steered through; each resolver encodes one measured composer contract and the refusals that keep arrow keys out of that harness's pickers.
 A resolver also returns that contract as a `ComposerRegion` rectangle, so reading a draft back and steering a caret into it cannot disagree about where the composer is.
 `composerRegionForBackend` is the wider registry over the same measurements: it adds Claude, which negotiates mouse tracking and therefore needs no caret resolver but whose draft is still on screen.
 

@@ -17,6 +17,9 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { readComposerDraft, readComposerState, type ComposerScreenState } from '../src/composerText.ts'
 import { terminalCaretSnapshot } from '../src/terminalCellSnapshot.ts'
+import {
+  caretResolverForBackend, resolveAgyCaretTarget, resolveAnchoredCaretTarget,
+} from '../src/terminalCaretPlacement.ts'
 
 interface Capture {
   harness: string
@@ -135,3 +138,100 @@ test('codex: its dim hint reads as empty, and a draft as a draft', async () => {
   assert.equal(pasted.state, 'draft')
   assert.ok(pasted.chars > 100)
 })
+
+// agy 1.5.13, captured 2026-11-21 under a real ConPTY at 140x45 (scrubbed: the account
+// email, its plan name, and the capturing user's name, each at its own length so the
+// marks stay valid). agy draws no mouse protocol, so a click is steered with arrow keys
+// against its composer, and these are the screens that decide whether that is safe.
+const agy = capture('agy-1.5.13.json')
+const agyDialogs = capture('agy-1.5.13-dialogs.json')
+
+test('agy: a click lands inside the composer and clamps after the draft', async () => {
+  assert.equal(caretResolverForBackend('agy'), resolveAgyCaretTarget)
+  const empty = await screenAt(agy, 'empty')
+  assert.deepEqual(resolveAgyCaretTarget(empty, { column: 60, row: 8 }), {
+    current: { column: 2, row: 8 },
+    target: { column: 2, row: 8 },
+    promptRow: 7, firstRow: 8, lastRow: 8, textStart: 2, textEnd: 140,
+  })
+  const single = await screenAt(agy, 'single')
+  assert.deepEqual(resolveAgyCaretTarget(single, { column: 8, row: 8 })?.target, { column: 8, row: 8 })
+  assert.deepEqual(resolveAgyCaretTarget(single, { column: 90, row: 8 })?.target, { column: 18, row: 8 })
+  // The prompt and its gutter are not text.
+  assert.deepEqual(resolveAgyCaretTarget(single, { column: 0, row: 8 })?.target, { column: 2, row: 8 })
+  // Home put the caret at the start; the far end is still reachable.
+  const home = await screenAt(agy, 'single_home')
+  assert.deepEqual(resolveAgyCaretTarget(home, { column: 90, row: 8 }), {
+    current: { column: 2, row: 8 },
+    target: { column: 18, row: 8 },
+    promptRow: 7, firstRow: 8, lastRow: 8, textStart: 2, textEnd: 140,
+  })
+})
+
+test('agy: every row of a wrapped, multi-line draft is reachable, and nothing outside it', async () => {
+  // agy word-wraps, so each row ends at its own last character rather than a column.
+  const state = await screenAt(agy, 'wrapped_multiline')
+  const resolved = resolveAgyCaretTarget(state, { column: 20, row: 9 })
+  assert.deepEqual(resolved?.current, { column: 13, row: 10 })
+  assert.deepEqual(resolved?.target, { column: 20, row: 9 })
+  assert.equal(resolved?.lastRow, 10)
+  assert.deepEqual(resolveAgyCaretTarget(state, { column: 120, row: 9 })?.target, { column: 53, row: 9 })
+  assert.deepEqual(resolveAgyCaretTarget(state, { column: 139, row: 8 })?.target, { column: 133, row: 8 })
+  for (const row of [7, 11, 12, 3]) {
+    assert.equal(resolveAgyCaretTarget(state, { column: 10, row }), null, `row ${row}`)
+  }
+  const up = await screenAt(agy, 'wrapped_multiline_up')
+  assert.deepEqual(resolveAgyCaretTarget(up, { column: 4, row: 10 })?.current, { column: 13, row: 9 })
+})
+
+test('agy: the composer stays steerable while a turn runs', async () => {
+  const state = await screenAt(agy, 'working_draft')
+  const resolved = resolveAgyCaretTarget(state, { column: 5, row: 24 })
+  assert.deepEqual(resolved?.current, { column: 14, row: 24 })
+  assert.deepEqual(resolved?.target, { column: 5, row: 24 })
+  // The prompt echo above the spinner wears the same `>`, and is transcript.
+  assert.equal(resolveAgyCaretTarget(state, { column: 5, row: 21 }), null)
+})
+
+test('agy: dialogs and pickers are refused, so an arrow never moves a selection', async () => {
+  // The tool approval marks its options with the same `>` at column 0, hides the
+  // caret, and draws no bottom rule.
+  const approval = await screenAt(agy, 'approval')
+  for (const row of [27, 28, 30, 16]) {
+    assert.equal(resolveAgyCaretTarget(approval, { column: 5, row }), null, `approval row ${row}`)
+  }
+  // The folder-trust dialog draws no rules at all.
+  for (const mark of ['trust_dialog', 'trust_dialog_down']) {
+    const trust = await screenAt(agyDialogs, mark)
+    assert.equal(resolveAgyCaretTarget(trust, { column: 5, row: 8 }), null, mark)
+    assert.equal(resolveAgyCaretTarget(trust, { column: 5, row: 9 }), null, mark)
+  }
+  // `/model` keeps the composer drawn but parks the hidden caret in the picker, where
+  // Left and Right change the effort level.
+  for (const mark of ['model_picker', 'model_picker_down']) {
+    const picker = await screenAt(agyDialogs, mark)
+    assert.equal(resolveAgyCaretTarget(picker, { column: 2, row: 8 }), null, mark)
+    assert.equal(resolveAgyCaretTarget(picker, { column: 5, row: 15 }), null, mark)
+  }
+  // The slash list draws below the bottom rule and leaves the caret in the draft, so
+  // the draft row resolves and the list does not.
+  const slash = await screenAt(agyDialogs, 'slash_popup')
+  assert.deepEqual(resolveAgyCaretTarget(slash, { column: 2, row: 8 })?.target, { column: 2, row: 8 })
+  assert.equal(resolveAgyCaretTarget(slash, { column: 5, row: 10 }), null)
+  // And the composer is back once each dialog closes.
+  for (const mark of ['after_trust', 'after_model']) {
+    assert.ok(resolveAgyCaretTarget(await screenAt(agyDialogs, mark), cursorOf(await screenAt(agyDialogs, mark))), mark)
+  }
+})
+
+test('agy: an anchored target follows the composer when the transcript grows', async () => {
+  const typed = await screenAt(agyDialogs, 'typed')
+  assert.deepEqual(
+    resolveAnchoredCaretTarget(resolveAgyCaretTarget, typed, { column: 4, rowOffset: 1 })?.target,
+    { column: 4, row: 11 },
+  )
+})
+
+function cursorOf(snapshot: Awaited<ReturnType<typeof screenAt>>) {
+  return { column: snapshot.cursorX, row: snapshot.baseY + snapshot.cursorY }
+}
