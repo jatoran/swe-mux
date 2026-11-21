@@ -2939,6 +2939,9 @@ class PreviewRegistry:
         # preview id -> (listening pids, answering pid) last logged as a shared port,
         # so the warning fires when a conflict appears or changes rather than per poll.
         self._conflicts_logged: dict[str, tuple[tuple[int, ...], int | None]] = {}
+        # (session id, pid, port) already logged as an agent CLI's own listener, so
+        # the skip is recorded once per listener rather than on every poll.
+        self._harness_listeners_logged: set[tuple[str, int, int]] = set()
         # The loopback ports swe-mux itself serves on - the daemon's own port and
         # whatever its infrastructure (supervisor, desktop WebView2) listens on. A
         # callable because the infrastructure half is only known after sampling.
@@ -2948,6 +2951,32 @@ class PreviewRegistry:
         self._store = store
         if store is not None:
             self._restore(store)
+
+    @staticmethod
+    def harness_process_pids(session: Any) -> frozenset[int]:
+        """The agent CLI's own processes in this session, whose ports are never probed.
+
+        An agent CLI listens for its own plumbing - agy runs two local HTTPS servers
+        for its language server - and a preview probe is a plaintext `GET /`. Go's
+        HTTPS server logs every such request to stderr, which is the agent's own
+        terminal, so each probe wrote a line into agy's screen and wrecked the
+        frame it was drawing; the retry backoff repeated it at 5, 10, 20, 40, 80 and
+        160 seconds and then every 5 minutes for the pane's life (measured
+        2026-11-21: the daemon was the only client of those ports). Nothing an agent
+        CLI serves itself is a page anyone previews; what an agent starts - a dev
+        server, a static file server - is a child process and is still probed.
+
+        The session's root pid counts only for an agent session, where it is the
+        CLI or its launcher; a task or shell session's root may be the server itself.
+        """
+        from .harness import is_agent_harness
+        from .session import agent_process_pid
+
+        record = getattr(session, "record", None)
+        if not is_agent_harness(getattr(record, "backend", None)):
+            return frozenset()
+        candidates = (getattr(record, "pid", None), agent_process_pid(session))
+        return frozenset(pid for pid in candidates if isinstance(pid, int) and pid > 0)
 
     def reserved_ports(self) -> frozenset[int]:
         """Loopback ports that belong to swe-mux and can never be a Preview destination."""
@@ -3193,7 +3222,11 @@ class PreviewRegistry:
             if session is None:
                 continue
             endpoints: dict[tuple[str, int], tuple[str, str, str, bool]] = {}
+            harness_pids = self.harness_process_pids(session)
             for process in group.get("processes", []):
+                if process.get("pid") in harness_pids:
+                    self._note_harness_listeners(session, process)
+                    continue
                 for listener in process.get("listeners", []):
                     if listener.get("loopback") is not True:
                         continue
@@ -3289,6 +3322,26 @@ class PreviewRegistry:
 
         if probe_targets:
             await asyncio.gather(*(classify(item, url) for item, url in probe_targets))
+
+    def _note_harness_listeners(self, session: Any, process: dict[str, Any]) -> None:
+        """Log, once per listener, that an agent CLI's own port was not probed."""
+        session_id = str(getattr(session.record, "id", "") or "")
+        pid = int(process.get("pid") or 0)
+        for listener in process.get("listeners", []):
+            port = int(listener.get("port") or 0)
+            key = (session_id, pid, port)
+            if not port or key in self._harness_listeners_logged:
+                continue
+            self._harness_listeners_logged.add(key)
+            log.info(
+                "preview detection skips agent CLI listener session_id=%s backend=%s pid=%s "
+                "host=%s port=%s",
+                session_id,
+                getattr(session.record, "backend", None),
+                pid,
+                listener.get("host"),
+                port,
+            )
 
     def routes_for_project(self, project_id: str) -> dict[str, str]:
         """Sibling service origins a preview document may reach through mux.

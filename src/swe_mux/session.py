@@ -2042,6 +2042,26 @@ async def apply_terminal_status(
                 )
 
 
+def agent_process_pid(session: Any) -> int | None:
+    """The promoted CLI's own pid, from whichever source has one.
+
+    The shim's report is preferred because it is the launch itself speaking and it
+    exists for every harness. `cli_state` is the fallback and covers a shim-less
+    launch of a harness that publishes its own state file; it is deliberately
+    second, since it describes a *conversation* and a stale one can name a pid that
+    has already been recycled.
+    """
+    reported = getattr(getattr(session, "record", None), "agent_process_pid", None)
+    if isinstance(reported, int) and reported > 0:
+        return reported
+    state = getattr(session, "cli_state", None)
+    if isinstance(state, dict):
+        candidate = state.get("pid")
+        if isinstance(candidate, int) and candidate > 0:
+            return candidate
+    return None
+
+
 def session_terminal_status_summary(session: Any) -> str | None:
     """The run state this session's harness last reported in-band, or None.
 
@@ -8155,23 +8175,7 @@ class SessionManager:
 
     @staticmethod
     def _agent_process_pid(session: Session) -> int | None:
-        """The promoted CLI's own pid, from whichever source has one.
-
-        The shim's report is preferred because it is the launch itself speaking and
-        it exists for every harness. `cli_state` is the fallback and covers a
-        shim-less launch of a harness that publishes its own state file; it is
-        deliberately second, since it describes a *conversation* and a stale one
-        can name a pid that has already been recycled.
-        """
-        reported = session.record.agent_process_pid
-        if reported and reported > 0:
-            return reported
-        state = getattr(session, "cli_state", None)
-        if isinstance(state, dict):
-            candidate = state.get("pid")
-            if isinstance(candidate, int) and candidate > 0:
-                return candidate
-        return None
+        return agent_process_pid(session)
 
     @staticmethod
     def _transcript_is_quiet(session: Session) -> bool:

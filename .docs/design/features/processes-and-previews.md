@@ -455,6 +455,9 @@ and differs where § Static document previews says it does.
   A bounded HTTP probe automatically lists 2xx HTML/XHTML responses, HTML signatures, and relative redirects as browser-facing Previews.
   Authenticated, error, JSON, debugger, tool-bridge, non-HTTP, and unreachable endpoints stay route-only.
   Negative results retry with exponential backoff capped at five minutes and reset immediately when listener process identity changes.
+  An agent CLI's own process is never probed and never registered (`PreviewRegistry.harness_process_pids`: an agent session's root pid and the shim-reported CLI pid).
+  Its ports are its own plumbing, and the probe is a plaintext `GET /`: agy's two local HTTPS servers log each one as `http: TLS handshake error ... client sent an HTTP request to an HTTPS server` on stderr, which is the agent's terminal, so every probe wrote a line into its screen and the backoff repeated it for the pane's whole life (measured 2026-11-21, the daemon the only client).
+  What an agent starts, such as a dev server, is a child process and is still probed.
   A terminal-link click, Processes action, or explicit `POST /previews` also promotes the stable identity to `listed=true`.
   `GET /previews` and the sidebar expose listed Previews only.
 - A wildcard bind is reported at its loopback address: `0.0.0.0` becomes `127.0.0.1` and

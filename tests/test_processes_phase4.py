@@ -224,6 +224,63 @@ async def test_browser_service_is_listed_while_tool_listener_stays_route_only() 
 
 
 @pytest.mark.asyncio
+async def test_an_agent_clis_own_listeners_are_never_probed() -> None:
+    """agy's own HTTPS ports logged every probe into its screen; a child it started
+    is still a candidate. The pids are fake, which is safe here: detection reads
+    the snapshot it is handed and walks no real process table."""
+    record = session_record("agent", "project-a")
+    record.backend = "agy"
+    record.pid = 4100
+    session = FakeSession(record)
+
+    class AgentInspector:
+        async def snapshot_all(self) -> dict[str, Any]:
+            return {
+                "available": True,
+                "sessions": [
+                    {
+                        "available": True,
+                        "session_id": "agent",
+                        "project_id": "project-a",
+                        "processes": [
+                            {
+                                "pid": 4100,
+                                "listeners": [
+                                    listener_record("127.0.0.1", 61791),
+                                    listener_record("127.0.0.1", 61792),
+                                ],
+                            },
+                            {"pid": 4200, "listeners": [listener_record("127.0.0.1", 5173)]},
+                        ],
+                    }
+                ],
+            }
+
+    probes: list[str] = []
+
+    async def classify(url: str) -> PreviewProbeResult:
+        probes.append(url)
+        return PreviewProbeResult(True, 200, "text/html", "html_content_type")
+
+    registry = PreviewRegistry(
+        cast(Any, AgentInspector()),
+        cast(Any, FakeSessionManager({"agent": session})),
+        preview_probe=classify,
+    )
+    await registry.ensure_detected("project-a")
+
+    assert probes == ["http://127.0.0.1:5173/"]
+    assert {item.port for item in registry.items.values()} == {5173}
+    # A shim-reported CLI pid counts the same way for a shell-promoted pane.
+    record.pid = 4000
+    record.agent_process_pid = 4100
+    assert PreviewRegistry.harness_process_pids(session) == frozenset({4000, 4100})
+    # A task or shell session's root may be the server itself, so it never counts.
+    record.backend = "shell"
+    assert PreviewRegistry.harness_process_pids(session) == frozenset()
+
+
+@pytest.mark.asyncio
 async def test_explicit_registration_promotes_a_hidden_routing_identity() -> None:
     async def not_browser_facing(_url: str) -> PreviewProbeResult:
         return PreviewProbeResult(False, 403, "application/json", "http_status_403")
