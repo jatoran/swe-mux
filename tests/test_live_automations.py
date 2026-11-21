@@ -260,7 +260,13 @@ async def test_verified_status_flags_a_real_unverified_claim(
         assert result["declared"] is True, result
         assert result["tests_ran"] is False, result
         assert result["verified"] is False, result
-        assert "not run" in result["status"] or "nothing verified" in result["status"], result
+        # A run that ran no test has no test facts, so the detector stays silent and
+        # the answer is the capture-honest one (3f0545e2, 2026-08-21): it names the
+        # missing facts instead of "nothing verified", which was a claim about the
+        # agent the facts cannot support. This assertion predated that wording and
+        # failed for every harness until agy's first live run found it.
+        assert "no test facts recorded" in result["status"], result
+        assert "tests passed" not in result["status"], result
     finally:
         store.close()
 

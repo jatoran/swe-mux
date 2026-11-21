@@ -8,6 +8,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from .adapters.agy import SESSIONS_DIRNAME as AGY_SESSIONS_DIRNAME
 from .bundle_swap import (
     clear_stale_hold,
     cmd_gate,
@@ -240,6 +241,7 @@ def create_agent_shims(
         # the Run menu worked, which is the hardest shape of bug to notice.
         "MUX_OMP_EXTENSION_ROOT": str(config.data_dir / "omp-extensions"),
         "MUX_OPENCODE_CONFIG_ROOT": str(config.data_dir / "opencode-configs"),
+        "MUX_AGY_SESSIONS_ROOT": str(config.data_dir / AGY_SESSIONS_DIRNAME),
         # Hook delivery for anything that assembles its own hook command inside a
         # session rather than getting one from an adapter - `agent_launcher`'s
         # Codex `notify` and lifecycle hooks. Absent on a source install, where

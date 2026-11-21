@@ -47,7 +47,7 @@ def test_every_transcript_harness_has_a_production_shaped_fixture() -> None:
 
     missing = [name for name in TRANSCRIPT_HARNESSES if not (FIXTURES / f"{name}.json").is_file()]
     assert not missing, f"no reconciliation fixture for {missing}"
-    assert set(TRANSCRIPT_HARNESSES) == {"claude", "codex", "omp", "pi", "opencode"}
+    assert set(TRANSCRIPT_HARNESSES) == {"claude", "codex", "omp", "pi", "opencode", "agy"}
 
 
 @pytest.mark.parametrize("backend", TRANSCRIPT_HARNESSES)

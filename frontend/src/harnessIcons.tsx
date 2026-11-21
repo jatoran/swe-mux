@@ -53,12 +53,18 @@ const ompMark = <svg {...stroke}><circle cx="12" cy="12" r="9.2"/><path d="M7.3 
  *  the collision this whole set exists to remove. */
 const opencodeMark = <svg {...stroke}><polyline points="8 7.5 3.2 12 8 16.5"/><polyline points="16 7.5 20.8 12 16 16.5"/><line x1="13.6" y1="5.6" x2="10.4" y2="18.4"/></svg>
 
+/** Antigravity: a chevron lifting clear of a floor line - "up, away from the ground" - drawn
+ *  for this set rather than taken from the product's logo. It is the only mark here built of
+ *  two separated strokes, and the gap between them is what keeps it distinct at 10px. */
+const agyMark = <svg {...stroke}><path d="M6 13.5l6-6 6 6"/><path d="M5 19h14"/></svg>
+
 const MARKS: Record<string, VNode> = {
   claude: claudeMark,
   codex: openaiMark,
   pi: piMark,
   omp: ompMark,
   opencode: opencodeMark,
+  agy: agyMark,
 }
 
 /**

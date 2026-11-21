@@ -30,12 +30,14 @@ from swe_mux.observation import (
     note_interrupt_intent,
     tail_turn_state,
 )
+from swe_mux.runtime_cwd import OscSignalParser
 from swe_mux.screen_mode import BracketedPasteParser, ScreenModeParser
 from swe_mux.session import (
     STATE_CHANGE_LOG_LIMIT,
     STATE_TRANSITION_LOG_LIMIT,
     SessionManager,
     apply_state_transition,
+    apply_terminal_status,
     apply_watchdog_recovery,
     blind_repaint_due,
     expire_standing_activity,
@@ -44,6 +46,7 @@ from swe_mux.session import (
     session_cli_state_status,
     session_is_unwitnessed,
     session_status_health,
+    session_terminal_status_summary,
     startup_dialog_observation,
     terminal_exit_outcome,
     watchdog_decision,
@@ -208,6 +211,9 @@ class ReplaySession:
         self.classifier_blind_counted = False
         self.blind_repaint_at: float | None = None
         self.cli_state: dict[str, Any] | None = None
+        # The in-band title/progress/run-state reader a live Session feeds from
+        # every PTY chunk; fixtures drive it with `osc` steps.
+        self.osc_signals = OscSignalParser()
         # Mirrors Session: conversations this pane itself retired, which are
         # neither detection evidence nor nested children of it.
         self.ignored_detection_runs: set[tuple[str, str]] = set()
@@ -445,6 +451,12 @@ class DetectionReplay:
         elif kind == "pty_tail":
             self.pty_tail = str(step.get("data") or "")
             self.session.scrollback.data = self.pty_tail.encode("utf-8")
+        elif kind == "osc":
+            # Raw child output carrying in-band status reports, applied through the
+            # same function the live output loop calls (`SessionManager._fanout`).
+            previous = self.session.osc_signals.status
+            values = self.session.osc_signals.feed(str(step["data"]).encode("utf-8"))
+            await apply_terminal_status(self.session, previous, values, self.events)
         elif kind == "cli_state":
             status = str(step.get("status") or "")
             self.session.cli_state = {"status": status} if status else None
@@ -639,6 +651,7 @@ class DetectionReplay:
             self.pty_tail,
             backend=session.record.backend,
             cli_state_status=session_cli_state_status(session),
+            osc_status=session_terminal_status_summary(session),
         )
         interrupt_requested_at = session.record.interrupt_pending_at
         if interrupt_requested_at is not None:

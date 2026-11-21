@@ -17,6 +17,12 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Added
 
+- **Antigravity CLI (`agy`) is now a fully supported agent.**
+  Start it from the Run menu, or type `agy` in a shell pane, and the pane shows whether it is working, waiting on a permission prompt, or done, with its tokens, model and context use, its transcript in the Transcript tab, its tool calls in Activity, and its past conversations in History.
+  A turn you stop with Esc or Ctrl+C, and a permission prompt you cancel, end the turn straight away instead of leaving the pane working.
+  The mux tools and the swe-mux skill reach it through a directory swe-mux owns for each pane, so nothing is written into your checkout or your Antigravity settings, and swe-mux never answers its permission prompts.
+  Antigravity reports no cost, so none is shown.
+
 - **Agents can now schedule runs themselves, through three new mux MCP tools.**
   `request_schedule` sets up a one-off or recurring run in any Project, starting a new session or resuming a conversation (including the agent's own, so "continue this tomorrow morning" works), `list_schedules` shows them, and `cancel_schedule` withdraws one.
   An agent's schedule may be anything yours may be: any trigger, with or without an end date, and the agent chooses whether a run is skipped while the session the previous one started is still open.

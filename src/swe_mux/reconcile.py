@@ -14,8 +14,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, assert_never
 
+from .adapters.agy import context_window as agy_context_window
+from .adapters.agy import primary_workspace as agy_primary_workspace
+from .adapters.agy import summary_workspaces as agy_summary_workspaces
+from .adapters.agy import transcript_native_id as agy_transcript_native_id
 from .adapters.claude import encode_cwd, is_conversation_transcript
 from .adapters.omp import session_header
+from .agy_records import token_usage as agy_token_usage
 from .git_projects import ProjectIdentity, resolve_project
 from .harness import HARNESSES, Backend, require_backend, transcript_dialect
 from .history import HistoryIndex, transcript_path_key
@@ -156,6 +161,8 @@ def _inspector(backend: Backend) -> Callable[[Path], ExternalTranscript | None]:
         return inspect_codex
     if dialect == "pi":
         return lambda path: inspect_pi_dialect(path, backend)
+    if dialect == "agy":
+        return inspect_agy
     if dialect == "opencode" or dialect is None:
         # A store-backed or record-free harness never reaches a file inspector; the
         # caller routes it to `discover_store_conversations` or declines it.
@@ -185,6 +192,36 @@ def inspect_pi_dialect(path: Path, backend: Backend) -> ExternalTranscript | Non
         return None
     created = _timestamp(header.get("timestamp"), st.st_mtime)
     return ExternalTranscript(backend, native_id, cwd, created, path, st.st_mtime_ns, st.st_size)
+
+
+def inspect_agy(path: Path) -> ExternalTranscript | None:
+    """Read one agy `brain/<id>/.system_generated/logs/transcript_full.jsonl`.
+
+    The transcript names no directory, so the working directory comes from agy's own
+    `conversation_summaries.db` beside `brain/` - reached from the file's own path,
+    which keeps a scan under an injected home off the real machine. A conversation
+    with no summary row, or a subagent's (it has a parent conversation), is not a
+    History conversation and is skipped, as is one that only ever ran in mux's own
+    per-session workspaces.
+    """
+    native_id = agy_transcript_native_id(path)
+    if native_id is None:
+        return None
+    data_home = path.parents[4]
+    workspaces = agy_summary_workspaces(data_home, native_id)
+    if not workspaces:
+        return None
+    cwd = agy_primary_workspace(workspaces)
+    if not cwd:
+        return None
+    events = _first_events(path)
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    first = events[0].get("created_at") if events else None
+    created = _timestamp(first, st.st_mtime)
+    return ExternalTranscript("agy", native_id, cwd, created, path, st.st_mtime_ns, st.st_size)
 
 
 def discover_store_conversations(backend: Backend, home: Path | None = None) -> (
@@ -561,6 +598,23 @@ def summarize_transcript(
                 if model:
                     summary["model"] = model
                 summary["measurement_source"] = f"{backend}-transcript-backfill"
+            elif backend == "agy":
+                usage = agy_token_usage(event)
+                model = str(event.get("model") or "").strip()
+                if model:
+                    summary["model"] = model
+                if usage is None:
+                    continue
+                tokens_in, tokens_out, cache_read = usage
+                summary["tokens_in"] += tokens_in
+                summary["tokens_out"] += tokens_out
+                summary["tokens_cache_read"] += cache_read
+                window = agy_context_window(str(summary["model"] or ""))
+                if window:
+                    summary["context_window"] = window
+                    final = min(1.0, (tokens_in + cache_read) / window)
+                    peak = max(peak, final)
+                summary["measurement_source"] = "agy-transcript-backfill"
             else:
                 assert_never(backend)
     summary["final_context_pct"] = final

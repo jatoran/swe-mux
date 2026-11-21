@@ -49,6 +49,7 @@ from .event_bus import EventBus
 from .git_projects import ProjectIdentity, resolve_project
 from .harness import (
     AGENT_BACKENDS,
+    HARNESSES,
     Backend,
     assigns_conversation_id,
     descriptor,
@@ -101,6 +102,7 @@ from .supervisor_client import (
 )
 from .telemetry_otlp import provider_otel_args, provider_otel_env
 from .terminal_core import PtySubscriber, RemoteTerminal, TerminalCore, TerminalStream
+from .terminal_status import TerminalStatus, hook_events_for_transition, parse_terminal_status
 from .transcript_repair import resolve_row_transcript
 from .transcript_scan import (
     TranscriptScanCache,
@@ -1349,6 +1351,7 @@ ScreenRegionKind = Literal[
     "after_last_prompt_marker",
     "osc_title",
     "osc_progress",
+    "osc_status",
 ]
 
 
@@ -1376,6 +1379,9 @@ WHOLE_TAIL = ScreenRegion("whole_tail")
 AFTER_LAST_PROMPT_MARKER = ScreenRegion("after_last_prompt_marker")
 OSC_TITLE = ScreenRegion("osc_title")
 OSC_PROGRESS = ScreenRegion("osc_progress")
+#: A harness's own OSC 7501 run state, as `TerminalStatus.summary`. Present only for a
+#: harness declaring `terminal_status_protocol`; empty for every other pane.
+OSC_STATUS = ScreenRegion("osc_status")
 
 
 def bottom_non_empty_lines(lines: int) -> ScreenRegion:
@@ -1491,6 +1497,17 @@ PTY_RULES: tuple[ScreenRule, ...] = (
             r"(?im)(?:connection reset|broken pipe|timeout, server not responding|"
             r"connection timed out)"
         ),
+    ),
+    # A harness's own run state (OSC 7501, `terminal_status.py`), which is the CLI
+    # saying what it is doing rather than the screen being read for it. After the
+    # viewer and ssh rules, so a picker it opened still reads as uninformative, and
+    # ahead of every footer rule: Antigravity's working footer is "esc to cancel",
+    # which `approval.cancel` would read as a dialog, and its idle one is the "? for
+    # shortcuts" that `idle.shortcuts` keys on whatever the agent is doing.
+    ScreenRule("status.osc7501.blocked", "approval", OSC_STATUS, re.compile(r"^state=blocked\b")),
+    ScreenRule("status.osc7501.working", "working", OSC_STATUS, re.compile(r"^state=working\b")),
+    ScreenRule(
+        "status.osc7501.idle", "idle", OSC_STATUS, re.compile(r"^state=(?:idle|done)\b")
     ),
     ScreenRule(
         "approval.question", "approval", AFTER_LAST_PROMPT_MARKER, _contains("do you want to")
@@ -1657,6 +1674,7 @@ def screen_region_text(
     *,
     osc_title: str | None = None,
     osc_progress: str | None = None,
+    osc_status: str | None = None,
     folded: str | None = None,
 ) -> str:
     """The part of a normalized tail a rule reads.
@@ -1673,6 +1691,8 @@ def screen_region_text(
         return osc_title or ""
     if region.kind == "osc_progress":
         return osc_progress or ""
+    if region.kind == "osc_status":
+        return osc_status or ""
     starts = [
         match.start()
         for predicate, needles in _PROMPT_FRAME_MARKERS
@@ -1689,6 +1709,7 @@ def pty_tail_explain(
     cli_state_status: str | None = None,
     osc_title: str | None = None,
     osc_progress: str | None = None,
+    osc_status: str | None = None,
 ) -> dict[str, Any]:
     """Return the effective classifier outcome and bounded evidence for every rule.
 
@@ -1718,6 +1739,7 @@ def pty_tail_explain(
                 normalized,
                 osc_title=osc_title,
                 osc_progress=osc_progress,
+                osc_status=osc_status,
                 folded=folded,
             )
             regions[rule.region] = text
@@ -1788,6 +1810,7 @@ def pty_tail_state(
     *,
     backend: str | None = None,
     cli_state_status: str | None = None,
+    osc_status: str | None = None,
 ) -> PtyTailState:
     """Classify the CLI's current screen with available CLI corroboration."""
     return cast(
@@ -1796,6 +1819,7 @@ def pty_tail_state(
             tail,
             backend=backend,
             cli_state_status=cli_state_status,
+            osc_status=osc_status,
         )["outcome"],
     )
 
@@ -1861,6 +1885,7 @@ class ScreenVerdictCache:
         cli_state_status: str | None = None,
         osc_title: str | None = None,
         osc_progress: str | None = None,
+        osc_status: str | None = None,
     ) -> dict[str, Any]:
         cli_status = str(cli_state_status or "").strip().lower() or None
         # The classifier itself is an input too: a test that substitutes it must
@@ -1876,6 +1901,10 @@ class ScreenVerdictCache:
             cli_status,
             osc_title,
             osc_progress,
+            # Always on the key, unlike the title and progress: rules read it, it is a
+            # short summary rather than free text, and it is None on every pane that
+            # does not speak the protocol, so it splits nothing there.
+            osc_status,
             classifier,
         )
         with self._lock:
@@ -1891,6 +1920,7 @@ class ScreenVerdictCache:
             cli_state_status=cli_status,
             osc_title=osc_title,
             osc_progress=osc_progress,
+            osc_status=osc_status,
         )
         elapsed = time.perf_counter() - started
         with self._lock:
@@ -1951,7 +1981,72 @@ def session_screen_explanation(session: Any, *, with_osc: bool = False) -> dict[
         cli_state_status=cli_state_status,
         osc_title=getattr(osc_signals, "title", None),
         osc_progress=getattr(osc_signals, "progress", None),
+        osc_status=session_terminal_status_summary(session),
     )
+
+
+async def apply_terminal_status(
+    session: Any,
+    previous: TerminalStatus | None,
+    values: list[tuple[str, str]],
+    events: Any,
+) -> None:
+    """Apply a harness's in-band run-state transitions as the hooks they stand for.
+
+    ``values`` is what `OscSignalParser.feed` returned for one chunk and
+    ``previous`` the parser's reading before it. Live output only: the reseed and
+    attach replays feed the same parser to rebuild the reading, and must not replay
+    last hour's approval. Each report in the chunk is a transition from the one
+    before it, so two that arrived together (an approval answered within one read)
+    are both applied, in order. Never raises into the output loop.
+    """
+    backend = session.record.backend
+    harness = HARNESSES.get(backend)
+    if harness is None or harness.terminal_status_protocol is None:
+        return
+    from .observation import apply_hook_observation
+
+    for channel, value in values:
+        if channel != "status":
+            continue
+        current = parse_terminal_status(value)
+        if current is None:
+            continue
+        translated = hook_events_for_transition(previous, current)
+        log.info(
+            "terminal_status session=%s backend=%s from=%s to=%s events=%s",
+            session.record.id,
+            backend,
+            previous.summary if previous is not None else None,
+            current.summary,
+            ",".join(event_type for event_type, _payload in translated) or None,
+        )
+        previous = current
+        for event_type, payload in translated:
+            try:
+                await apply_hook_observation(session, event_type, payload, events)
+            except Exception:
+                log.exception(
+                    "terminal_status apply failed session=%s event=%s",
+                    session.record.id,
+                    event_type,
+                )
+
+
+def session_terminal_status_summary(session: Any) -> str | None:
+    """The run state this session's harness last reported in-band, or None.
+
+    None unless the harness declares the protocol, so a pane in which some program
+    merely printed the sequence is never classified by it.
+    """
+    backend = getattr(getattr(session, "record", None), "backend", None)
+    if not isinstance(backend, str) or backend not in HARNESSES:
+        return None
+    if HARNESSES[backend].terminal_status_protocol is None:
+        return None
+    status = getattr(getattr(session, "osc_signals", None), "status", None)
+    summary = getattr(status, "summary", None)
+    return summary if isinstance(summary, str) else None
 
 
 def explanation_waits_on_background(explanation: Mapping[str, Any]) -> bool:
@@ -7770,7 +7865,8 @@ class SessionManager:
             stream.screen.feed(chunk)
             stream.bracketed_paste.feed(chunk)
             stream.sticky_modes.feed(chunk)
-            session.osc_signals.feed(chunk)
+            previous_status = getattr(session.osc_signals, "status", None)
+            osc_values = session.osc_signals.feed(chunk)
             shell_prompt_marker = self._note_shell_breakpoints(session, chunk)
             prompt_uris = session.osc7.feed(chunk)
             if prompt_uris and "first_prompt" not in session.record.startup_timing_ms:
@@ -7784,12 +7880,23 @@ class SessionManager:
                 self._queue_agent_exit_check(session)
             stream.scrollback.append(chunk)
             stream.publish_output(chunk)
+            if osc_values:
+                await self._apply_terminal_status(session, previous_status, osc_values)
             if session.record.backend in AGENT_BACKENDS and session.record.state == "starting":
                 self._queue_agent_ready_check(session)
             if timing_changed:
                 session.publish_update()
             if prompt_uris:
                 self._schedule_startup_measurement(session, "first_prompt")
+
+    async def _apply_terminal_status(
+        self,
+        session: Session,
+        previous: TerminalStatus | None,
+        values: list[tuple[str, str]],
+    ) -> None:
+        """Live output only: see `apply_terminal_status`."""
+        await apply_terminal_status(session, previous, values, self.events)
 
     def _note_shell_breakpoints(self, session: Session, chunk: bytes) -> bool:
         """Consume OSC 133 shell-integration markers, whatever this pane is.

@@ -735,7 +735,7 @@ This is not cosmetic because the current CLI positions every word of a dialog fo
 
 `PTY_RULES` is one declared, ordered Python table.
 Every rule carries an id, outcome, `ScreenRegion`, and regex predicate.
-The supported regions are `whole_tail`, `bottom_non_empty_lines(n)`, `after_last_prompt_marker`, `osc_title`, and `osc_progress`.
+The supported regions are `whole_tail`, `bottom_non_empty_lines(n)`, `after_last_prompt_marker`, `osc_title`, `osc_progress`, and `osc_status`.
 First match wins when two rules conflict.
 The named prompt-frame region centralizes the former `rfind` ordering arithmetic used separately by lifecycle and background-wait classification.
 
@@ -766,6 +766,36 @@ Claude emitted two OSC 0 title writes during startup and no OSC 2, OSC 9;4, or O
 Codex emitted none of those channels during startup.
 The retained real Claude captures likewise contain OSC 0 only.
 No title or progress classification rule was added because the measured title is arbitrary task text and neither harness supplied a verified semantic state signal.
+
+### In-band run state (OSC 7501)
+
+A harness may report its own run state on its terminal, and one does: Antigravity CLI writes `ESC ] 7501 ; state=<s>[:kind=<k>]:app=<a>[:msg=<base64>] BEL` on every transition once `AGY_CLI_OSC7501=on` is in its environment, which its adapter sets.
+The protocol is declared per harness (`HarnessDescriptor.terminal_status_protocol`), and only a declaring harness is read this way, so a program that merely prints the sequence in another pane moves nothing.
+`OscSignalParser` extracts it beside OSC 7, 0/2 and 9;4, keeps the latest parsed report as `status`, and returns every value in stream order, so a chunk holding two reports yields two transitions.
+
+Measured 2026-11-20 against agy 1.5.13 over a real ConPTY, the states and what each edge means:
+
+| Edge | Meaning | Evidence it replaces |
+|---|---|---|
+| `idle` → `working` | a turn or a tool started | none needed: the prompt hook already reports it |
+| `working` → `blocked:permission` | a tool-permission dialog was painted; `msg` decodes to the dialog line (`Approve Bash: echo probe-123`) | none exists: agy raises no hook for a permission dialog |
+| `blocked:permission` → `working` | the dialog was answered and the turn goes on; "Yes" and "No, cancel" both pass through here | none exists |
+| `working` → `done` → `idle` | the turn finished; `done` carries the final reply | the `Stop` hook reports it exactly |
+| `working` → `idle`, or `blocked:permission` → `idle` | the operator stopped the turn (Esc or Ctrl+C while it streams, Esc on the dialog, or "No, cancel") | none exists: no `Stop` fires, and a call refused with Esc is never written to the transcript |
+| `blocked:auth` → `idle` | the start-up sign-in check, under a second | nothing to replace |
+
+Two consumers read it, and they read it differently.
+
+- **Transitions are applied with hook authority** (`session.apply_terminal_status`, called from the live output loop only).
+  The report is the CLI's own structured statement rather than a reading of its screen, and the edges in the table that nothing else reports would otherwise leave a pane working through an unanswered dialog, or working after a turn the operator stopped.
+  `terminal_status.hook_events_for_transition` translates only those edges: entering `blocked:permission` is `approval_needed`, leaving it is `approval_resolved`, and reaching `idle` from `working` or `blocked:permission` is `task_complete` with outcome `interrupted`, which closes the turn even though no `Stop` will follow.
+  `approval_resolved` claims no `approved` value, because an allowed call and a cancelled one look the same on this channel.
+  The approval goes through the ordinary 5 s stabilization, and agy declares `hook_approval_decisions=False`, so mux never answers one.
+  The reseed and attach replays feed the same parser to rebuild the reading and deliberately apply nothing, because replaying last hour's approval would raise it again.
+- **The latest report is a screen region** (`osc_status`, its summary without `msg`, which would otherwise put the whole final reply in a cache key).
+  Its three rules (`status.osc7501.*`) sit ahead of every footer rule, because agy's working footer says `esc to cancel` and the generic dialog rule reads that as a dialog.
+  This is what the watchdog and the unwitnessed first-turn fallback read before agy's first hook, which fires with the first prompt rather than at launch.
+  Any `blocked` kind reads `approval` here, which is how a sign-in dialog that stays up reaches `awaiting` through the start-up dialog rule; the start-up `blocked:auth` flash is translated into nothing, because it clears by itself.
 
 `pty_tail_explain` returns every evaluated rule, its match result, its region, and a bounded region preview.
 It exposes both `screen_outcome` and effective `outcome`, plus `outcome_source` and `cli_state_status`, so the exact arbitration is visible.

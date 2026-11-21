@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "backend": "agy",
+  "description": "A turn that runs a tool. agy's calls carry no id in the transcript, so the result is paired with its call by position and both carry the synthesized id; the tool keeps the turn open until the final planner response, which has content and no call, closes it.",
+  "steps": [
+    {
+      "kind": "hook",
+      "event": "SessionStart",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "SessionStart",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ]
+      }
+    },
+    {
+      "kind": "hook",
+      "event": "UserPromptSubmit",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "PreInvocation",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ],
+        "prompt": "Run echo probe-123"
+      }
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 0,
+        "source": "USER_EXPLICIT",
+        "type": "USER_INPUT",
+        "status": "DONE",
+        "created_at": "2026-11-21T05:44:40Z",
+        "content": "<USER_REQUEST>\nRun echo probe-123\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-11-20T23:44:40-06:00.\n</ADDITIONAL_METADATA>"
+      }
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 1,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": "2026-11-21T05:44:41Z",
+        "model": "gemini-4-neon-high",
+        "input_tokens": 9018,
+        "output_tokens": 91,
+        "cache_read_tokens": 0,
+        "tool_calls": [
+          {
+            "name": "run_command",
+            "args": {
+              "CommandLine": "echo probe-123",
+              "WaitMsBeforeAsync": 5000,
+              "toolSummary": "Echo probe string"
+            }
+          }
+        ]
+      },
+      "expect_state": "working"
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 2,
+        "source": "MODEL",
+        "type": "GENERIC",
+        "status": "DONE",
+        "created_at": "2026-11-21T05:44:42Z",
+        "content": "Created At: 2026-11-20T23:44:41-06:00\nCompleted At: 2026-11-20T23:44:42-06:00\nprobe-123\r\n"
+      },
+      "expect_state": "working"
+    },
+    {
+      "kind": "hook",
+      "event": "PostToolUse",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "PostToolUse",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ],
+        "tool_name": "run_command",
+        "tool_input": {
+          "CommandLine": "echo probe-123",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Echo probe string"
+        },
+        "tool_use_id": "call_267958978646320858"
+      }
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 3,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": "2026-11-21T05:44:43Z",
+        "model": "gemini-4-neon-high",
+        "input_tokens": 2152,
+        "output_tokens": 38,
+        "cache_read_tokens": 6947,
+        "content": "The output was probe-123."
+      },
+      "expect_state": "idle"
+    },
+    {
+      "kind": "hook",
+      "event": "Stop",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "Stop",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ],
+        "termination_reason": "NO_TOOL_CALL",
+        "fully_idle": true,
+        "continuation_active": false,
+        "error": ""
+      },
+      "expect_state": "idle"
+    }
+  ],
+  "expected": {
+    "events": [
+      {
+        "type": "agent_native_id_bound",
+        "source": "hook",
+        "scope": "root"
+      },
+      {
+        "type": "turn_started",
+        "source": "hook",
+        "scope": "root"
+      },
+      {
+        "type": "tool_use",
+        "source": "transcript",
+        "scope": "root",
+        "tool": "run_command"
+      },
+      {
+        "type": "tool_result",
+        "source": "transcript",
+        "scope": "root",
+        "tool": "run_command",
+        "success": true
+      },
+      {
+        "type": "turn_ended",
+        "source": "transcript",
+        "scope": "root",
+        "outcome": "completed"
+      }
+    ],
+    "states": [
+      {
+        "previous": "idle",
+        "state": "working",
+        "source": "hook",
+        "proof": "proven"
+      },
+      {
+        "previous": "working",
+        "state": "idle",
+        "source": "transcript",
+        "proof": "proven"
+      }
+    ],
+    "parser": {
+      "status": "ready",
+      "recognized": 4,
+      "unknown": 0,
+      "unknown_signatures": {}
+    },
+    "delivery_state": "unknown",
+    "delivery_reason": "readiness_debounce_pending"
+  }
+}

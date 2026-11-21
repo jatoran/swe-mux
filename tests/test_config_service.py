@@ -400,6 +400,7 @@ def test_legacy_harness_executable_and_argument_keys_migrate_to_registry_maps(
         "omp": "omp",
         "pi": "pi",
         "opencode": "opencode",
+        "agy": "agy",
     }
     assert config.harness_args == {
         "claude": ["--claude-flag"],
@@ -407,6 +408,7 @@ def test_legacy_harness_executable_and_argument_keys_migrate_to_registry_maps(
         "omp": [],
         "pi": [],
         "opencode": [],
+        "agy": [],
     }
     persisted = tomllib.loads(path.read_text(encoding="utf-8"))
     assert persisted["harness_exe"] == config.harness_exe

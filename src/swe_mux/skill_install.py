@@ -128,6 +128,8 @@ def global_targets(
                 pairs.append((base / "skills", name))
             elif kind == "user-agents":
                 pairs.append((home / ".agents" / "skills", name))
+            elif kind == "user-gemini-config":
+                pairs.append((home / ".gemini" / "config" / "skills", name))
     return _grouped(pairs)
 
 

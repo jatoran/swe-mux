@@ -134,6 +134,52 @@ def _write_opencode(home: Path, native_id: str, cwd: str, *, parent: str | None 
     return path
 
 
+AGY_ID = "d5084c8b-567a-4d95-846d-813a5fcb5ea2"
+
+
+def _write_agy(home: Path, native_id: str, workspace_uris: list[str], *, parent: str = "") -> Path:
+    """One agy conversation: its `brain/` transcript plus its summary row.
+
+    The summary row is the only place agy records a conversation's directory, in
+    the column and URI form agy 1.5.13 writes (`workspace_uris`, a JSON list of
+    `file:///` URIs with `--add-dir` workspaces listed first).
+    """
+    data_home = home / ".gemini" / "antigravity-cli"
+    logs = data_home / "brain" / native_id / ".system_generated" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    path = logs / "transcript_full.jsonl"
+    path.write_text(
+        json.dumps(
+            {
+                "step_index": 0,
+                "source": "USER_EXPLICIT",
+                "type": "USER_INPUT",
+                "status": "DONE",
+                "created_at": "2026-11-21T04:55:24Z",
+                "content": "<USER_REQUEST>\nhello\n</USER_REQUEST>",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    connection = sqlite3.connect(data_home / "conversation_summaries.db")
+    try:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT"
+            " PRIMARY KEY, workspace_uris TEXT NOT NULL, parent_conversation_id TEXT NOT"
+            " NULL DEFAULT '', last_modified_time TEXT NOT NULL DEFAULT '')"
+        )
+        connection.execute(
+            "INSERT OR REPLACE INTO conversation_summaries"
+            " (conversation_id, workspace_uris, parent_conversation_id) VALUES (?, ?, ?)",
+            (native_id, json.dumps(workspace_uris), parent),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    return path
+
+
 @pytest.fixture
 def populated_home(tmp_path: Path) -> Path:
     """A home holding one conversation for every registered harness."""
@@ -143,6 +189,15 @@ def populated_home(tmp_path: Path) -> Path:
     _write_pi_dialect(home / ".omp" / "agent", "omp-1", CWD)
     _write_pi_dialect(home / ".pi" / "agent", "pi-1", CWD)
     _write_opencode(home, "ses_one", CWD)
+    # Launched by mux: its own per-session workspace comes first and is not the cwd.
+    _write_agy(
+        home,
+        AGY_ID,
+        [
+            "file:///C:/Users/me/.mux/agy-sessions/s1/workspace",
+            "file:///D:/PROJECTS/demo",
+        ],
+    )
     return home
 
 
@@ -156,9 +211,7 @@ def test_every_registered_harness_is_discovered(populated_home: Path) -> None:
     found = scan_external_transcripts(populated_home)
     by_backend = {item.backend: item for item in found}
     expected = {
-        name
-        for name, harness in HARNESSES.items()
-        if harness.conversation_discovery is not None
+        name for name, harness in HARNESSES.items() if harness.conversation_discovery is not None
     }
     assert set(by_backend) == expected
     assert by_backend["claude"].native_id == "claude-1"
@@ -166,6 +219,7 @@ def test_every_registered_harness_is_discovered(populated_home: Path) -> None:
     assert by_backend["omp"].native_id == "omp-1"
     assert by_backend["pi"].native_id == "pi-1"
     assert by_backend["opencode"].native_id == "ses_one"
+    assert by_backend["agy"].native_id == AGY_ID
     assert all(item.cwd == CWD for item in found)
 
 
@@ -251,3 +305,23 @@ def test_a_discovered_record_keys_history_by_backend_and_conversation() -> None:
     without_path = ExternalTranscript("omp", "n-1", CWD, 1.0, None)
     assert with_path.row_id == without_path.row_id
     assert ExternalTranscript("pi", "n-1", CWD, 1.0, None).row_id != with_path.row_id
+
+
+def test_an_agy_subagent_conversation_is_not_a_history_conversation(tmp_path: Path) -> None:
+    """A conversation agy records with a parent is a subagent's run, not the user's."""
+    home = tmp_path / "home"
+    _write_agy(
+        home, AGY_ID, ["file:///D:/PROJECTS/demo"], parent="11111111-2222-3333-4444-555555555555"
+    )
+    assert [item for item in scan_external_transcripts(home) if item.backend == "agy"] == []
+
+
+def test_an_agy_conversation_without_a_summary_row_is_skipped(tmp_path: Path) -> None:
+    """No row means no directory to file it under; guessing one would misfile it."""
+    home = tmp_path / "home"
+    path = _write_agy(home, AGY_ID, ["file:///D:/PROJECTS/demo"])
+    other = path.parents[3] / "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" / ".system_generated" / "logs"
+    other.mkdir(parents=True)
+    (other / "transcript_full.jsonl").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    found = [item.native_id for item in scan_external_transcripts(home) if item.backend == "agy"]
+    assert found == [AGY_ID]

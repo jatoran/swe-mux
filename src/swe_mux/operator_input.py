@@ -72,7 +72,10 @@ def note_composer_write(events: EventBus, session: Any, data: str | bytes, sourc
     harness = HARNESSES.get(session.record.backend)
     clear_keys = harness.composer_clear_keys if harness else DEFAULT_CLEAR_KEYS
     newline_keys = harness.composer_newline if harness else DEFAULT_NEWLINE_KEYS
-    write = classify_composer_write(text, composer.in_paste, clear_keys, newline_keys)
+    interrupt_clears = harness.interrupt_clears_composer if harness else True
+    write = classify_composer_write(
+        text, composer.in_paste, clear_keys, newline_keys, interrupt_clears
+    )
     # A write from anywhere *but* the queue that submits or discards the composer
     # is proof the body a failed delivery left there is gone: the operator either
     # pressed Enter over it themselves (which is how three of the 2026-09-04

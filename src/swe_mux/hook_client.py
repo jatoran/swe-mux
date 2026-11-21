@@ -344,6 +344,16 @@ def main() -> None:
         # whether or not the daemon can be reached.
         _status_line(identity, url, secret)
         return
+    agy_event: str | None = None
+    if event.startswith("agy."):
+        # The Antigravity CLI parses every hook's stdout as JSON, so it is answered
+        # first and unconditionally: a hook that prints nothing, or that waits on a
+        # slow daemon before printing, must never be what the CLI reads.
+        from .agy_hooks import EVENT_PREFIX, HOOK_REPLY
+
+        sys.stdout.write(HOOK_REPLY)
+        sys.stdout.flush()
+        agy_event = event[len(EVENT_PREFIX) :]
     if not url or not secret:
         return
     raw = _read_payload() or inline_payload
@@ -351,6 +361,15 @@ def main() -> None:
         payload = json.loads(raw) if raw.strip() else {}
     except json.JSONDecodeError:
         payload = {"raw": raw}
+    if agy_event is not None:
+        from .agy_hooks import normalize
+
+        translated = normalize(
+            agy_event, payload if isinstance(payload, dict) else {}, os.getcwd()
+        )
+        if translated is None:
+            return
+        event, payload = translated
     if event == "codex_notify" and isinstance(payload, dict) and payload.get("type"):
         event = str(payload["type"])
     if event == "SessionStart" and isinstance(payload, dict):

@@ -36,7 +36,7 @@ MeasurementSource = Literal["transcript", "database", "none"]
 #
 # `None` means the harness writes no parseable conversation records at all
 # (opencode keeps its conversations as rows in `opencode.db`).
-TranscriptDialect = Literal["claude", "codex", "pi", "opencode"]
+TranscriptDialect = Literal["claude", "codex", "pi", "opencode", "agy"]
 ToolCatalogSource = Literal["documented_catalog", "runtime_dependent"]
 # How, if at all, this harness can be asked which tools its configured MCP servers
 # actually publish - the one question a passive configuration scan provably cannot
@@ -57,12 +57,14 @@ ToolCatalogSource = Literal["documented_catalog", "runtime_dependent"]
 # Declared here rather than in `mcp_tools.py` so adding a harness is a decision
 # rather than a silent `none`. See `.docs/design/features/agent-environment.md`.
 McpToolSource = Literal["live_process", "app_server", "client_dial", "none"]
-Backend = Literal["shell", "claude", "codex", "omp", "pi", "opencode"]
+Backend = Literal["shell", "claude", "codex", "omp", "pi", "opencode", "agy"]
 
 #: Where swe-mux may install its own agent skill for a harness; see
 #: `HarnessDescriptor.skill_install_roots` for what each kind resolves to.
-SkillInstallRoot = Literal["project-claude", "project-agents", "user-data-home", "user-agents"]
-AdapterFamily = Literal["claude", "codex", "omp", "pi", "opencode"]
+SkillInstallRoot = Literal[
+    "project-claude", "project-agents", "user-data-home", "user-agents", "user-gemini-config"
+]
+AdapterFamily = Literal["claude", "codex", "omp", "pi", "opencode", "agy"]
 # How a harness forks a conversation, for the harnesses that can.
 #
 # `transcript_fork` is mux's own: it writes a **new** conversation file holding the
@@ -193,7 +195,9 @@ class MemoryInventory:
 #                    string the CLI's own model flag takes, in `selector` (omp).
 # `provider_columns` a whitespace-aligned table with a `provider`/`model` header
 #                    row; the id is the two columns joined by `/` (pi).
-ModelCatalogFormat = Literal["qualified_lines", "selector_json", "provider_columns"]
+# `id_tab_label`     one model per line as `<id>\t<display label>`, no header; the id
+#                    is the exact string the model flag takes (agy).
+ModelCatalogFormat = Literal["qualified_lines", "selector_json", "provider_columns", "id_tab_label"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -626,7 +630,9 @@ class HarnessDescriptor:
     # into a root the CLI ignores is litter that teaches nothing. Kinds:
     # `project-claude` = `<cwd>/.claude/skills`, `project-agents` =
     # `<cwd>/.agents/skills` (the shared Agent Skills root), `user-data-home` =
-    # `<data_home()>/skills`, `user-agents` = `~/.agents/skills`.
+    # `<data_home()>/skills`, `user-agents` = `~/.agents/skills`,
+    # `user-gemini-config` = `~/.gemini/config/skills` (the Antigravity global
+    # customization root, which its CLI and desktop app share).
     skill_install_roots: tuple[SkillInstallRoot, ...]
     # npm package prefix and entrypoint suffix, when the CLI ships as an npm package
     # whose `.cmd` shim resolves to a JS entrypoint. Used to recognize a harness from
@@ -780,6 +786,19 @@ class HarnessDescriptor:
     # Some CLIs use SessionStart/startup for an in-process conversation change.
     # The named proof is required before the generic foreign-startup guard yields.
     startup_rollover_proof: Literal["codex_process"] | None = None
+    # An in-band run-state protocol this CLI speaks on its own terminal, read from
+    # the live output stream with hook authority (`terminal_status.py`). `osc7501`
+    # is Antigravity's: it is the only report agy makes of a permission dialog.
+    # `None` for every CLI that speaks none, which is also what keeps a program that
+    # merely prints the sequence in some other pane from moving that pane's state.
+    terminal_status_protocol: Literal["osc7501"] | None = None
+    # Whether Ctrl+C discards a draft in this CLI's composer, which the composer
+    # estimate (`composer_input.py`) counts as emptying it. True for every CLI
+    # measured before agy; agy keeps the draft and only arms "press ctrl+c again to
+    # exit" (measured 2026-11-20 against 1.5.13: a draft survived Ctrl+C and Esc and
+    # was sent whole by the next Enter), so counting it there reads "empty" over a
+    # standing draft - the false *safe* the estimate exists to avoid.
+    interrupt_clears_composer: bool = True
 
     def __post_init__(self) -> None:
         if not self.name or not self.display_name:
@@ -901,6 +920,24 @@ def _opencode_data_home() -> Path:
     return Path.home() / ".local" / "share" / "opencode"
 
 
+def _agy_data_home() -> Path:
+    """The Antigravity CLI's app data directory.
+
+    Measured 2026-11-20 against agy 1.5.13: conversations, `history.jsonl`,
+    `conversation_summaries.db`, `cli.log`, and the `brain/<conversation>/` artifact
+    trees all live under `~/.gemini/antigravity-cli`, and the hook payload's own
+    `transcriptPath` points there. No environment variable relocating it was found in
+    `agy --help`, the changelog, or the CLI log, so none is followed: a resolver
+    reading a variable the CLI ignores would mis-locate the store exactly when
+    someone set it.
+
+    Not `~/.gemini/config`, which is the customization root (hooks, MCP, plugins,
+    rules) the CLI shares with the Antigravity desktop app, and not `~/.gemini`
+    itself, which Gemini CLI owns.
+    """
+    return Path.home() / ".gemini" / "antigravity-cli"
+
+
 # Where each CLI looks for its user-level context file, relative to the user's home.
 # Measured 2026-08-11 against the installed CLIs rather than inferred from their
 # config directories, because none of them agrees with the others:
@@ -918,6 +955,12 @@ _CODEX_GLOBAL_INSTRUCTIONS = (".codex", "AGENTS.md")
 _OMP_GLOBAL_INSTRUCTIONS = (".agent", "AGENTS.md")
 _PI_GLOBAL_INSTRUCTIONS = (".pi", "agent", "AGENTS.md")
 _OPENCODE_GLOBAL_INSTRUCTIONS = (".config", "opencode", "AGENTS.md")
+# agy loads global rules from `~/.gemini/GEMINI.md` and `~/.gemini/AGENTS.md`, plus
+# their `~/.gemini/config/` counterparts (its changelog names all four, and dedupes
+# them when they are symlinks of one file). `AGENTS.md` is reported so the global
+# copy names the same file as the project one, which is the one every other
+# non-Claude harness shares.
+_AGY_GLOBAL_INSTRUCTIONS = (".gemini", "AGENTS.md")
 
 
 _NORMALIZED_AGENT_EVENTS = (
@@ -1035,6 +1078,31 @@ _OPENCODE_TOOLS: ToolCatalog = (
     ("webfetch", "Fetch a web page"),
 )
 
+# agy's tool set depends on the model and the agent it runs, and has been renamed
+# across releases: the conversations on this machine (2026-10-14 to 2026-11-20)
+# carry `view_file` and `read_file`, `write_file` and `edit_file`, `list_dir`, and
+# `find_by_name`, and a 1.5.13 session asked for its own tools named the rest. The
+# catalog is the union, and `runtime_dependent` says it is not a contract.
+_AGY_TOOLS: ToolCatalog = (
+    ("read_file", "Read file contents"),
+    ("view_file", "Read file contents (earlier name)"),
+    ("write_file", "Create or overwrite a file"),
+    ("edit_file", "Apply a text replacement"),
+    ("list_dir", "List a directory"),
+    ("find_by_name", "Find paths by name"),
+    ("run_command", "Run a workspace shell command"),
+    ("manage_task", "Manage background task processes"),
+    ("search_web", "Search the web"),
+    ("ask_question", "Ask the user a multiple-choice question"),
+    ("invoke_subagent", "Run a background subagent"),
+    ("define_subagent", "Define a subagent type"),
+    ("manage_subagents", "List or stop subagents"),
+    ("send_message", "Message another agent"),
+    ("schedule", "Schedule a one-shot or recurring timer"),
+    ("run_workflow", "Run a Python agent workflow"),
+    ("swarm", "Coordinate agents on a message board"),
+)
+
 _CLAUDE_HOOK_EVENTS = (
     "SessionStart",
     "UserPromptSubmit",
@@ -1109,6 +1177,31 @@ _OPENCODE_HOOK_EVENTS = (
     "SessionEnd",
 )
 
+
+# What the agy hook command posts, after `agy_hooks.normalize` has translated the
+# CLI's own events. agy 1.5.13 fires SessionStart, PreInvocation, PostInvocation,
+# PreToolUse, PostToolUse, and Stop from a `hooks.json`; mux installs four of them:
+#
+# - `SessionStart` arrives with the *first prompt*, not at launch, and again after
+#   `/new` with the new conversation id (measured), so it is both the bind and the
+#   rollover report.
+# - `PreInvocation` fires once per model call; only `invocationNum == 0` starts a
+#   turn, and it is posted as `UserPromptSubmit`.
+# - `PostToolUse` is posted as `PostToolUseFailure` when the CLI reports an error.
+# - `PreToolUse` is never installed: agy reads a decision off its stdout, and the
+#   `{}` every other hook prints is read as *deny* ("tool call denied by pre-tool
+#   hook"), measured 2026-11-20. Observing it would cost every tool call.
+#
+# Approvals are not here because agy raises no hook for them. They arrive in-band
+# as OSC 7501 (`terminal_status.py`) and enter as `approval_needed` and
+# `approval_resolved`.
+_AGY_HOOK_EVENTS = (
+    "SessionStart",
+    "UserPromptSubmit",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "Stop",
+)
 
 HARNESSES: dict[str, HarnessDescriptor] = {
     "claude": HarnessDescriptor(
@@ -1782,9 +1875,147 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         mcp_tool_source="none",
         hook_events=_OPENCODE_HOOK_EVENTS,
     ),
+    "agy": HarnessDescriptor(
+        name="agy",
+        display_name="Antigravity",
+        executable="agy",
+        default_args=(),
+        data_home=_agy_data_home,
+        adapter_family="agy",
+        # Records of its own: `{step_index, source, type, status, created_at}` with
+        # USER_INPUT, PLANNER_RESPONSE (model, tokens, `tool_calls`), GENERIC (one
+        # tool result per call, in call order), and SYSTEM_MESSAGE.
+        transcript_dialect="agy",
+        native_id_pattern=_UUID_NATIVE_ID,
+        config_dir_name=".gemini",
+        script_base_name="agy",
+        rollout_file_prefix=None,
+        conversation_store_file=None,
+        # `brain/<conversation>/.system_generated/logs/transcript_full.jsonl`. The
+        # file names no working directory, so the inspector reads it from the CLI's
+        # own `conversation_summaries.db` beside `brain/`.
+        conversation_discovery=ConversationDiscovery(
+            subdirectory=("brain",), pattern="transcript_full.jsonl"
+        ),
+        # Every hook payload carries `transcriptPath`, which is the binding.
+        reports_transcript_path=True,
+        provider_account_management=False,
+        # Hooks run as separate processes the CLI waits on, but nothing measured
+        # orders a hook's POST against the transcript line it describes.
+        hook_ordering_guarantee=False,
+        # A normal-screen TUI whose spinner and footer repaint in place, so the DOM
+        # renderer is the safe default.
+        repaints_scrollback=True,
+        # agy's only decision-capable hook is PreToolUse, which mux must never
+        # install (it denies on `{}`), so nothing here can answer an approval.
+        hook_approval_decisions=False,
+        approval_accept_key=None,
+        state_sources=("hook", "transcript", "pty"),
+        measurement_source="transcript",
+        # `/new` mints a conversation and its first prompt fires SessionStart with
+        # the new id (measured), which is the CLI's own rollover report.
+        reports_conversation_rollover=True,
+        assigns_conversation_id=False,
+        # A conversation lives under `brain/<id>/` wherever the CLI stands.
+        resolves_transcript_by_cwd=False,
+        spawn_id_argv=(),
+        # `--conversation <id>` reopens the conversation directly; agy prints exactly
+        # `agy --conversation=<id>` when it exits.
+        resume_argv=("--conversation",),
+        # `-c/--continue` opens whichever conversation was last, which is not the
+        # one a resume names.
+        reserved_launch_args=("--conversation", "--continue", "-c"),
+        # Measured 2026-11-20 against agy 1.5.13: `--model <id>` takes the exact id
+        # `agy models` prints (`gemini-4-neon-high`), and an unknown name is refused
+        # before any request with the available list (exit 1). The ids span vendors
+        # (`gemini-`, `claude-`, `gpt-oss-`), so there is no namespace to check and
+        # `pattern` states that rather than inventing one.
+        model_selection=ModelSelection(
+            argv=("--model",),
+            aliases=frozenset(),
+            id_prefixes=(),
+            vocabulary="pattern",
+            catalog=ModelCatalog(argv=("models",), format="id_tab_label"),
+        ),
+        # `/fork` is a TUI command with no CLI form, and `--conversation` reopens
+        # the same conversation, so a fork would put two writers on one.
+        branch_strategy=None,
+        instruction_file_name="AGENTS.md",
+        global_instruction_parts=_AGY_GLOBAL_INSTRUCTIONS,
+        memory_inventory=None,
+        skill_invocation_prefix="/",
+        # agy reads `<workspace>/.agents/skills/` (walked up to the repository
+        # root) and its global customization root `~/.gemini/config/skills/` - the
+        # CLI's own bundled `agy-customizations` docs name both. It does *not* read
+        # `~/.agents/skills` (measured: skills there are absent from `/skills`).
+        # Automatic delivery uses neither: the adapter puts the skill into the
+        # per-session `--add-dir` workspace, which agy loads as a workspace of its
+        # own (measured), so no checkout is written. These two are what
+        # `swemux install-skill` targets.
+        skill_install_roots=("project-agents", "user-gemini-config"),
+        npm_entrypoint=None,
+        requires_direct_entrypoint=False,
+        native_telemetry=None,
+        code_mode_tool=None,
+        hook_reports_runtime_layer=False,
+        # `-p` is print mode and takes the prompt as its own value, so it is always
+        # last: agy refuses `-p --dangerously-skip-permissions <prompt>` (exit 2,
+        # "-p took ... as its prompt", measured live 2026-11-21). It has no
+        # tool-free switch, so the read-only probe is a prompt that needs none.
+        # Unattended writes and commands need `--dangerously-skip-permissions`,
+        # which only the automations probe takes.
+        headless_probes=HeadlessProbes(
+            read_only=("-p",),
+            read_tool=("-p",),
+            subagent=None,
+            automations=("--dangerously-skip-permissions", "-p"),
+        ),
+        submission="terminal_line",
+        root_completion="assistant_stop",
+        screen="normal",
+        publishes_cli_state=False,
+        webgl_unsafe=False,
+        owns_scroll_viewport=False,
+        applies_width_envelope=False,
+        min_desktop_columns=None,
+        suppresses_late_color_response=False,
+        touch_scroll_rows_per_report=1,
+        app_tail_reset="none",
+        # agy has no whole-composer clear: Esc and Ctrl+C leave a draft alone, and
+        # Ctrl+U kills one line, then joins the empty line onto the one above. A
+        # burst therefore clears a draft of about half its length in lines. Measured
+        # 2026-11-20 with the submitted prompt as the oracle (agy's own stderr log
+        # line lands in the composer area, so no screen reading could be trusted):
+        # 12 presses emptied a three-line draft and 128 a 60-line paste, and the
+        # surplus does nothing to an empty composer. 256 covers ~128 lines. It is
+        # one write, which is also what lets the estimate recognise it as a clear
+        # while a single operator Ctrl+U, which empties nothing, is not one.
+        composer_clear_keys="\x15" * 256,
+        # Measured 2026-11-20: ESC+CR put a newline into the draft
+        # (`line-one\nline-two` reached the PreInvocation hook as one prompt).
+        composer_newline="\x1b\r",
+        paste_leading_newline_submits=False,
+        paste_submit_settle_seconds=0.18,
+        paste_submit_settle_per_kib_seconds=0.08,
+        native_hooks=True,
+        transcript="semantic",
+        pty="telemetry",
+        normalized_events=_NORMALIZED_AGENT_EVENTS,
+        tool_catalog=_AGY_TOOLS,
+        tool_catalog_source="runtime_dependent",
+        mcp_tool_source="none",
+        hook_events=_AGY_HOOK_EVENTS,
+        terminal_status_protocol="osc7501",
+        interrupt_clears_composer=False,
+    ),
 }
 
 AGENT_BACKENDS = frozenset(HARNESSES)
+
+# Families whose adapter attaches the swe-mux skill to the session itself rather
+# than writing it into the checkout: Claude through a data-dir `--plugin-dir`, agy
+# through the `.agents/skills/` of its per-session `--add-dir` workspace.
+SESSION_SKILL_FAMILIES: frozenset[AdapterFamily] = frozenset({"claude", "agy"})
 
 
 def host_executable(harness: HarnessDescriptor) -> str:
@@ -2731,7 +2962,7 @@ def public_harness_registry(
                     # `.agents/skills/` into the session's project tree at
                     # spawn, because that CLI accepts no per-session route.
                     "skill_delivery": (
-                        "session" if harness.adapter_family == "claude" else "project"
+                        "session" if harness.adapter_family in SESSION_SKILL_FAMILIES else "project"
                     ),
                     "pty_delivery": harness.submission == "terminal_line",
                     "provider_accounts": harness.provider_account_management,

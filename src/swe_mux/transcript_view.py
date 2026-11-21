@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, assert_never
 
-from . import codex_history
+from . import agy_records, codex_history
 from .harness import conversation_store_path, transcript_dialect
 from .opencode_store import TAIL_MESSAGE_LIMIT, conversation_record_page, conversation_records
 from .opencode_store import conversation_watermark as store_watermark
@@ -213,6 +213,22 @@ def _native_conversation_message(event: dict[str, Any], backend: str) -> dict[st
         if role not in {"user", "assistant"}:
             return None
         blocks = _opencode_blocks(event.get("parts"))
+    elif dialect == "agy":
+        # A prompt is one USER_INPUT record and a model call one PLANNER_RESPONSE
+        # holding its text and its calls; results (GENERIC) and the CLI's own
+        # SYSTEM_MESSAGE are not conversation. `thinking` is private reasoning and
+        # is left out, as every other dialect leaves it out.
+        timestamp = event.get("created_at")
+        kind = agy_records.record_type(event)
+        if kind == agy_records.USER_INPUT:
+            role = "user"
+            said = agy_records.user_request_text(event.get("content"))
+            blocks = [{"type": "text", "text": said}] if said else []
+        elif kind == agy_records.PLANNER_RESPONSE:
+            role = "assistant"
+            blocks = _agy_planner_blocks(event)
+        else:
+            return None
     else:
         assert_never(dialect)
     if not blocks:
@@ -223,6 +239,18 @@ def _native_conversation_message(event: dict[str, Any], backend: str) -> dict[st
         if phase in {"commentary", "final_answer"}:
             message["phase"] = phase
     return message
+
+
+def _agy_planner_blocks(event: dict[str, Any]) -> list[dict[str, Any]]:
+    """One agy model call as text then tool-use blocks, ids synthesized by position."""
+    blocks: list[dict[str, Any]] = []
+    content = event.get("content")
+    if isinstance(content, str) and content.strip():
+        blocks.append({"type": "text", "text": content})
+    for index, (name, args) in enumerate(agy_records.tool_calls(event)):
+        call = agy_records.call_id(event, index)
+        blocks.append({"type": "tool_use", "id": call, "name": name, "input": args})
+    return blocks
 
 
 def _record_message(event: dict[str, Any], backend: str) -> dict[str, Any] | None:
@@ -532,8 +560,20 @@ def _mark_codex_turns(events: list[dict[str, Any]]) -> int:
     return sum(bool(e.get(_ABANDONED_KEY)) for e in events)
 
 
+def _mark_agy_rewinds(events: list[dict[str, Any]]) -> int:
+    """Stamp the records an agy rewind replaced (`agy_records.superseded_positions`).
+
+    A rewind writes the new history under the old step indexes, below the records it
+    replaces, so the replaced ones are the abandoned branch.
+    """
+    for position in agy_records.superseded_positions(events):
+        events[position][_ABANDONED_KEY] = True
+    return sum(bool(e.get(_ABANDONED_KEY)) for e in events)
+
+
 _BRANCH_MARKERS: dict[str, Callable[[list[dict[str, Any]]], int]] = {
     "codex": _mark_codex_turns,
+    "agy": _mark_agy_rewinds,
 }
 
 
@@ -708,6 +748,14 @@ def _meta_record(event: dict[str, Any], backend: str) -> dict[str, Any] | None:
         if native.get("role") in {"system", "developer"}:
             role = "system"
             text = _raw_message_text(event.get("parts"))
+    elif dialect == "agy":
+        kind = agy_records.record_type(event)
+        if kind == agy_records.SYSTEM_MESSAGE:
+            role = "system"
+            text = str(event.get("content") or "").strip()
+        elif kind == agy_records.ERROR_MESSAGE:
+            role = "system"
+            text = str(event.get("content") or event.get("error") or "").strip()
     else:
         assert_never(dialect)
     if not text:
@@ -715,7 +763,7 @@ def _meta_record(event: dict[str, Any], backend: str) -> dict[str, Any] | None:
     return {
         "message_id": _record_identity(event),
         "role": role,
-        "ts": event.get("timestamp"),
+        "ts": event.get("timestamp") or (event.get("created_at") if dialect == "agy" else None),
         "text": text,
         "_source_start": event.get(_SOURCE_OFFSET_KEY),
         "_source_end": event.get(_SOURCE_END_KEY),
@@ -763,6 +811,10 @@ def _page_records(
             elif dialect == "pi":
                 machinery = False
             elif dialect == "opencode":
+                machinery = False
+            elif dialect == "agy":
+                # A USER_INPUT is always the user's; the CLI's own injections are
+                # SYSTEM_MESSAGE records, which never project as a user message.
                 machinery = False
             else:
                 assert_never(dialect)
@@ -1039,7 +1091,7 @@ def _parse_events_counted(
                 messages.append(
                     {"role": "assistant", "ts": event.get("timestamp"), "content": [block]}
                 )
-        elif dialect == "opencode":
+        elif dialect == "opencode" or dialect == "agy":
             # One record is one message, with its tool calls already inside it, so
             # the shared extractor is the entire parse.
             if message := _record_message(event, backend):
@@ -1278,6 +1330,11 @@ def _tool_call_details(event: dict[str, Any], backend: str) -> list[dict[str, An
         if (event.get("message") or {}).get("role") != "assistant":
             return []
         native = [part for part in _blocks(event.get("parts")) if part.get("type") == "tool"]
+    elif dialect == "agy":
+        native = [
+            {"id": agy_records.call_id(event, index), "name": name, "input": args}
+            for index, (name, args) in enumerate(agy_records.tool_calls(event))
+        ]
     elif dialect is None:
         return []
     else:

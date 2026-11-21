@@ -1108,7 +1108,7 @@ async def test_memory_tools_share_the_project_agent_context_inventory(
 
     inventory = await service.memory_sources(caller, {})
     by_label = {item["label"]: item for item in inventory["sources"]}
-    assert by_label["AGENTS.md"]["readers"] == ["codex", "omp", "pi", "opencode"]
+    assert by_label["AGENTS.md"]["readers"] == ["codex", "omp", "pi", "opencode", "agy"]
     assert by_label["AGENTS.md"]["harness"] == "codex"
     assert by_label["AGENTS.md"]["entrypoint_kind"] == "project_root_instructions"
     assert by_label["MEMORY.md"]["harness"] == "claude"

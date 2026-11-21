@@ -83,6 +83,18 @@ _DIALECT_SAMPLE_RECORD: dict[str, dict[str, object]] = {
         "message": {"role": "assistant"},
         "parts": [{"type": "text", "text": "hello"}],
     },
+    "agy": {
+        "step_index": 1,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": "2026-11-21T04:55:24Z",
+        "model": "gemini-4-neon-high",
+        "input_tokens": 8968,
+        "cache_read_tokens": 0,
+        "output_tokens": 26,
+        "content": "hello",
+    },
 }
 
 
@@ -254,7 +266,7 @@ def test_registry_accessors_preserve_declaration_order() -> None:
     assert descriptor("claude") is HARNESSES["claude"]
     # opencode reaches `managed` on hooks plus database measurements: the tier is
     # derived from the two capability axes, not from having a transcript.
-    assert harnesses_at_least("managed") == ("claude", "codex", "omp", "pi", "opencode")
+    assert harnesses_at_least("managed") == ("claude", "codex", "omp", "pi", "opencode", "agy")
 
 
 def test_capability_queries_fail_closed_for_non_harnesses() -> None:

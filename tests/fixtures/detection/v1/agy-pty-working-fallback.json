@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "backend": "agy",
+  "description": "Before any agy hook or transcript record has reached mux (agy's first hook fires only with the first prompt), the in-band status is all there is. Read as a screen region it gives a conservative inferred working reading once the operator has submitted input, and the SessionStart and Stop hooks that follow take over with proof. A start-up sign-in check that clears by itself raises nothing.",
+  "steps": [
+    {
+      "kind": "osc",
+      "data": "\u001b]7501;state=blocked:kind=auth:app=antigravity:msg=U2lnbiBpbiByZXF1aXJlZA==\u0007"
+    },
+    {
+      "kind": "osc",
+      "data": "\u001b]7501;state=idle:app=antigravity\u0007",
+      "expect_state": "idle"
+    },
+    {
+      "kind": "pty_tail",
+      "data": "> \n? for shortcuts  Gemini 4 Neon · high"
+    },
+    {
+      "kind": "watchdog",
+      "expect_state": "idle"
+    },
+    {
+      "kind": "input",
+      "submit": true
+    },
+    {
+      "kind": "osc",
+      "data": "\u001b]7501;state=working:app=antigravity\u0007"
+    },
+    {
+      "kind": "pty_tail",
+      "data": "⣾  Working\nesc to cancel  Gemini 4 Neon · high"
+    },
+    {
+      "kind": "watchdog",
+      "expect_state": "working"
+    },
+    {
+      "kind": "hook",
+      "event": "SessionStart",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "SessionStart",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ]
+      }
+    },
+    {
+      "kind": "hook",
+      "event": "Stop",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "Stop",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ],
+        "termination_reason": "NO_TOOL_CALL",
+        "fully_idle": true,
+        "continuation_active": false,
+        "error": ""
+      },
+      "expect_state": "idle"
+    }
+  ],
+  "expected": {
+    "events": [
+      {
+        "type": "terminal_input",
+        "source": "daemon"
+      },
+      {
+        "type": "turn_started",
+        "source": "watchdog-pty",
+        "scope": "root"
+      },
+      {
+        "type": "agent_native_id_bound",
+        "source": "hook",
+        "scope": "root"
+      },
+      {
+        "type": "turn_ended",
+        "source": "hook",
+        "scope": "root",
+        "outcome": "completed"
+      }
+    ],
+    "states": [
+      {
+        "previous": "idle",
+        "state": "working",
+        "source": "watchdog-pty",
+        "proof": "inferred"
+      },
+      {
+        "previous": "working",
+        "state": "idle",
+        "source": "hook",
+        "proof": "proven"
+      }
+    ],
+    "parser": {
+      "status": "watching",
+      "recognized": 0,
+      "unknown": 0,
+      "unknown_signatures": {}
+    },
+    "delivery_state": "blocked",
+    "delivery_reason": "operator_recently_typed"
+  }
+}

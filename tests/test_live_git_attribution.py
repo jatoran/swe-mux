@@ -50,6 +50,9 @@ WRITE_MATCH_STRENGTH: dict[str, str] = {
     # command fact and the write is only visible in the `patch_apply_end` result —
     # which carries a hash of the file contents it applied, not of the envelope.
     "codex": "content",
+    # agy's `write_file` carries the whole file as `Content`, which the observer
+    # hashes as the written bytes (`agy_records.evidence_input`).
+    "agy": "content",
 }
 
 # One physical line each: codex and pi launch through a `.cmd` shim wrapped in

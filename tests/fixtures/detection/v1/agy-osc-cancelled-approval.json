@@ -1,0 +1,192 @@
+{
+  "schema_version": 1,
+  "backend": "agy",
+  "edge_case": "agy_late_result_reopen",
+  "description": "Choosing \"No, cancel\" on agy's permission dialog: the in-band status goes `blocked:permission`, `working`, then `idle` with no `done`, and no Stop hook fires. Unlike Esc, agy does write the refused call's result (`user denied permission`), and writes it as the turn stops, so it is read after the `idle` that closed the turn. A tool result is never new work, so it must not reopen that turn.",
+  "steps": [
+    {
+      "kind": "hook",
+      "event": "SessionStart",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "SessionStart",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ]
+      }
+    },
+    {
+      "kind": "osc",
+      "data": "\u001b]7501;state=working:app=antigravity\u0007"
+    },
+    {
+      "kind": "hook",
+      "event": "UserPromptSubmit",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "PreInvocation",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ],
+        "prompt": "Use run_command to run echo cancel-probe"
+      }
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 0,
+        "source": "USER_EXPLICIT",
+        "type": "USER_INPUT",
+        "status": "DONE",
+        "created_at": "2026-11-21T05:52:23Z",
+        "content": "<USER_REQUEST>\nUse run_command to run echo cancel-probe\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-11-20T23:44:40-06:00.\n</ADDITIONAL_METADATA>"
+      }
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 1,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": "2026-11-21T05:52:24Z",
+        "model": "gemini-4-neon-high",
+        "input_tokens": 2076,
+        "output_tokens": 85,
+        "cache_read_tokens": 6943,
+        "tool_calls": [
+          {
+            "name": "run_command",
+            "args": {
+              "CommandLine": "echo cancel-probe",
+              "WaitMsBeforeAsync": 5000,
+              "toolSummary": "Echo cancel-probe"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "osc",
+      "data": "\u001b]7501;state=blocked:kind=permission:app=antigravity:msg=QXBwcm92ZSBCYXNoOiBlY2hvIGNhbmNlbC1wcm9iZQ==\u0007",
+      "expect_state": "awaiting",
+      "expect_awaiting": "approval"
+    },
+    {
+      "kind": "timer",
+      "seconds": 4
+    },
+    {
+      "kind": "osc",
+      "data": "\u001b]7501;state=working:app=antigravity\u0007\u001b]7501;state=idle:app=antigravity\u0007",
+      "expect_state": "idle"
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 2,
+        "source": "MODEL",
+        "type": "GENERIC",
+        "status": "ERROR",
+        "created_at": "2026-11-21T05:52:27Z",
+        "content": "Created At: 2026-11-20T23:44:41-06:00\nCompleted At: 2026-11-20T23:44:42-06:00\nEncountered error in step execution: permission check failed for unsandboxed \"echo cancel-probe\": user denied permission",
+        "error": "permission check failed for unsandboxed \"echo cancel-probe\": user denied permission"
+      },
+      "ts_offset": 0,
+      "expect_state": "idle"
+    },
+    {
+      "kind": "timer",
+      "seconds": 5
+    },
+    {
+      "kind": "watchdog",
+      "expect_state": "idle"
+    }
+  ],
+  "expected": {
+    "events": [
+      {
+        "type": "agent_native_id_bound",
+        "source": "hook",
+        "scope": "root"
+      },
+      {
+        "type": "turn_started",
+        "source": "hook",
+        "scope": "root"
+      },
+      {
+        "type": "tool_use",
+        "source": "transcript",
+        "scope": "root",
+        "tool": "run_command"
+      },
+      {
+        "type": "approval_needed",
+        "source": "hook",
+        "scope": "root",
+        "kind": "approval"
+      },
+      {
+        "type": "approval_resolved",
+        "source": "hook",
+        "scope": "root",
+        "tool": null,
+        "approved": false
+      },
+      {
+        "type": "turn_aborted",
+        "source": "hook",
+        "scope": "root",
+        "outcome": "interrupted"
+      },
+      {
+        "type": "tool_result",
+        "source": "transcript",
+        "scope": "root",
+        "tool": "run_command",
+        "success": false
+      }
+    ],
+    "states": [
+      {
+        "previous": "idle",
+        "state": "working",
+        "source": "hook",
+        "proof": "proven"
+      },
+      {
+        "previous": "working",
+        "state": "awaiting",
+        "source": "hook",
+        "proof": "proven",
+        "awaiting_reason": "approval"
+      },
+      {
+        "previous": "awaiting",
+        "state": "working",
+        "source": "hook",
+        "proof": "proven"
+      },
+      {
+        "previous": "working",
+        "state": "idle",
+        "source": "hook",
+        "proof": "proven"
+      }
+    ],
+    "parser": {
+      "status": "ready",
+      "recognized": 3,
+      "unknown": 0,
+      "unknown_signatures": {}
+    },
+    "delivery_state": "blocked",
+    "delivery_reason": "root_turn_interrupted"
+  }
+}

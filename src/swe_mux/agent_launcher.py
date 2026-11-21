@@ -14,6 +14,10 @@ import uuid
 from pathlib import Path
 from typing import Any, assert_never
 
+from .adapters.agy import (
+    materialize_session_workspace,
+    retire_session_directory,
+)
 from .adapters.codex import codex_lifecycle_hook_args
 from .adapters.omp import materialize_mux_extension, retire_mux_extension, with_mux_hook
 from .adapters.opencode import materialize_mux_config, opencode_plugin_path, retire_mux_config
@@ -201,6 +205,39 @@ def _opencode(args: list[str]) -> tuple[str, list[str], str]:
             # commands, and auth.
             os.environ["OPENCODE_CONFIG"] = str(config)
     return exe, [*configured, *args], ""
+
+
+def _agy(args: list[str]) -> tuple[str, list[str], str]:
+    """`agy` typed into a swe-mux shell, wired exactly as a launched agy pane is.
+
+    The per-session workspace carries the hooks, the MCP registration, and nothing
+    else; its hook commands read the shell's own `MUX_HOOK_*` by inheritance. agy
+    mints its conversation id, so the shim promotes with an empty native id and the
+    first prompt's SessionStart hook establishes identity.
+    """
+    prefix = _env_prefix("agy")
+    exe = os.environ.get(f"{prefix}_EXE", "agy")
+    configured = json.loads(os.environ.get(f"{prefix}_ARGS", "[]"))
+    merged = [*configured, *args]
+    # The in-band run state is the only report agy makes of a permission dialog.
+    os.environ["AGY_CLI_OSC7501"] = "on"
+    root = os.environ.get("MUX_AGY_SESSIONS_ROOT")
+    session_id = os.environ.get("MUX_SESSION_ID")
+    if not root or not session_id:
+        return exe, merged, ""
+    try:
+        workspace = materialize_session_workspace(
+            Path(root) / session_id,
+            hook_executable=os.environ.get("MUX_HOOK_LAUNCHER") or sys.executable,
+            identity=None,
+            mcp_url=os.environ.get("MUX_MCP_URL"),
+            mcp_token=os.environ.get("MUX_MCP_TOKEN"),
+            skill=False,
+        )
+    except OSError:
+        # Forfeit the wiring, never the pane.
+        return exe, merged, ""
+    return exe, ["--add-dir", str(workspace), *merged], ""
 
 
 class _ShimTrace:
@@ -639,6 +676,8 @@ def _build_launch(backend: Backend, args: list[str]) -> tuple[str, list[str], st
         return _pi(args)
     elif backend == "opencode":
         return _opencode(args)
+    elif backend == "agy":
+        return _agy(args)
     else:
         assert_never(backend)
     harness = descriptor(backend)
@@ -656,6 +695,8 @@ def _build_launch(backend: Backend, args: list[str]) -> tuple[str, list[str], st
         return _pi(args)
     if harness.adapter_family == "opencode":
         return _opencode(args)
+    if harness.adapter_family == "agy":
+        return _agy(args)
     assert_never(harness.adapter_family)
 
 
@@ -712,6 +753,14 @@ def main() -> None:
             session_id = os.environ.get("MUX_SESSION_ID")
             if config_root and session_id:
                 retire_mux_config(Path(config_root), session_id)
+        if backend == "agy":
+            sessions_root = os.environ.get("MUX_AGY_SESSIONS_ROOT")
+            session_id = os.environ.get("MUX_SESSION_ID")
+            if sessions_root and session_id:
+                try:
+                    retire_session_directory(Path(sessions_root), session_id)
+                except OSError:
+                    pass
     raise SystemExit(exit_code)
 
 

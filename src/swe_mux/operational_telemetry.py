@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar, assert_never
 
+from . import agy_records
 from .background_tasks import background
 from .errors import NotFound
 from .event_bus import EventBus
@@ -95,6 +96,7 @@ _DIALECT_PARSER_VERSIONS: dict[TranscriptDialect, str] = {
     # Its extractor arrived with the store reader, after the others, so its
     # revision is independent for the same reason pi's is.
     "opencode": "opencode-phase2-v3",
+    "agy": "agy-phase2-v1",
 }
 TOOL_PARSER_VERSIONS = {
     name: _DIALECT_PARSER_VERSIONS[harness.transcript_dialect]
@@ -2585,6 +2587,7 @@ def reduce_native_records(
     recognized = 0
     unknown = 0
     names: dict[str, str] = {}
+    agy_pending: list[str] = []
 
     def observed(record: dict[str, Any], index: int) -> float:
         value = record.get("timestamp") or record.get("created_at")
@@ -2884,6 +2887,42 @@ def reduce_native_records(
                         "named": call_id in names or bool(omp_message.get("toolName")),
                         "success": int(not bool(omp_message.get("isError"))),
                         "duration_ms": _finite(omp_message.get("duration")),
+                    }
+                )
+        elif backend == "agy":
+            # Calls carry no id, so a result answers the oldest unanswered call of the
+            # latest planner response (`agy_records.py`); the synthesized ids are the
+            # ones the live observer and the Transcript view use.
+            kind = agy_records.record_type(record)
+            if kind not in agy_records.KNOWN_RECORD_TYPES:
+                unknown += 1
+                continue
+            recognized += 1
+            if kind == agy_records.PLANNER_RESPONSE:
+                agy_pending = []
+                for call_index, (name, _args) in enumerate(agy_records.tool_calls(record)):
+                    call_id = agy_records.call_id(record, call_index)
+                    names[call_id] = name
+                    agy_pending.append(call_id)
+                    tools.append(
+                        {
+                            "source_identity": f"native:{session_id}:tool_use:{call_id}",
+                            "observed_at": when,
+                            "kind": "tool_use",
+                            "raw_tool": name,
+                            "explicit_skill": None,
+                        }
+                    )
+            elif kind == agy_records.GENERIC:
+                call_id = agy_pending.pop(0) if agy_pending else f"line-{index}"
+                tools.append(
+                    {
+                        "source_identity": f"native:{session_id}:tool_result:{call_id}",
+                        "observed_at": when,
+                        "kind": "tool_result",
+                        "raw_tool": names.get(call_id, "tool"),
+                        "named": call_id in names,
+                        "success": int(not agy_records.result_failed(record)),
                     }
                 )
         else:

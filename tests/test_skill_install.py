@@ -67,7 +67,7 @@ def test_install_writes_the_two_roots_every_harness_reads(tmp_path: Path) -> Non
     assert claude_copy.read_text(encoding="utf-8") == skill_text()
     assert shared_copy.read_text(encoding="utf-8") == skill_text()
     readers = {reader for entry in report for reader in entry.readers}
-    assert readers == {"claude", "codex", "pi", "omp", "opencode"}
+    assert readers == {"claude", "codex", "pi", "omp", "opencode", "agy"}
 
 
 def test_reinstall_reports_unchanged_and_moves_no_mtime(tmp_path: Path) -> None:
@@ -121,9 +121,12 @@ def test_global_targets_name_the_documented_per_user_roots(tmp_path: Path) -> No
         str(tmp_path / "claude-home" / "skills"),
         str(tmp_path / "codex-home" / "skills"),
         str(tmp_path / "home" / ".agents" / "skills"),
+        str(tmp_path / "home" / ".gemini" / "config" / "skills"),
     }
     by_root = {target.root.parent.name: target.readers for target in targets}
     assert by_root["codex-home"] == ("codex",)
+    # agy's global customization root, read by agy alone: it does not read `~/.agents`.
+    assert by_root["config"] == ("agy",)
     assert "claude" in by_root["claude-home"]
 
 

@@ -50,6 +50,7 @@ _MODULE_ALLOWLIST: dict[str, str] = {
     "adapters/omp.py": "one harness's own launch and transcript code",
     "adapters/pi.py": "one harness's own launch and transcript code",
     "adapters/opencode.py": "one harness's own launch and transcript code",
+    "adapters/agy.py": "one harness's own launch and transcript code",
     "opencode_store.py": "one harness's own conversation store reader",
     "cli_state.py": "reads one harness's job and state files",
     # The only module-wide exemption that is not one harness's own code, and it is
@@ -81,18 +82,22 @@ _FUNCTION_ALLOWLIST: dict[str, str] = {
     "agent_launcher.py::_omp": "one harness's own launch argv",
     "agent_launcher.py::_pi": "one harness's own launch argv",
     "agent_launcher.py::_opencode": "one harness's own launch argv",
+    "agent_launcher.py::_agy": "one harness's own launch argv",
     # Moved off `_launch` when the argv construction was split out of it, so the
     # exemption still sits on the function that actually names a harness rather
     # than on the one that used to.
     "agent_launcher.py::_child_argv": (
         "names the family whose resolver needs its JS entrypoint"
     ),
-    "agent_launcher.py::main": "retires the per-session artifacts two harnesses materialize",
+    "agent_launcher.py::main": (
+        "retires the per-session artifacts three harnesses materialize"
+    ),
     "agent_skills.py::_claude_inventory": "one harness's own skill roots",
     "agent_skills.py::_codex_inventory": "one harness's own skill roots",
     "agent_skills.py::_omp_inventory": "one harness's own skill roots",
     "agent_skills.py::_pi_inventory": "one harness's own skill roots",
     "agent_skills.py::_opencode_inventory": "one harness's own skill roots",
+    "agent_skills.py::_agy_inventory": "one harness's own skill roots",
     "agent_skills.py::_scan_skill_root": "two measured naming deviations, stated in its docstring",
     "observation.py::_claude": "one harness's own record classifier",
     "observation.py::_codex": "one harness's own record classifier",
@@ -116,6 +121,7 @@ _FUNCTION_ALLOWLIST: dict[str, str] = {
     "launchers.py::resolve_codex_pty_command": "resolves one npm package's JS entrypoint",
     "reconcile.py::inspect_claude": "one harness's own discovery header reader",
     "reconcile.py::inspect_codex": "one harness's own discovery header reader",
+    "reconcile.py::inspect_agy": "one harness's own discovery reader",
     "operational_telemetry.py::OperationalTelemetryStore.review_quota_resets": (
         "manual-usage review is a Codex-only evidence kind"
     ),

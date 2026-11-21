@@ -166,6 +166,21 @@
       "fixture": "claude-classifier-blind.json",
       "guard": "tests/test_status_contract.py::test_classifier_blindness_counts_once_per_blind_window",
       "root_cause": "The 2026-07-31 marker-drift incident ran for weeks with pty_tail_state returning unknown on every busy screen — every screen-based recovery silently disabled, discovered only by a user report. A witnessed session continuously working for the blind window while every read returns unknown now counts screen_classifier_blind (once per window, never changing state), and two blind sessions raise the fleet status-health alarm."
+    },
+    "agy_stopped_turn_without_stop": {
+      "fixture": "agy-osc-refused-approval.json",
+      "guard": "tests/test_agy_harness.py::test_only_the_edges_nothing_else_reports_are_translated",
+      "root_cause": "agy fires no Stop hook for a turn the operator stops (Esc while it streams, Esc or 'No, cancel' on a permission dialog), and a call refused with Esc is never written to the transcript, so nothing closed the turn and the pane read working until the next prompt. agy's in-band status going to idle from working or blocked:permission without passing through done (measured 2026-11-20, agy 1.5.13) is the only evidence, and is closed as interrupted."
+    },
+    "agy_late_result_reopen": {
+      "fixture": "agy-osc-cancelled-approval.json",
+      "guard": "tests/test_agy_harness.py::test_a_late_tool_result_never_reopens_a_stopped_turn",
+      "root_cause": "'No, cancel' writes the refused call's result as the turn stops, and the transcript is read after the in-band idle that closed it. Ordered transcript evidence always reopens a turn, so a result handled as new work left a stopped pane working indefinitely; a result now only resumes from awaiting."
+    },
+    "agy_reasoning_only_planner": {
+      "fixture": "agy-osc-interrupt-streaming.json",
+      "guard": "tests/test_agy_harness.py::test_a_reasoning_only_planner_response_does_not_end_the_turn",
+      "root_cause": "agy saves a planner record holding only reasoning (no content, no call) before a reply starts streaming; read by the CLI's own 'no tool call ends the turn' rule it closed the turn a second into a reply that streamed on, so the pane read ready while the agent wrote. A final response has content."
     }
   }
 }

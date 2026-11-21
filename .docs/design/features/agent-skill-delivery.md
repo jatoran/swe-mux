@@ -54,19 +54,22 @@ harness joins by declaring its roots, with no `skill_install.py` change.
 | Scope | Path | Read by |
 |---|---|---|
 | project | `<checkout>/.claude/skills/swe-mux/` | claude, omp |
-| project | `<checkout>/.agents/skills/swe-mux/` | codex, pi, omp, opencode |
+| project | `<checkout>/.agents/skills/swe-mux/` | codex, pi, omp, opencode, agy |
 | global | `<claude home>/skills/swe-mux/` | claude, omp |
 | global | `<CODEX_HOME>/skills/swe-mux/` | codex |
 | global | `~/.agents/skills/swe-mux/` | pi, omp, opencode |
+| global | `~/.gemini/config/skills/swe-mux/` | agy |
 
 Two facts make this table the whole answer rather than a per-harness matrix:
-every non-Claude harness reads the shared project `.agents/skills/` root, and Codex is the
-one harness that ignores `~/.agents/skills` at user scope.
-None of the non-Claude CLIs accepts a per-session skills directory by flag, env var, or
+every non-Claude harness reads the shared project `.agents/skills/` root, and two harnesses
+ignore `~/.agents/skills` at user scope - Codex, and agy, whose global customization root is
+`~/.gemini/config/` (named by the CLI's own bundled `agy-customizations` guide, and shared
+with the Antigravity desktop app).
+No other non-Claude CLI accepts a per-session skills directory by flag, env var, or
 config key (`codex plugin add` is marketplace-only; redirecting `CODEX_HOME` or
 `PI_CODING_AGENT_DIR` would move auth wholesale), so writing into these trees is genuinely
 the only route to them - which is why every write is an explicit command.
-Claude alone has a per-session route (`--plugin-dir`), which is what the Project-scoped
+Claude (`--plugin-dir`) and agy (`--add-dir`) have per-session routes, which is what their
 automatic delivery uses instead of any tree write.
 
 ## Automatic delivery, gated per harness
@@ -87,6 +90,14 @@ browser states the difference rather than drawing symmetric options:
   `claude plugin validate` accepts the generated layout (verified 2026-08-30); the structural
   tests in `tests/test_skill_install.py` pin the same facts offline because CI has no Claude
   CLI.
+- **agy (`session`):** the adapter writes the skill into the pane's own added workspace,
+  `<data_dir>/agy-sessions/<mux id>/workspace/.agents/skills/swe-mux/`, which reaches agy as
+  `--add-dir`. agy loads skills from an added directory as it does from the checkout
+  (measured 2026-11-20 against 1.5.13: `/skills` lists one placed there), so nothing is
+  written into a checkout. The same directory carries the pane's hooks and MCP registration
+  (`backends.md`), and it is moved to `<data_dir>/.trash/agy-sessions/` when the pane ends.
+  The cost is that an added directory is a workspace the model is told about; it holds only
+  `.agents/`.
 - **codex, pi, omp, opencode (`project`):** `deliver_project_skill` writes
   `.agents/skills/swe-mux/SKILL.md` into the session's cwd at spawn and resume,
   write-if-changed. This is the one place swe-mux writes into a user's checkout at spawn,

@@ -1115,13 +1115,16 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <span class="fill"></span>
       </div>
       <div class="relgroups">
-        <div><span class="k">Added</span> <span class="sep">6 entries</span></div>
+        <div><span class="k">Added</span> <span class="sep">7 entries</span></div>
         <div><span class="k">Changed</span> <span class="sep">12 entries</span></div>
         <div><span class="k">Fixed</span> <span class="sep">5 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 23 entries</summary>
+        <summary>all 24 entries</summary>
         <div class="changetype">Added</div>
+        <ul class="bullets">
+          <li><span><b>Antigravity CLI (<code>agy</code>) is now a fully supported agent.</b> Start it from the Run menu, or type <code>agy</code> in a shell pane, and the pane shows whether it is working, waiting on a permission prompt, or done, with its tokens, model and context use, its transcript in the Transcript tab, its tool calls in Activity, and its past conversations in History. A turn you stop with Esc or Ctrl+C, and a permission prompt you cancel, end the turn straight away instead of leaving the pane working. The mux tools and the swe-mux skill reach it through a directory swe-mux owns for each pane, so nothing is written into your checkout or your Antigravity settings, and swe-mux never answers its permission prompts. Antigravity reports no cost, so none is shown.</span></li>
+        </ul>
         <ul class="bullets">
           <li><span><b>Agents can now schedule runs themselves, through three new mux MCP tools.</b> <code>request_schedule</code> sets up a one-off or recurring run in any Project, starting a new session or resuming a conversation (including the agent's own, so "continue this tomorrow morning" works), <code>list_schedules</code> shows them, and <code>cancel_schedule</code> withdraws one. An agent's schedule may be anything yours may be: any trigger, with or without an end date, and the agent chooses whether a run is skipped while the session the previous one started is still open. Every agent schedule names the session that wrote it and is checked against its Project's authority again every time it fires, and an hourly limit on requests per session stops an agent stuck in a loop. A new per-Project authority, <b>Agent schedules</b> (<code>schedule_grant</code>), decides whether agents' schedules arm directly, which is the default, or wait for your approval in the Fleet Queue. It only takes effect where the Project has scheduled runs switched on; otherwise every agent schedule waits for your approval.</span></li>
           <li><span><b>A scheduled resume can now be delivered into a conversation that is already open</b>, instead of being skipped, and any schedule can be given an end date.</span></li>

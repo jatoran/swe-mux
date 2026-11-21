@@ -8,9 +8,15 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote, urlsplit
 
+from .terminal_status import TerminalStatus, parse_terminal_status
+
 OSC7_PATTERN = re.compile(rb"\x1b\]7;([^\x07\x1b]{1,8192})(?:\x07|\x1b\\)")
+# OSC 0/2 are the window title, 4 and 9;4 progress, and 7501 a harness's own run
+# state (`terminal_status.py`). A 7501 `done` report carries the agent's whole final
+# reply and can exceed the bound; it is then dropped, which costs nothing because the
+# CLI follows every `done` with an `idle` (measured).
 OSC_SIGNAL_PATTERN = re.compile(
-    rb"\x1b\](0|2|4|9;4);([^\x07\x1b]{0,8192})(?:\x07|\x1b\\)"
+    rb"\x1b\](0|2|4|9;4|7501);([^\x07\x1b]{0,8192})(?:\x07|\x1b\\)"
 )
 # FinalTerm/VS Code shell integration: A prompt start, B command start,
 # C output start, D command finished (with an optional exit status).
@@ -46,12 +52,19 @@ class Osc7Parser:
 
 
 class OscSignalParser:
-    """Incrementally extract bounded title and progress OSC values."""
+    """Incrementally extract bounded title, progress, and run-state OSC values.
+
+    ``status`` is the latest OSC 7501 report a harness made about itself, parsed
+    (`terminal_status.TerminalStatus`); a body that is not a report leaves it as it
+    was. ``feed`` returns every value it read, in stream order, so a caller that
+    acts on transitions sees each one even when several arrive in one chunk.
+    """
 
     def __init__(self) -> None:
         self._tail = b""
         self.title: str | None = None
         self.progress: str | None = None
+        self.status: TerminalStatus | None = None
 
     def feed(self, chunk: bytes) -> list[tuple[str, str]]:
         data = self._tail + chunk
@@ -59,6 +72,13 @@ class OscSignalParser:
         for match in OSC_SIGNAL_PATTERN.finditer(data):
             code = match.group(1).decode("ascii")
             value = match.group(2).decode("utf-8", "replace")
+            if code == "7501":
+                status = parse_terminal_status(value)
+                if status is None:
+                    continue
+                self.status = status
+                values.append(("status", value))
+                continue
             channel = "title" if code in {"0", "2"} else "progress"
             values.append((channel, value))
             if channel == "title":

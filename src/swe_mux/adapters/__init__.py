@@ -5,6 +5,7 @@ from typing import assert_never
 from ..bundle_swap import hook_delivery_executable
 from ..claude_status_line import StatusLineDelegate, resolve_status_line_delegate
 from ..harness import HARNESSES, HarnessDescriptor
+from .agy import AgyAdapter
 from .base import BackendAdapter, SpawnOptions, SpawnSpec
 from .claude import ClaudeAdapter
 from .codex import CodexAdapter
@@ -116,9 +117,20 @@ def build_agent_adapter(
             instrument=instrument,
             skill=skill,
         )
+    if harness.adapter_family == "agy":
+        return AgyAdapter(
+            executable,
+            args,
+            data_home=harness.data_home(),
+            data_dir=data_dir,
+            mcp_url=mcp_url,
+            instrument=instrument,
+            skill=skill,
+        )
     assert_never(harness.adapter_family)
 
 __all__ = [
+    "AgyAdapter",
     "BackendAdapter",
     "SpawnOptions",
     "SpawnSpec",

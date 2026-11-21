@@ -64,6 +64,9 @@ _ADAPTER_EXPECTATIONS: dict[str, _AdapterExpectation] = {
     ),
     "pi": _AdapterExpectation(spawn_env_keys=frozenset()),
     "opencode": _AdapterExpectation(spawn_env_keys=frozenset({"OPENCODE_CONFIG"})),
+    # agy's one environment need, `AGY_CLI_OSC7501`, is session env rather than spawn
+    # env (`AgyAdapter.session_env`), so its shim-launched twin gets it too.
+    "agy": _AdapterExpectation(spawn_env_keys=frozenset()),
 }
 
 

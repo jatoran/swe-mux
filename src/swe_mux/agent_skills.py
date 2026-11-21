@@ -613,6 +613,22 @@ def _opencode_inventory(cwd: Path, now: float) -> SkillInventory:
     return _collect_skill_roots(inventory, plan, "opencode")
 
 
+def _agy_inventory(cwd: Path, now: float) -> SkillInventory:
+    """agy's typed surface: skills, invoked as `/<name>` at the start of a message.
+
+    Named by frontmatter `name`, falling back to the folder, which is the CLI's own
+    rule since it stopped naming every nameless skill `SKILL`. Only the workspace
+    root is listed because it is the one measured: agy also loads plugin skills
+    and anything a `skills.json` names, neither of which is a directory mux can
+    enumerate without re-implementing the CLI's manifest resolution.
+    """
+    inventory = SkillInventory(backend="agy", cwd=str(cwd), generated_at=now)
+    plan: list[tuple[Path, str, str]] = [
+        (cwd / ".agents" / "skills", "project", "agy workspace skills"),
+    ]
+    return _collect_skill_roots(inventory, plan, "agy")
+
+
 def _collect_skill_roots(
     inventory: SkillInventory, plan: list[tuple[Path, str, str]], vendor: str
 ) -> SkillInventory:
@@ -690,6 +706,8 @@ def discover_skills(
         home = descriptor("pi").data_home()
     elif backend == "opencode":
         home = descriptor("opencode").data_home()
+    elif backend == "agy":
+        home = descriptor("agy").data_home()
     elif backend == "shell":
         raise ValueError(ui_message("agent_skills.eafb4c4c68"))
     else:
@@ -708,6 +726,8 @@ def discover_skills(
         inventory = _pi_inventory(root, home, moment)
     elif backend == "opencode":
         inventory = _opencode_inventory(root, moment)
+    elif backend == "agy":
+        inventory = _agy_inventory(root, moment)
     elif backend == "shell":
         raise AssertionError("shell backend rejected before skill dispatch")
     else:

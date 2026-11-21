@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "backend": "agy",
+  "records": [
+    {
+      "step_index": 0,
+      "source": "USER_EXPLICIT",
+      "type": "USER_INPUT",
+      "status": "DONE",
+      "created_at": "2026-11-21T04:55:31Z",
+      "content": "<USER_REQUEST>\nRead the notes, then run the check.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-11-20T22:55:31-06:00.\n</ADDITIONAL_METADATA>"
+    },
+    {
+      "step_index": 1,
+      "source": "MODEL",
+      "type": "PLANNER_RESPONSE",
+      "status": "DONE",
+      "created_at": "2026-11-21T04:55:32Z",
+      "model": "gemini-4-neon-high",
+      "input_tokens": 2181,
+      "cache_read_tokens": 6911,
+      "output_tokens": 86,
+      "thinking": "Read first, then check.",
+      "tool_calls": [
+        {
+          "name": "view_file",
+          "args": {
+            "AbsolutePath": "D:\\work\\notes.md",
+            "toolAction": "Reading notes",
+            "toolSummary": "Notes review"
+          }
+        },
+        {
+          "name": "run_command",
+          "args": {
+            "CommandLine": "python check.py",
+            "WaitMsBeforeAsync": 5000,
+            "toolSummary": "Run the check"
+          }
+        }
+      ]
+    },
+    {
+      "step_index": 2,
+      "source": "MODEL",
+      "type": "GENERIC",
+      "status": "DONE",
+      "created_at": "2026-11-21T04:55:33Z",
+      "content": "Created At: 2026-11-20T22:55:33-06:00\nCompleted At: 2026-11-20T22:55:33-06:00\nFile Path: `file:///D:/work/notes.md`\nTotal Lines: 3\nShowing lines 1 to 3\n1: a\n2: b\n3: c"
+    },
+    {
+      "step_index": 3,
+      "source": "MODEL",
+      "type": "GENERIC",
+      "status": "ERROR",
+      "error": "permission check failed for unsandboxed \"python check.py\"",
+      "created_at": "2026-11-21T04:55:35Z",
+      "content": "Created At: 2026-11-20T22:55:35-06:00\nCompleted At: 2026-11-20T22:55:35-06:00\nEncountered error in step execution: permission check failed for unsandboxed \"python check.py\""
+    },
+    {
+      "step_index": 4,
+      "source": "SYSTEM",
+      "type": "SYSTEM_MESSAGE",
+      "status": "DONE",
+      "created_at": "2026-11-21T04:55:36Z",
+      "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user."
+    },
+    {
+      "step_index": 5,
+      "source": "MODEL",
+      "type": "PLANNER_RESPONSE",
+      "status": "DONE",
+      "created_at": "2026-11-21T04:55:41Z",
+      "input_tokens": 2388,
+      "cache_read_tokens": 7043,
+      "output_tokens": 123,
+      "content": "The notes are read; the check needs your approval to run."
+    },
+    {
+      "step_index": 6,
+      "source": "SYSTEM",
+      "type": "CHECKPOINT_SUMMARY",
+      "status": "DONE",
+      "created_at": "2026-11-21T04:55:42Z",
+      "content": "an unknown record type, counted as unknown"
+    }
+  ],
+  "expected": {
+    "tools": 4,
+    "skills": 0,
+    "compactions": 0,
+    "unknown": 1,
+    "errors": 1
+  }
+}

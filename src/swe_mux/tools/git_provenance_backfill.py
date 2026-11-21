@@ -41,6 +41,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, assert_never
 
+from .. import agy_records
 from ..config import default_data_dir
 from ..git_monitor import (
     BLOB_DIGEST_MAX_BYTES,
@@ -418,6 +419,8 @@ def _scan_transcript(owner: HistoryOwner) -> list[CommitCall]:
         return []
     uses: dict[str, tuple[str, str, float | None]] = {}
     results: dict[str, tuple[str, bool, float | None]] = {}
+    # agy pairs a result with its call by position (`agy_records.py`).
+    agy_pending: list[str] = []
 
     def add_use(
         call_id: str, tool: str, raw_arguments: Any, observed_at: float | None, fallback_cwd: str
@@ -534,6 +537,26 @@ def _scan_transcript(owner: HistoryOwner) -> list[CommitCall]:
                     results[str(message.get("toolCallId") or "")] = (
                         _text(message.get("content")),
                         not bool(message.get("isError")),
+                        observed_at,
+                    )
+            elif dialect == "agy":
+                if agy_records.record_type(event) == agy_records.PLANNER_RESPONSE:
+                    agy_calls = agy_records.tool_calls(event)
+                    agy_pending[:] = [
+                        agy_records.call_id(event, index) for index in range(len(agy_calls))
+                    ]
+                    for index, (name, args) in enumerate(agy_calls):
+                        add_use(
+                            agy_records.call_id(event, index),
+                            name,
+                            agy_records.evidence_input(args),
+                            observed_at,
+                            str(args.get("Cwd") or owner.cwd),
+                        )
+                elif agy_records.record_type(event) == agy_records.GENERIC and agy_pending:
+                    results[agy_pending.pop(0)] = (
+                        agy_records.result_text(event),
+                        not agy_records.result_failed(event),
                         observed_at,
                     )
             elif dialect == "opencode":

@@ -14,6 +14,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple, assert_never
 
+from . import agy_records
+from .adapters.agy import context_window as agy_context_window
 from .adapters.codex import codex_data_home
 from .approvals import ApprovalOutcome, decide, describe_request
 from .background_tasks import background
@@ -168,7 +170,7 @@ PI_KNOWN_RECORDS = {
     "session_info",
 }
 
-TRANSCRIPT_CLASSIFIER_BACKENDS = frozenset({"claude", "codex", "omp", "pi"})
+TRANSCRIPT_CLASSIFIER_BACKENDS = frozenset({"claude", "codex", "omp", "pi", "agy"})
 
 # Local slash commands (/copy, /model, /resume, ...) are logged as user records
 # but never reach the model, so they must not begin or sustain a root turn.
@@ -381,7 +383,8 @@ def _is_claude_compact_summary(event: dict[str, Any]) -> bool:
 
 
 def _event_timestamp(event: dict[str, Any]) -> float | None:
-    raw = event.get("timestamp") or event.get("ts")
+    # `created_at` is agy's spelling; every other transcript writes `timestamp`.
+    raw = event.get("timestamp") or event.get("ts") or event.get("created_at")
     if isinstance(raw, (int, float)):
         return float(raw)
     if isinstance(raw, str):
@@ -1064,6 +1067,8 @@ async def _dispatch_transcript_event_inner(
         # `_adapter_context_window` already resolves the window off the session's own
         # adapter rather than assuming omp's models.db.
         await _omp(session, event, events)
+    elif backend == "agy":
+        await _agy(session, event, events)
     elif backend == "opencode":
         # opencode keeps no transcript file, so no transcript event can arrive
         # for it. Its state comes from the plugin's hooks.
@@ -1345,6 +1350,8 @@ def classify_transcript_event(backend: Backend, event: dict[str, Any]) -> tuple[
         # Signed with pi's own prefix so unknown-record drift is attributed to
         # the harness that produced it rather than pooled with omp's.
         return outer in PI_KNOWN_RECORDS, f"pi:{outer}"
+    if backend == "agy":
+        return outer in agy_records.KNOWN_RECORD_TYPES, f"agy:{outer}"
     if backend == "opencode":
         return False, f"opencode:{outer}"
     if backend == "shell":
@@ -1407,6 +1414,8 @@ def tail_turn_state(backend: Backend, records: list[dict[str, Any]]) -> str:
         return _codex_tail_state(records)
     if backend == "omp" or backend == "pi":
         return _omp_tail_state(records)
+    if backend == "agy":
+        return agy_records.tail_turn_state(records)
     if backend == "opencode":
         return "unknown"
     if backend == "shell":
@@ -6204,6 +6213,177 @@ async def _omp(session: Session, event: dict[str, Any], events: EventBus) -> Non
                 reason=data.get("reason"),
                 exit_kind=data.get("kind"),
             )
+
+
+def _agy_update_measurements(session: Session, event: dict[str, Any]) -> None:
+    """Fold one agy model call's usage into the session's running measurements.
+
+    Incremental rather than re-summed, keyed by the record (`agy_records.record_key`)
+    so a catch-up that reads a record twice counts it once, while a rewound step's
+    second call - real tokens, spent again - is counted too. Context is the latest
+    call's prompt (input plus cache read) over the window the adapter knows for
+    that model, which is agy's own measured table read directly (as Claude's is),
+    not through the session's adapter: the window is a fact about the model, and a
+    replay or a reconcile has no adapter instance to ask.
+    """
+    usage = agy_records.token_usage(event)
+    model = str(event.get("model") or "")
+    if usage is None and not model:
+        return
+    state = _observation_state(session)
+    counted = state.setdefault("agy_counted_records", set())
+    key = agy_records.record_key(event)
+    if usage is not None and key not in counted:
+        counted.add(key)
+        tokens_in, tokens_out, cache_read = usage
+        state["agy_tokens_in"] = int(state.get("agy_tokens_in") or 0) + tokens_in
+        state["agy_tokens_out"] = int(state.get("agy_tokens_out") or 0) + tokens_out
+        state["agy_cache_read"] = int(state.get("agy_cache_read") or 0) + cache_read
+        state["agy_context_used"] = tokens_in + cache_read
+    if model:
+        state["agy_model"] = model
+    if not _measurements_publishable(session):
+        return
+    record = session.record
+    record.tokens_in = int(state.get("agy_tokens_in") or 0)
+    record.tokens_out = int(state.get("agy_tokens_out") or 0)
+    record.tokens_cache_read = int(state.get("agy_cache_read") or 0)
+    record.model = str(state.get("agy_model") or "") or record.model
+    window = agy_context_window(record.model or "")
+    used = int(state.get("agy_context_used") or 0)
+    record.context_window = window
+    record.context_pct = min(1.0, used / window) if window else 0.0
+    if window:
+        record.context_peak_pct = max(record.context_peak_pct or 0.0, record.context_pct)
+    record.measurement_source = f"{record.backend}-transcript"
+    _publish_update(session)
+
+
+async def _agy_tool_call(
+    session: Session,
+    event: dict[str, Any],
+    call_id: str,
+    name: str,
+    args: dict[str, Any],
+    events: EventBus,
+) -> None:
+    evidence_input = agy_records.evidence_input(args)
+    target, content_hash, target_digest = tool_call_evidence(evidence_input)
+    _remember_tool_call(session, call_id, name, target)
+    emitted = _observation_state(session).setdefault("agy_emitted_tool_calls", set())
+    if call_id in emitted:
+        return
+    emitted.add(call_id)
+    await _transition(session, events, "working", name, evidence="agy:tool_call")
+    await events.emit(
+        "tool_use",
+        session_id=session.record.id,
+        source="transcript",
+        scope="root",
+        tool=name,
+        call_id=call_id,
+        target=target,
+        target_digest=target_digest,
+        content_hash=content_hash,
+        parser_version=OBSERVATION_SCHEMA_VERSION,
+    )
+
+
+async def _agy_tool_result(session: Session, event: dict[str, Any], events: EventBus) -> None:
+    state = _observation_state(session)
+    pending = state.get("agy_pending_calls")
+    call_id = ""
+    fallback = "tool"
+    if isinstance(pending, list) and pending:
+        call_id, fallback = pending.pop(0)
+    tool, target = _recall_tool_call(session, call_id, fallback)
+    detail = agy_records.result_text(event)
+    error = str(event.get("error") or "")
+    content_hash, test_outcome = tool_result_evidence(detail)
+    await events.emit(
+        "tool_result",
+        session_id=session.record.id,
+        source="transcript",
+        scope="root",
+        tool=tool,
+        call_id=call_id or None,
+        target=target,
+        content_hash=content_hash,
+        test_outcome=test_outcome,
+        success=not agy_records.result_failed(event),
+        exit_code=agy_records.command_exit_code(detail),
+        parser_version=OBSERVATION_SCHEMA_VERSION,
+        detail=bounded_detail(error or detail),
+    )
+
+
+async def _agy(session: Session, event: dict[str, Any], events: EventBus) -> None:
+    """Read one agy transcript record (`agy_records.py` documents the shapes)."""
+    kind = agy_records.record_type(event)
+    if kind == agy_records.USER_INPUT:
+        text = agy_records.user_request_text(event.get("content"))
+        _observation_state(session)["agy_pending_calls"] = []
+        _remember_user_prompt(session, {"prompt": text})
+        await _resume_from_awaiting(session, events, event, evidence="agy:user_input")
+        await _begin_root_turn(
+            session,
+            events,
+            source="transcript",
+            evidence="agy:user_input",
+            logical_root=True,
+            prompt=text,
+        )
+        await events.emit(
+            "transcript_message",
+            session_id=session.record.id,
+            source="transcript",
+            scope="root",
+            role="user",
+        )
+        return
+    if kind == agy_records.PLANNER_RESPONSE:
+        _agy_update_measurements(session, event)
+        await _resume_from_awaiting(session, events, event, evidence="agy:planner_response")
+        await _begin_root_turn(session, events, source="transcript", evidence="agy:planner")
+        state = _observation_state(session)
+        state["turn_saw_activity"] = True
+        calls = agy_records.tool_calls(event)
+        # A newer planner response retires whatever the last one left unanswered
+        # (a refused call is never written), so results pair with this one's calls.
+        pending: list[tuple[str, str]] = []
+        for index, (name, args) in enumerate(calls):
+            call_id = agy_records.call_id(event, index)
+            pending.append((call_id, name))
+            await _agy_tool_call(session, event, call_id, name, args, events)
+        state["agy_pending_calls"] = pending
+        if agy_records.is_final_response(event):
+            await _finish_root_turn(
+                session, events, source="transcript", evidence="agy:planner_no_tool_call"
+            )
+        return
+    if kind == agy_records.GENERIC:
+        # A result answers a call its planner response already opened the turn for,
+        # so it is never new work and must not open one: a refused call's result
+        # ("user denied permission") is written as the turn stops, and is routinely
+        # read after the in-band `idle` that closed it (`terminal_status.py`).
+        await _resume_from_awaiting(session, events, event, evidence="agy:tool_result")
+        await _agy_tool_result(session, event, events)
+        return
+    if kind == agy_records.ERROR_MESSAGE:
+        # The turn stopped; the response that was streaming is never written.
+        _observation_state(session)["agy_pending_calls"] = []
+        outcome = agy_records.error_outcome(event)
+        await _finish_root_turn(
+            session,
+            events,
+            source="transcript",
+            outcome=outcome,
+            force=True,
+            evidence=f"agy:error_message:{outcome}",
+        )
+        return
+    # SYSTEM_MESSAGE is the CLI talking to its model; it moves nothing by itself, and
+    # a planner response that is only reasoning is the turn going on.
 
 
 async def find_codex_transcript(cwd: str, created_at: float, stop: asyncio.Event) -> Path | None:

@@ -1080,6 +1080,7 @@ async def test_explicit_compaction_tool_and_skill_events_are_durable(
         "omp": "pi-phase2-v2",
         "pi": "pi-phase2-v2",
         "opencode": "opencode-phase2-v3",
+        "agy": "agy-phase2-v1",
     }
     assert snapshot["tools"]["skills"][0]["explicit_skill"] == "review-code"
     assert snapshot["compactions"][0]["count"] == 1

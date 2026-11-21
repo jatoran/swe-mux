@@ -92,8 +92,9 @@ _OSC = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?")
 _ESCAPE = re.compile(r"\x1b\[[0-9;:?<=>]*[A-Za-z@`~]|\x1b[NO][A-Za-z0-9]|\x1b[=>()#][0-9A-Za-z]?")
 
 _ERASE_KEYS = ("\x7f", "\x08")
-# Ctrl+C discards the composer in every harness mux drives. What else does is
-# per-harness and arrives as ``clear_keys``: this tuple used to also hold Esc and
+# Ctrl+C discards the composer in every harness that declares
+# `interrupt_clears_composer` - all but agy, which keeps the draft. What else does
+# is per-harness and arrives as ``clear_keys``: this tuple used to also hold Esc and
 # Ctrl+U, and both were wrong for Claude Code (measured against v2.1.238 on a
 # four-line draft — Ctrl+U killed one line, a bare Esc did nothing at all).
 _CLEAR_KEYS = ("\x03",)
@@ -431,6 +432,7 @@ def classify_composer_write(
     in_paste: bool = False,
     clear_keys: str = DEFAULT_CLEAR_KEYS,
     newline_keys: str = DEFAULT_NEWLINE_KEYS,
+    interrupt_clears: bool = True,
 ) -> ComposerWrite:
     """Classify one write to the PTY, without touching any session state.
 
@@ -448,6 +450,9 @@ def classify_composer_write(
     such write classified as a **submit**. That is the same false "empty" — and
     it was already live, because the rail's Markdown divider and code-fence
     buttons have always sent exactly these bytes.
+
+    ``interrupt_clears`` is `HarnessDescriptor.interrupt_clears_composer`. Where it
+    is False, Ctrl+C neither clears nor composes anything.
     """
     if not data:
         return ComposerWrite("none", in_paste=in_paste)
@@ -461,7 +466,7 @@ def classify_composer_write(
     remainder = _ESCAPE.sub("", _OSC.sub("", remainder))
     if any(key in remainder for key in _SUBMIT_KEYS):
         return ComposerWrite("submit", in_paste=in_paste)
-    if any(key in remainder for key in _CLEAR_KEYS):
+    if interrupt_clears and any(key in remainder for key in _CLEAR_KEYS):
         return ComposerWrite("clear", in_paste=in_paste)
     # Matched against the *raw* frame rather than the stripped remainder. Claude's
     # sequence is a double Esc, and the escape stripper above has already eaten it
@@ -481,6 +486,7 @@ def note_composer_write(
     now: float,
     clear_keys: str = DEFAULT_CLEAR_KEYS,
     newline_keys: str = DEFAULT_NEWLINE_KEYS,
+    interrupt_clears: bool = True,
 ) -> str | None:
     """Apply one write to ``state``.
 
@@ -490,7 +496,9 @@ def note_composer_write(
     which is what keeps this off the event bus and out of the ledger on a fast
     typist's every character.
     """
-    write = classify_composer_write(data, state.in_paste, clear_keys, newline_keys)
+    write = classify_composer_write(
+        data, state.in_paste, clear_keys, newline_keys, interrupt_clears
+    )
     return apply_composer_write(state, write, now)
 
 

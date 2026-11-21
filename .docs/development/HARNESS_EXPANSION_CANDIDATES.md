@@ -198,7 +198,7 @@ alone.
 | Devin CLI | `devin` | `managed` | global file, maybe `--config` | medium | yes | payload lacks cwd and transcript path |
 | Kimi Code | `kimi` | `managed` | global file, marker block | medium | yes | id dictation unconfirmed |
 | Amp | `amp` | `hooked` | project plugin directory | medium | yes | conversations are server-side only |
-| Antigravity | `agy` | `hooked` | workspace-scoped file | medium-high | yes | no local token or cost; `PreToolUse` approval hazard |
+| Antigravity | `agy` | `managed` (integrated 2026-11-21) | per-session `--add-dir` workspace | done | yes | none; see the entry |
 | Cline | `cline` | blocked short of `hooked` | global directory | medium-high | yes | `--hooks-dir` is dead code; `--id` is resume-only |
 | Droid | `droid` | `managed` | global file only | medium-high | yes | no per-session scoping of any kind |
 | Goose | `goose` | `observed` | none | medium | yes | no hook system exists |
@@ -402,30 +402,21 @@ That is a product tradeoff rather than a technical blocker, and it should be dec
 
 ### Antigravity
 
-Google's replacement for Gemini CLI, and on the measurement axis a downgrade from what it replaced.
-The hook payload is the richest in the batch, carrying `conversationId`, `transcriptPath`,
-`workspacePaths`, and `modelName` on every event, and `Stop` with `fullyIdle: true` is an
-unambiguous turn-complete signal where `fullyIdle: false` means the run continues.
-Hooks and MCP both support a workspace-scoped `.agents/` config that does not require touching the
-user's global settings, which Orca does not use and which one live bug report contradicts on
-Windows.
+**Integrated on 2026-11-21 at `managed`; the registry entry and its measurements are in `design/features/backends.md`.**
+This study was written before agy 1.5.13 was measured, and three of its conclusions did not survive the measurement.
+They are recorded here because the same reasoning will be applied to the next candidate.
 
-The transcript JSONL carries no token or cost fields.
-Orca's code says so directly and Orca explicitly declined to read the internal store where usage
-apparently lives, calling it unstable.
-So `hooked` is the realistic ceiling.
-
-The approval situation deserves its own decision.
-`PreToolUse` is the only channel carrying approval information and is also the channel that returns
-the permission decision, so an observational hook installed there risks becoming the authorization
-outcome.
-Orca does not install there at all and accepts having no live approval signal as the price.
-Mux should declare no approval capability for Antigravity unless the behaviour of an omitted
-decision field is measured and proven inert, because the failure mode is silently changing what the
-user's own permission policy allows.
-
-Conversation discovery is weak: the brain directory is flat with no cwd encoding, and project
-scoping is only achievable through an ambiguity-refusing title and timestamp join.
+- **"The transcript carries no token or cost fields" was wrong.**
+  `brain/<id>/.system_generated/logs/transcript_full.jsonl` carries `input_tokens`, `output_tokens` and `cache_read_tokens` on every planner record, so agy measures from its transcript like Codex does.
+  There is still no cost, which is reported as absent rather than as zero.
+- **"Conversation discovery is weak" was wrong.**
+  agy's own `conversation_summaries.db` records every conversation's workspace list (`workspace_uris`), with the working directory last, and marks a subagent's conversation with `parent_conversation_id`.
+  No title or timestamp join is needed.
+- **"No live approval signal" was wrong, though for a reason the study could not have known.**
+  The hooks do carry none, and `PreToolUse` is as hazardous as predicted - a hook printing `{}` there denies the call, measured, so mux never installs it.
+  But agy reports its own run state in-band on the terminal (OSC 7501, `AGY_CLI_OSC7501=on`), including the moment a permission dialog is painted, its text, and every exit from it (`design/features/status-detection.md`).
+- **The workspace-scoped `.agents/` config works on Windows** when it is an added directory rather than the checkout: hooks run from an untrusted `--add-dir` workspace, and MCP and skills load from it.
+  That is what makes the integration per-session and leaves the checkout untouched.
 
 ### Cline
 

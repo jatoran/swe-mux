@@ -633,6 +633,34 @@ def _config_sources(backend: Backend, cwd: Path, args: list[str]) -> list[Config
                     "json",
                 ),
             )
+    elif backend == "agy":
+        # agy's own settings, then the customization root it shares with the
+        # Antigravity app, then the workspace's `.agents/`, then every `--add-dir`
+        # workspace - which is where mux's per-session hooks and MCP registration
+        # ride, so the inventory shows exactly what mux injected.
+        agy_home = descriptor("agy").data_home()
+        shared = Path.home() / ".gemini" / "config"
+        agy_sources: tuple[tuple[Path, str, Scope], ...] = (
+            (agy_home / "settings.json", "~/.gemini/antigravity-cli/settings.json", "user"),
+            (shared / "config.json", "~/.gemini/config/config.json", "user"),
+            (shared / "mcp_config.json", "~/.gemini/config/mcp_config.json", "user"),
+            (shared / "hooks.json", "~/.gemini/config/hooks.json", "user"),
+            (cwd / ".agents" / "mcp_config.json", ".agents/mcp_config.json", "project"),
+            (cwd / ".agents" / "hooks.json", ".agents/hooks.json", "project"),
+        )
+        for path, label, scope in agy_sources:
+            _source_once(sources, _load_source(path, label, scope, "json"))
+        for index, raw in enumerate(_values_after(args, "--add-dir"), start=1):
+            root = Path(raw)
+            if not root.is_absolute():
+                root = cwd / root
+            for name, label in (
+                ("mcp_config.json", f"Added workspace {index} MCP config"),
+                ("hooks.json", f"Added workspace {index} hooks"),
+            ):
+                _source_once(
+                    sources, _load_source(root / ".agents" / name, label, "session", "json")
+                )
     elif backend == "shell":
         raise ValueError(ui_message("agent_environment.7ec686e38e"))
     else:
@@ -779,7 +807,7 @@ def _plugin_inventory(
             items.append(item)
     elif backend == "omp":
         pass
-    elif backend == "pi" or backend == "opencode":
+    elif backend == "pi" or backend == "opencode" or backend == "agy":
         pass
     elif backend == "shell":
         raise ValueError(ui_message("agent_environment.be80fde30a"))
@@ -1081,6 +1109,9 @@ def _mcp_entries_from_data(
         key = "mcpServers"
     elif backend == "opencode":
         key = "mcp"
+    elif backend == "agy":
+        # `{"mcpServers": {name: {"serverUrl" | "command", ...}}}`, measured.
+        key = "mcpServers"
     elif backend == "pi":
         # pi 0.74.2 ships no MCP client: its bundled docs have no MCP page and
         # its dist references no MCP config. There is no table to read.
@@ -1102,7 +1133,8 @@ def _mcp_entries_from_data(
                 config.get("enabled", True) is not False
                 and config.get("disabled", False) is not True
             )
-            endpoint = safe_endpoint(config.get("url"))
+            # `serverUrl` is agy's spelling of a remote server's address.
+            endpoint = safe_endpoint(config.get("url") or config.get("serverUrl"))
             command = _command_name(config.get("command"))
             transport = (
                 "http"
@@ -1327,7 +1359,7 @@ def _agent_inventory(
                 )
     elif backend == "omp":
         pass
-    elif backend == "pi" or backend == "opencode":
+    elif backend == "pi" or backend == "opencode" or backend == "agy":
         pass
     elif backend == "shell":
         raise ValueError(ui_message("agent_environment.27210cae9b"))
@@ -1389,7 +1421,7 @@ def _tool_inventory(
             }
         elif "--no-tools" in args or "-nt" in args:
             allowed = set()
-    elif backend == "opencode":
+    elif backend == "opencode" or backend == "agy":
         pass
     elif backend == "shell":
         raise AssertionError("shell backend rejected before tool dispatch")
@@ -1432,6 +1464,9 @@ def _policy_inventory(backend: Backend, sources: list[ConfigSource]) -> list[dic
         keys = ()
     elif backend == "pi" or backend == "opencode":
         keys = ()
+    elif backend == "agy":
+        # agy's own settings keys that change what an agent may do here.
+        keys = ("model", "permissions.allow", "allowNonWorkspaceAccess", "trustedWorkspaces")
     elif backend == "shell":
         raise ValueError(ui_message("agent_environment.1094584053"))
     else:
@@ -1464,7 +1499,7 @@ def _feature_inventory(backend: Backend, sources: list[ConfigSource]) -> list[di
         return []
     if backend == "omp":
         return []
-    if backend == "pi" or backend == "opencode":
+    if backend == "pi" or backend == "opencode" or backend == "agy":
         return []
     if backend == "shell":
         raise ValueError(ui_message("agent_environment.bd0ba4f353"))

@@ -169,7 +169,7 @@ The descriptor is the source of truth for all generic surfaces.
   An entry ending in `=` or `.` matches by prefix, which names a value-carrying config override without reserving the flag that introduces it.
 - Every harness declares `model_selection`: how a launch tells its CLI which model to run, or `None`.
   `None` is a permitted answer and is what makes "this harness cannot be launched on a model" a sentence the operator hears before anything spawns; what is not permitted is leaving it unanswered, because the resulting guess is handed to a CLI that exits during startup and the operator gets a pane that appears and dies.
-  **All five agent harnesses declare one as of 2026-08-29.**
+  **Every agent harness declares one** - the original five as of 2026-08-29, and agy (`--model <exact id>`, `pattern`, catalogued by `agy models`) since it joined.
   `omp`, `pi`, and `opencode` had been carrying `None` as *unmeasured* since the axis was added, and measuring them found all three take a model flag - so the product had been refusing a supported thing on three of five harnesses because nobody had run `--help`.
   A declaration carries the argv introducing the value (canonical first, every spelling recognized), the vocabulary that argv accepts, any generic-config value prefix (`codex -c model=…`), and, where the CLI has one, the command that lists its models (`model_catalog.py`).
   Recognition is by **vocabulary, never an enumerated catalogue of released models**: a catalogue lags every vendor release and would refuse a model that works, which is the failure `claude_models.py` had to grow a family fallback to escape.
@@ -217,6 +217,10 @@ The descriptor is the source of truth for all generic surfaces.
   Ctrl+U is a *line* kill in Claude Code, not a composer clear (measured against v2.1.238 on a four-line draft), so a rail button sending it cleared one line and reported a clear, and the daemon's unsent-input estimate read the same write as "now empty".
   The estimate is now the only consumer: the rail's Clear button was retired rather than corrected, because Claude's true discard sequence is a double Esc and a rail button that sends it interrupts whatever turn is running (`features/ui.md`).
   The rail carries a raw `^U` key instead, which is honest about killing one line.
+  agy has no whole-composer clear at all (Esc and Ctrl+C leave a draft alone, and Ctrl+U kills one line), so it declares a 256-press Ctrl+U burst, measured to empty a draft of about half that many lines.
+- Every harness declares `interrupt_clears_composer`: whether Ctrl+C discards a draft, which the unsent-input estimate counts as emptying it.
+  True for every harness measured before agy; agy keeps the draft and only arms its "press ctrl+c again to exit", so reading Ctrl+C as a clear there would report an empty composer over a standing draft.
+- A harness that reports its own run state on its terminal declares `terminal_status_protocol` (`osc7501` for agy, `None` everywhere else), which is what lets the output loop apply that report with hook authority (`status-detection.md`).
   `spawn_id_argv` is non-empty exactly when `assigns_conversation_id` is true, and the descriptor rejects a pair that disagrees.
 - Every harness declares how text is put into its composer: `composer_newline` and `paste_leading_newline_submits`.
   Both are required for the same reason `composer_clear_keys` is - a per-CLI keyboard fact compiled into a frontend module is a second copy that drifts, and the daemon's own unsent-input accounting has to agree with what the browser sent.
@@ -623,6 +627,31 @@ The guarded assertions themselves did not move: a real turn still has to produce
   The plugin assigns one synthetic root ID on the first `busy` status, reuses it across duplicate busy reports, and echoes it from `session.idle` or `session.error`.
   Abort, cancel, and interrupt-shaped error names normalize to `interrupted`; other errors normalize to `error`.
   Its live bus emits more types than the SDK's typed union (measured: `message.part.delta`, `plugin.added`, `catalog.updated`, `reference.updated`, `integration.updated`), so the plugin classifies known types and drops the rest rather than guessing.
+- **agy (Antigravity CLI) is integrated through one per-session added directory, and nothing else.**
+  Measured 2026-11-20 against 1.5.13.
+  The adapter writes `<data_dir>/agy-sessions/<mux id>/workspace/.agents/` and passes it as `--add-dir`: agy runs the hooks in that `hooks.json` although the directory is not a trusted workspace, connects the MCP server in its `mcp_config.json`, and loads skills from it.
+  The checkout, `~/.gemini/config/` and agy's `settings.json` are never written, and the directory goes to `<data_dir>/.trash/agy-sessions/` when the pane ends.
+  `${VAR}` is not expanded in `mcp_config.json` (the header arrived as the literal `Bearer ${MUX_PROBE_TOKEN}`), so the per-session token is written into the file, owner-only, as for omp and opencode.
+  The hook credentials sit in `hook-identity.json` one level above the workspace, outside what the model is pointed at; the cost of the route is that an added directory is a workspace the model is told about.
+  The shell shim takes the same route (`MUX_AGY_SESSIONS_ROOT`), with its credentials inherited from the shell's `MUX_HOOK_*`.
+- **agy's hooks run with the added directory as their working directory**, so the payload's `cwd` is mux's, not the agent's.
+  `agy_hooks.normalize` drops it rather than translating it, because the ingress compares a hook's `cwd` with the session's and would refuse every rollover as `cwd_mismatch`.
+  `SessionStart` fires with the first prompt rather than at launch, and again after `/new` carrying the new conversation's id, which is the rollover signal.
+  `PreInvocation` fires once per model call; the first of a turn (`invocationNum == 0`) is the prompt.
+  `PreToolUse` is never installed: agy reads a decision off that hook's stdout, and the `{}` every mux hook prints first denied the call.
+- **agy reports approvals, and the turns an operator stops, only in-band.**
+  It raises no hook for a permission dialog, and none for a turn ended by Esc, Ctrl+C or "No, cancel" (no `Stop` fires); a call refused with Esc is not even written to the transcript, its step index simply skipped.
+  `AGY_CLI_OSC7501=on` makes it report its run state on the terminal instead, and that report is the evidence for both (`status-detection.md`, "In-band run state").
+  A single Ctrl+C does interrupt a running agy turn (measured), so the universal interrupt key holds; a second one exits the CLI.
+- **agy's transcript identifies a record by step and time, never by step alone.**
+  `brain/<id>/.system_generated/logs/transcript_full.jsonl` is append-only, but steps the CLI never finished are skipped, and a rewind writes its new history under the old indexes below the records it replaces.
+  So a measurement is counted once per record (`agy_records.record_key`), a synthesized call id includes the record's timestamp, and the Transcript view marks the replaced records abandoned the way it marks a Claude branch (`transcript-branches.md`).
+  Tool calls carry no id, so a result answers the oldest unanswered call of the latest planner response, and a newer planner response retires calls left unanswered.
+  A planner response ends the turn only when it has content and no call: one holding only reasoning is saved before a reply streams, and is followed by more of the turn or by an `ERROR_MESSAGE`.
+  A tool result never opens a turn, because a refused call's result is written as the turn stops and is read after the in-band `idle` that closed it.
+- **agy's directory and history come from its own index.**
+  The transcript names no directory, but `conversation_summaries.db` lists each conversation's workspaces with the working directory last, behind any `--add-dir`, and marks a subagent's with `parent_conversation_id`; discovery reads it read-only and skips mux's own workspaces.
+  Context windows are measured from what agy reports per model (every `gemini-` model 1,048,576, `claude-` 1,000,000, `gpt-oss-` 131,072), and `input_tokens` excludes the cached prefix, so context is input plus cache read.
 - **A first turn on a self-minting harness reads as historical, and that is not a fault.**
   A harness that mints its own conversation id cannot be bound until it reports one, and by then it has usually written its header and often the whole first turn.
   Those records dispatch through the catch-up path, which publishes measurements but deliberately emits no events and does not count toward the parser statistics.
@@ -960,7 +989,8 @@ this boundary is additionally scrubbed by `text_safety.utf8_safe`; see
 - Generated browser seed: `frontend/src/harnessRegistrySeed.ts`, written by `packaging/generate_frontend_registry.py`
 - Browser registry reader: `frontend/src/harnessRegistry.ts`
 - Parity enforcement: `tests/test_harness_registry.py`, `tests/test_harness_name_literals.py`, `tests/test_detection_replay.py`, `tests/test_live_agent_conformance.py`
-- Adapters: `src/swe_mux/adapters/` (pi: `adapters/pi.py`; opencode: `adapters/opencode.py`)
+- Adapters: `src/swe_mux/adapters/` (pi: `adapters/pi.py`; opencode: `adapters/opencode.py`; agy: `adapters/agy.py`)
+- agy hook translation, transcript records, and in-band run state: `src/swe_mux/agy_hooks.py`, `src/swe_mux/agy_records.py`, `src/swe_mux/terminal_status.py`
 - Injected lifecycle reporters: `src/swe_mux/assets/omp_mux_hook.ts`, `src/swe_mux/assets/pi_mux_hook.ts`, `src/swe_mux/assets/opencode_mux_plugin.js`
 - Tailer/parsers: `src/swe_mux/observation.py`
 - Hook command: `src/swe_mux/hook_client.py`

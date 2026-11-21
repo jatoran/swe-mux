@@ -48,6 +48,7 @@ from ..session import (
     pty_tail_explain,
     session_cli_state_status,
     session_is_unwitnessed,
+    session_terminal_status_summary,
 )
 from ..status_timeline import StatusTimelineStore
 from ..storage_usage import StorageUsage
@@ -100,6 +101,7 @@ def _live_state_log_payload(
             cli_state_status=session_cli_state_status(session),
             osc_title=session.osc_signals.title,
             osc_progress=session.osc_signals.progress,
+            osc_status=session_terminal_status_summary(session),
         )
     except (AttributeError, OSError, ValueError):
         pty_explanation = {

@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "backend": "agy",
+  "edge_case": "agy_reasoning_only_planner",
+  "description": "Esc while agy streams a reply. The planner record agy saves before the reply begins holds only reasoning - no content, no call - and is not the end of the turn, which keeps streaming; the reply itself is never written. The in-band status goes `working` to `idle` with no `done` and no Stop hook fires, so that edge closes the turn as interrupted, and the ERROR_MESSAGE agy then records does not close it twice.",
+  "steps": [
+    {
+      "kind": "hook",
+      "event": "SessionStart",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "SessionStart",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ]
+      }
+    },
+    {
+      "kind": "osc",
+      "data": "\u001b]7501;state=working:app=antigravity\u0007"
+    },
+    {
+      "kind": "hook",
+      "event": "UserPromptSubmit",
+      "payload": {
+        "session_id": "1fe9af09-477c-4083-894b-7a0fe0b8b409",
+        "transcript_path": "C:\\Users\\me\\.gemini\\antigravity-cli\\brain\\1fe9af09-477c-4083-894b-7a0fe0b8b409\\.system_generated\\logs\\transcript_full.jsonl",
+        "agy_event": "PreInvocation",
+        "model": "gemini-4-neon-high",
+        "workspace_paths": [
+          "D:\\PROJECTS\\demo"
+        ],
+        "prompt": "Write a very long essay about river navigation"
+      }
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 0,
+        "source": "USER_EXPLICIT",
+        "type": "USER_INPUT",
+        "status": "DONE",
+        "created_at": "2026-11-21T05:41:45Z",
+        "content": "<USER_REQUEST>\nWrite a very long essay about river navigation\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-11-20T23:44:40-06:00.\n</ADDITIONAL_METADATA>"
+      }
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 1,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": "2026-11-21T05:41:46Z",
+        "model": "gemini-4-neon-high",
+        "input_tokens": 9018,
+        "output_tokens": 121,
+        "cache_read_tokens": 0,
+        "thinking": "Initial plan: start with the earliest forms of navigation."
+      },
+      "expect_state": "working"
+    },
+    {
+      "kind": "timer",
+      "seconds": 6
+    },
+    {
+      "kind": "osc",
+      "data": "\u001b]7501;state=idle:app=antigravity\u0007",
+      "expect_state": "idle"
+    },
+    {
+      "kind": "transcript",
+      "record": {
+        "step_index": 2,
+        "source": "SYSTEM",
+        "type": "ERROR_MESSAGE",
+        "status": "DONE",
+        "error": "The stream was interrupted. Please continue the task you were working on.",
+        "created_at": "2026-11-21T05:41:52Z",
+        "content": "Error: The stream was interrupted. Please continue the task you were working on."
+      },
+      "ts_offset": 0,
+      "expect_state": "idle"
+    }
+  ],
+  "expected": {
+    "events": [
+      {
+        "type": "agent_native_id_bound",
+        "source": "hook",
+        "scope": "root"
+      },
+      {
+        "type": "turn_started",
+        "source": "hook",
+        "scope": "root"
+      },
+      {
+        "type": "turn_aborted",
+        "source": "hook",
+        "scope": "root",
+        "outcome": "interrupted"
+      }
+    ],
+    "states": [
+      {
+        "previous": "idle",
+        "state": "working",
+        "source": "hook",
+        "proof": "proven"
+      },
+      {
+        "previous": "working",
+        "state": "idle",
+        "source": "hook",
+        "proof": "proven"
+      }
+    ],
+    "parser": {
+      "status": "ready",
+      "recognized": 3,
+      "unknown": 0,
+      "unknown_signatures": {}
+    },
+    "delivery_state": "blocked",
+    "delivery_reason": "root_turn_interrupted"
+  }
+}

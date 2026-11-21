@@ -125,7 +125,7 @@ async def test_scan_manager_runs_once_and_reports_completion(tmp_path: Path) -> 
     config = Config(data_dir=tmp_path)
     # Enable claude explicitly so the scoped scan does not depend on machine detection.
     config.harness_enabled = {
-        name: name == "claude" for name in ("claude", "codex", "omp", "pi", "opencode")
+        name: name == "claude" for name in HARNESSES
     }
     manager = HistoryScanManager(history, config, home=home)
     try:
@@ -162,7 +162,7 @@ async def test_the_scan_manager_walks_through_the_scan_it_was_given(tmp_path: Pa
     history = HistoryIndex(tmp_path / "mux.db")
     config = Config(data_dir=tmp_path)
     config.harness_enabled = {
-        name: name == "claude" for name in ("claude", "codex", "omp", "pi", "opencode")
+        name: name == "claude" for name in HARNESSES
     }
     manager = HistoryScanManager(history, config, home=home, scan=scan)
     try:

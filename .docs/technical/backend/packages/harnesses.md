@@ -50,6 +50,22 @@ It reports its own lifecycle to `MUX_SHIM_URL` at three moments (`started`, `chi
 **Not:** public HTTP shapes, mandatory success of best-effort provider trust preparation, composing the decision shape itself (the shim must stay a relay; what it imports from the package is limited to the standard-library-only `hook_bounds` and `tool_evidence`), retrying a decision POST, retrying a 4xx, or retrying a status snapshot (the next message supersedes it).
 Not deciding what its reports mean either - `console_contention.py` holds those rules - and never an argument *value* in a report, since an agent command line can carry a prompt.
 
+## `adapters/agy.py`, `agy_hooks.py`, `agy_records.py`, `terminal_status.py`
+
+The Antigravity CLI, split by who imports each half.
+
+- `adapters/agy.py`: the per-session added workspace (`<data_dir>/agy-sessions/<mux id>/workspace/.agents/`), holding `hooks.json`, `mcp_config.json` with a literal bearer token, and the session skill.
+  It also owns the hook identity file beside it, spawn and resume argv, the transcript location, and context windows by model prefix.
+  Discovery reads agy's own `conversation_summaries.db`, and the directory is retired to `.trash` when the pane ends.
+  `materialize_session_workspace` is shared with `agent_launcher._agy`, so an `agy` typed into a shell pane is observed exactly as a launched one is.
+- `agy_hooks.py`: the translation of an agy hook payload into the ingress vocabulary.
+  Standard library only, because the hook command imports it in a fresh interpreter on every event; `hook_client` prints `{}` before it does anything else, because agy parses every hook's stdout as JSON.
+- `agy_records.py`: the transcript record shapes, read once for the observer, the Transcript view, the telemetry reducer, reconcile, and provenance backfill - positional call pairing, record identity (`record_key`, because step indexes have gaps and are reused after a rewind), the final-response rule, and rewind supersession.
+- `terminal_status.py`: OSC 7501 parsing and the translation of a live transition into the hook events it stands for (`design/features/status-detection.md`).
+  Applied by `session.apply_terminal_status` from the live output loop and by the detection replay harness, never from a reseed.
+
+**Not:** installing a `PreToolUse` hook (agy denies the call on the `{}` every hook prints), deciding an approval (`hook_approval_decisions` is false), or writing anything into the checkout or `~/.gemini`.
+
 ## `shim_paths.py`
 
 The one resolver for "what would this host actually launch under that name", and - since 2026-08-28 - the one place that can say why nothing would.

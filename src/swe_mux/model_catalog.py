@@ -184,10 +184,29 @@ def _parse_provider_columns(text: str) -> list[str]:
     return found
 
 
+def _parse_id_tab_label(text: str) -> list[str]:
+    """agy: `<id>\\t<display label>` per line, no header (measured on agy 1.5.13).
+
+    The tab is what makes a line a row: the CLI's progress line ("Fetching available
+    models...") goes to stderr, but a line without the separator is skipped either
+    way rather than read as a model.
+    """
+    found: list[str] = []
+    for raw in text.splitlines():
+        line = _clean(raw)
+        if "\t" not in raw:
+            continue
+        candidate = line.split("\t", 1)[0].strip() if "\t" in line else line.split()[0]
+        if candidate and _MODEL_ID.fullmatch(candidate):
+            found.append(candidate)
+    return found
+
+
 _PARSERS = {
     "qualified_lines": _parse_qualified_lines,
     "selector_json": _parse_selector_json,
     "provider_columns": _parse_provider_columns,
+    "id_tab_label": _parse_id_tab_label,
 }
 
 
