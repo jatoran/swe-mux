@@ -30,6 +30,7 @@ SQLite connection:
 - `process_evidence`: fingerprint, lineage, Project/run owner, Job Object assignment result,
   stable attribution version/source and confirmation times, evidence state/reason/confidence, observation times, and exit or ownership-rejection evidence.
 - `quota_samples`: append-only raw observations within the configured retention window.
+  `window_detail` (schema 12) is JSON naming a report-only provider's windows beyond the session/weekly pair, bounded to 16 windows; it is `NULL` for the managed providers, and reset detection and attribution read only the fixed columns (`report-only-providers.md`).
 - `quota_sample_rollups`: daily first/last/min/max/error summaries produced before old raw
   samples are pruned.
   The primary key includes the verified provider account UUID, so a reused local account slot cannot merge different credential owners into one day.

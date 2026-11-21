@@ -481,6 +481,14 @@
   The rule is implemented twice (`push.py`, `pushScope.ts`) and both test suites read one table (`frontend/test/fixtures/pushScopeCases.json`); change the table first.
 - Changing managed-harness account capture, switching, or quota polling:
   `design/features/provider-accounts.md`, `design/features/backends.md`
+- Changing a report-only provider's quota reading (agy: its credential-store readers, the
+  requests it sends, what it draws, or `window_detail`):
+  `design/features/report-only-providers.md`, `design/features/provider-accounts.md`,
+  `design/features/usage.md`, `design/features/ui.md`, `design/data-model.md`,
+  `technical/backend/packages/harnesses.md`.
+  The rule it turns on: the credential store is read and never written, and the reader is
+  handed over only by `server.py`, because the operator's own store cannot be redirected
+  for a test the way an auth file under `home` can.
 - Changing history, transcripts, or cross-vendor review: `design/features/history.md`,
   `design/interfaces.md`
 - Changing how a conversation is read for a person - the incremental index, the Transcript tab's

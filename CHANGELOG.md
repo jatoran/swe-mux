@@ -22,6 +22,10 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   A turn you stop with Esc or Ctrl+C, and a permission prompt you cancel, end the turn straight away instead of leaving the pane working.
   The mux tools and the swe-mux skill reach it through a directory swe-mux owns for each pane, so nothing is written into your checkout or your Antigravity settings, and swe-mux never answers its permission prompts.
   Antigravity reports no cost, so none is shown.
+- **Antigravity's quota now shows beside Claude's and Codex's.**
+  Once `agy` is signed in, the sidebar gets a Gemini row with its 5-hour and weekly windows, and the account popover, Settings → Accounts and Usage & activity → Quota also show its plan and the other limits Antigravity reports, such as the Claude and GPT models it serves.
+  swe-mux reads the login Antigravity already keeps and never changes it, so there is nothing to sign in to, save or switch here, and the readings are kept in history with the same reset detection as the other providers.
+  Antigravity renews its stored login each time it runs; if you have not used `agy` for long enough that the login expires, the last readings are kept until each window resets, and they turn live again the next time you use it.
 
 - **Agents can now schedule runs themselves, through three new mux MCP tools.**
   `request_schedule` sets up a one-off or recurring run in any Project, starting a new session or resuming a conversation (including the agent's own, so "continue this tomorrow morning" works), `list_schedules` shows them, and `cancel_schedule` withdraws one.

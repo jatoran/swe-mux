@@ -10,6 +10,7 @@
   The hashes are linkable SHA-256 account/scope identifiers, not anonymous values, and raw account identities are never copied into mux.
   Mux does not start OMP's auth broker, generate account-pool files, select OMP accounts, or poll broker usage.
   This avoids the broker's default collision with mux on `127.0.0.1:8765` and preserves OMP's own account-routing policy.
+- agy is report-only in a second sense (`report-only-providers.md`): its quota is read and drawn beside Claude's and Codex's, its login lives in the OS credential store and is never written, and every account verb refuses it.
 - Provider CLI discovery uses the registry-backed `harness_exe` configuration map.
 - Continuous durable quota tracking for every saved account. Selection never creates isolated
   config, skill, project, or transcript directories.
@@ -34,7 +35,8 @@ model rather than by convention.
   tailnet surface exposes no credential material.
 - **Credentials are sent only to the provider that issued them**, for identity verification
   and quota reads (`CLAUDE_USAGE_URL`, `CLAUDE_PROFILE_URL`, `CODEX_USAGE_URL` in
-  `provider_accounts.py`). swe-mux proxies no provider traffic and resells no access.
+  `provider_accounts.py`, and agy's `LOAD_CODE_ASSIST_URL` and `QUOTA_SUMMARY_URL` in
+  `agy_quota.py`). swe-mux proxies no provider traffic and resells no access.
 - **Each account remains subject to the operator's own agreement with that provider**, which
   swe-mux neither modifies nor mediates. The same holds for the optional OpenRouter and
   Hugging Face integrations: the user's own key, the user's own quota, the user's own
@@ -77,8 +79,9 @@ the last good reading and changes no state.
 
 - `<data_dir>/provider-accounts.json`: versioned (v2) account metadata including identity
   provenance, selected IDs, recent compatibility quota state, private auth digests, a
-  bounded digest→identity map, each account's `inactive_at`, and the bounded `removed` list of
-  removed account records; atomic replacement. v1 manifests migrate in place: Codex IDs are
+  bounded digest→identity map, each account's `inactive_at`, the bounded `removed` list of
+  removed account records, and `reported`, the report-only providers' live logins
+  (`report-only-providers.md` § Data); atomic replacement. v1 manifests migrate in place: Codex IDs are
   kept, Claude organization-scoped IDs are dropped as unverified.
 - `<data_dir>/mux.db`: durable quota samples/rollups, reset evidence, and probabilistic
   mux-activity attribution. The latest account quota API derives from these samples. Each sample
@@ -581,6 +584,7 @@ type SessionCounts = {
 ## Key files
 
 - Service: `src/swe_mux/provider_accounts.py`
+- Report-only provider reader: `src/swe_mux/agy_quota.py` (`report-only-providers.md`)
 - Durable evidence: `src/swe_mux/operational_telemetry.py`
 - Spawn stamp: `src/swe_mux/models.py` (`SessionRecord.spawn_provider*`),
   `src/swe_mux/session.py` (read once, at spawn)
@@ -595,6 +599,7 @@ type SessionCounts = {
 
 ## Relates to
 
+- `report-only-providers.md`: agy, whose quota is read and whose login is never managed.
 - `usage.md`: historical ccusage analytics remain a separate subsystem.
 - `backends.md`: provider execution continues to use ordinary shared homes.
 - `ui.md`: bottom-sidebar provider rows and the mobile account control expose selection.

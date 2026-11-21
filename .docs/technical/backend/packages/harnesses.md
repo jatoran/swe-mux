@@ -142,6 +142,13 @@ An account's lifecycle has three verbs with three different reaches, and each is
 
 **Not:** concurrent provider homes, logging any provider payload, or deleting anything outside the provider-accounts directory and the four quota tables.
 
+## `agy_quota.py`
+
+The report-only provider's pure half: reading agy's login from the OS credential store (one reader per host, each answering `present`, `absent` or `unreadable` without raising), the client identity Google keys its answer on, and parsing the plan and the quota summary.
+`provider_accounts.py` owns the cadence, the manifest, the samples and the refusals, and is the only caller; `server.py` is the only place `read_credential` is handed to it (`design/features/report-only-providers.md`).
+
+**Not:** any network request, any write to a credential store, or a token in a log line, a `repr`, or a reason string.
+
 ## `usage.py`
 
 One bounded ccusage `--by-agent` collector (through `bounded_subprocess.run_bounded`, so the 10 MiB limit bounds memory while reading rather than describing an error after `communicate()` already buffered the answer), dynamic historical source normalization, cache migration, atomic last-known-good persistence, and collector freshness.

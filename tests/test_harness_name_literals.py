@@ -59,7 +59,13 @@ _MODULE_ALLOWLIST: dict[str, str] = {
     # `test_managed_providers_are_the_registry_set` asserts the literal equals the
     # harnesses declaring `provider_account_management`. A third such harness is
     # therefore a test failure and then a type error, not a silent credential write.
-    "provider_accounts.py": "closed ManagedProvider set, anchored and asserted",
+    # The closed `ReportedProvider` set (agy) lives here too: it writes no
+    # credential at all, names its one harness only through `agy_quota.PROVIDER`, and
+    # `test_reported_providers_are_never_managed` asserts it is disjoint from the
+    # managed set, so a report-only harness can never reach a credential write.
+    "provider_accounts.py": (
+        "closed ManagedProvider and ReportedProvider sets, anchored and asserted"
+    ),
 }
 
 # Individual functions (or a module's top level, spelled `<module>`) that may name a
@@ -76,6 +82,9 @@ _FUNCTION_ALLOWLIST: dict[str, str] = {
     "agent_context.py::<module>": "sync direction ids are a stable public contract",
     "session.py::<module>": "PTY screen rules, each scoped to the harnesses it was captured on",
     "spawn_contract.py::<module>": "scrubs one CLI's nested-session environment markers",
+    "agy_quota.py::<module>": (
+        "one harness's own credential-store and quota contract, named once as PROVIDER"
+    ),
     # One harness's own code, the function-scoped equivalent of an adapter module.
     "agent_launcher.py::_claude": "one harness's own launch argv",
     "agent_launcher.py::_codex": "one harness's own launch argv",

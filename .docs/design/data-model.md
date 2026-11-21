@@ -186,6 +186,7 @@ Fields and invariants: `features/daemon-resilience.md`.
   evidence, stable attribution version/source and confirmation times, mutable state/reason/confidence, and exit or ownership-rejection evidence; command text is never stored.
   Version 1 is legacy root-relative attribution; version 2 proves current per-edge causal validation or live Job Object membership.
 - `quota_samples` and `quota_sample_rollups`: durable raw observations and daily retention summaries keyed by local account slot and verified provider account identity.
+  Since telemetry schema 12 a sample's `window_detail` holds, as JSON, a report-only provider's windows beyond the session/weekly pair and the name of the group that pair belongs to (`features/report-only-providers.md` § Data).
   `quota_reset_events` retains reset/correlation evidence plus nullable durable user
   review (`manual_usage | discarded`, timestamp); `quota_usage_intervals` holds one row per
   pair of consecutive samples with the swe-mux usage billed to the account and each window's
@@ -714,7 +715,9 @@ Fields and invariants: `features/daemon-resilience.md`.
   metadata/auth, never project data or public API payloads.
   The manifest also records which saved accounts are set aside (`inactive_at`) and, under
   `removed`, the non-secret names of removed accounts whose quota history is still on file
-  (`features/provider-accounts.md` § Removal).
+  (`features/provider-accounts.md` § Removal), and under `reported` the live login of each
+  report-only provider with its plan and project, never a credential
+  (`features/report-only-providers.md` § Data).
 
 ## Retention and secrecy
 

@@ -19207,7 +19207,7 @@
   "harnessRegistry.e2674e5060": [
     {
       "file": "src/harnessRegistry.ts",
-      "line": 169
+      "line": 173
     }
   ],
   "HarnessSetup.4220e2080e": [
@@ -28853,917 +28853,992 @@
   "providerAccountDisplay.bc5702638a": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 18
+      "line": 22
     }
   ],
   "providerAccountDisplay.b615c165b8": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 20,
+      "line": 24,
       "values": "{ value1: days, value2: hours?`${hours}h`:'' }"
     }
   ],
   "providerAccountDisplay.85de4e3387": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 22,
+      "line": 26,
       "values": "{ value1: hours, value2: mins?`${mins}m`:'' }"
     }
   ],
   "providerAccountDisplay.10767db0b0": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 22,
+      "line": 26,
       "values": "{ value1: minutes }"
     }
   ],
   "providerAccountDisplay.ba691ba042": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 26
+      "line": 30
     }
   ],
   "providerAccountDisplay.fa8e41ad44": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 26,
+      "line": 30,
       "values": "{ value1: percent(account.quota.fable) }"
     }
   ],
   "providerAccountDisplay.5eb99d1c32": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 78,
+      "line": 82,
       "values": "{ value1: command }"
     }
   ],
   "providerAccountDisplay.4d57a39dba": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 79,
+      "line": 83,
       "values": "{ value1: provider }"
     }
   ],
   "providerAccountDisplay.6489664b94": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 110
+      "line": 114
     }
   ],
   "providerAccountDisplay.inactiveCount": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 200,
+      "line": 206,
       "values": "{ count: count, one: (count===1) ? 'yes' : 'no' }"
     }
   ],
   "providerAccountDisplay.404e694b45": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 264
+      "line": 314
     }
   ],
   "providerAccountDisplay.b0172ad65c": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 281,
+      "line": 331,
       "values": "{ value1: row.count, value2: (one) ? 'yes' : 'no', value3: row.label, value4: cli, value5: (one) ? 'yes' : 'no', value6: row.label }"
     }
   ],
   "providerAccountDisplay.0631431934": [
     {
       "file": "src/providerAccountDisplay.ts",
-      "line": 289,
+      "line": 339,
       "values": "{ value1: row.count, value2: (row.count===1) ? 'yes' : 'no', value3: row.label }"
     }
   ],
   "ProviderAccounts.24d1860ff0": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 63,
+      "line": 68,
       "values": "{ value1: quotaWindowSummary(account?.quota?.session), value2: quotaWindowSummary(account?.quota?.weekly), value3: account?.quota?.fable?t(\"ProviderAccounts.bf150c9cda\", { value1: percent(account.quota.fable) }):'' }"
     }
   ],
   "ProviderAccounts.bf150c9cda": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 63,
+      "line": 68,
       "values": "{ value1: percent(account.quota.fable) }"
+    }
+  ],
+  "ProviderAccounts.reportedUnreadable": [
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 75,
+      "values": "{ provider: harnessDisplayName(provider) }"
+    }
+  ],
+  "ProviderAccounts.reportedSignedOut": [
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 75,
+      "values": "{ provider: harnessDisplayName(provider) }"
     }
   ],
   "ProviderAccounts.23bd79386a": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 67
+      "line": 85
     }
   ],
   "ProviderAccounts.2c09857a88": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 68
+      "line": 86
     }
   ],
   "ProviderAccounts.67e877ee28": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 68
+      "line": 86
     }
   ],
   "ProviderAccounts.9c35a2d6ef": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 69
+      "line": 87
     }
   ],
   "ProviderAccounts.006b426548": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 69
+      "line": 87
     }
   ],
   "ProviderAccounts.a4cd589b30": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 69
+      "line": 87
     }
   ],
   "ProviderAccounts.93f6448c76": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 70,
+      "line": 88,
       "values": "{ value1: account.label }"
     }
   ],
   "ProviderAccounts.74a7503319": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 70,
+      "line": 88,
       "values": "{ value1: identityLabel(current) }"
     }
   ],
   "ProviderAccounts.3a1a72e09f": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 70
+      "line": 88
     }
   ],
   "ProviderAccounts.d0440fbec6": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 70
+      "line": 88
     }
   ],
   "ProviderAccounts.66909d0a14": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 73,
+      "line": 91,
       "values": "{ value1: current.match_hint.label, value2: current.match_hint.reason }"
     }
   ],
   "ProviderAccounts.23eb06cfef": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 74
+      "line": 92
     }
   ],
   "ProviderAccounts.a9ded39c99": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 74
+      "line": 92
     }
   ],
   "ProviderAccounts.146dbd0b5d": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 79
+      "line": 97
     }
   ],
   "ProviderAccounts.0c9d48752d": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 79
+      "line": 97
     }
   ],
   "ProviderAccounts.ed5eb9a37e": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 85
+      "line": 103
     }
   ],
   "ProviderAccounts.10767db0b0": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 87,
+      "line": 105,
       "values": "{ value1: minutes }"
     }
   ],
   "ProviderAccounts.9f42db020f": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 89,
+      "line": 107,
       "values": "{ value1: hours }"
     }
   ],
   "ProviderAccounts.eb20d8f12a": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 90,
+      "line": 108,
       "values": "{ value1: Math.floor(hours/24) }"
     }
   ],
   "ProviderAccounts.c21e4b6981": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 196,
+      "line": 214,
       "values": "{ provider: login.provider }"
     }
   ],
   "ProviderAccounts.1dd1b033cc": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 196,
+      "line": 214,
       "values": "{ value1: login.label?` as ${login.label}`:'' }"
     }
   ],
   "ProviderAccounts.4763ed8d0a": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 196,
+      "line": 214,
       "values": "{ provider: login.provider }"
     }
   ],
   "ProviderAccounts.9b5c580009": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 197
+      "line": 215
     }
   ],
   "ProviderAccounts.7cb13fcefb": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 197
+      "line": 215
     }
   ],
   "ProviderAccounts.f76ebd19ef": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 197
+      "line": 215
     }
   ],
   "ProviderAccounts.2374d91794": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 198
+      "line": 216
     }
   ],
   "ProviderAccounts.5880072b27": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 198
+      "line": 216
     },
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 225
+      "line": 243
     }
   ],
   "ProviderAccounts.fa25202774": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 224,
+      "line": 242,
       "values": "{ value1: <input type=\"checkbox\" checked={neverAgain} onChange={event=>setNeverAgain(event.currentTarget.checked)}/> }"
     }
   ],
   "ProviderAccounts.db7c1980b7": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 341
+      "line": 359
     }
   ],
   "ProviderAccounts.6816496965": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 342
+      "line": 360
     }
   ],
   "ProviderAccounts.8ba9e3a952": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 342
+      "line": 360
     }
   ],
   "ProviderAccounts.8028d6b795": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 342
+      "line": 360
+    }
+  ],
+  "ProviderAccounts.reportOnlyTitle": [
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 376,
+      "values": "{ provider: harnessDisplayName(provider) }"
+    },
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 613,
+      "values": "{ provider: harnessDisplayName(provider) }"
+    }
+  ],
+  "ProviderAccounts.reportOnly": [
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 376
+    },
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 613
     }
   ],
   "ProviderAccounts.78e84a7b05": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 356
+      "line": 376
     }
   ],
   "ProviderAccounts.50843318c9": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 357,
+      "line": 377,
       "values": "{ value1: hintDescription(current) }"
     }
   ],
   "ProviderAccounts.db17cf0732": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 373,
+      "line": 393,
       "values": "{ value1: spawned, value2: (spawned===1) ? 'yes' : 'no' }"
     }
   ],
   "ProviderAccounts.0d2d061b91": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 374
-    }
-  ],
-  "ProviderAccounts.74a206b8c2": [
-    {
-      "file": "src/ProviderAccounts.tsx",
-      "line": 375,
-      "values": "{ label: account.label, state: state, value3: spawned?`; ${spawnedTitle}`:'' }"
+      "line": 394
     }
   ],
   "ProviderAccounts.989e9f6579": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 375,
+      "line": 395,
       "values": "{ value1: new Date(account.quota.refreshed_at*1000).toLocaleString(uiLocale.value) }"
     }
   ],
   "ProviderAccounts.522c07870a": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 375
+      "line": 395
     }
   ],
   "ProviderAccounts.ba691ba042": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 376
+      "line": 396
+    }
+  ],
+  "ProviderAccounts.74a206b8c2": [
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 400,
+      "values": "{ label: account.plan?`${account.label} (${account.plan})`:account.label, state: state, value3: '' }"
+    },
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 401,
+      "values": "{ label: account.label, state: state, value3: spawned?`; ${spawnedTitle}`:'' }"
     }
   ],
   "ProviderAccounts.ee7d58b623": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 379,
+      "line": 403,
       "values": "{ value1: <strong>{rich(\"ProviderAccounts.d0673dd167\", { provider: provider })}</strong> }"
     }
   ],
   "ProviderAccounts.d0673dd167": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 379,
+      "line": 403,
       "values": "{ provider: provider }"
     }
   ],
   "ProviderAccounts.inactiveHidden": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 383,
+      "line": 407,
       "values": "{ count: setAside, one: (setAside===1) ? 'yes' : 'no' }"
     }
   ],
   "ProviderAccounts.102b4f57eb": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.2b1924c73c": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.c969fe0eec": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396,
+      "line": 420,
       "values": "{ value1: status?.reset_alert?.count??resetItems.length }"
     }
   ],
   "ProviderAccounts.3511b39559": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     },
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.e4be9e5389": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.7f3867214e": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.0cd6a8d83d": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.3a2f44c210": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.fe89a74ade": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.ef09cf5e20": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.f16bbe2061": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.fc5a690e4e": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 396
+      "line": 420
     }
   ],
   "ProviderAccounts.e58a0c28fd": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 400
+      "line": 424
     }
   ],
   "ProviderAccounts.4c0fd75c4b": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 400
+      "line": 424
     }
   ],
   "ProviderAccounts.902bfeca5c": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 400
+      "line": 424
     },
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 561
+      "line": 585
     }
   ],
   "ProviderAccounts.2b82a05c64": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 400
+      "line": 424
     }
   ],
   "ProviderAccounts.6e1eade910": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 400
+      "line": 424
     }
   ],
   "ProviderAccounts.648d5f10be": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 405,
+      "line": 429,
       "values": "{ provider: provider }"
     }
   ],
   "ProviderAccounts.9126c76bbf": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 407,
+      "line": 431,
       "values": "{ provider: provider, value2: Math.round(window.used_percent), value3: remaining?t(\"ProviderAccounts.a5da22527d\", { value1: remaining }):'' }"
     }
   ],
   "ProviderAccounts.a5da22527d": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 407,
+      "line": 431,
       "values": "{ value1: remaining }"
     }
   ],
   "ProviderAccounts.7181d835f0": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 413,
+      "line": 437,
       "values": "{ provider: provider }"
     }
   ],
   "ProviderAccounts.a29ee3edad": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 415,
+      "line": 439,
       "values": "{ value1: label }"
     }
   ],
   "ProviderAccounts.9208262a7e": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 417,
+      "line": 441,
       "values": "{ value1: remaining }"
     }
   ],
   "ProviderAccounts.8748aef225": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 421,
+      "line": 445,
       "values": "{ provider: provider, value2: parts.join(' · ') }"
     }
   ],
   "ProviderAccounts.6a53a571fa": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 446,
+      "line": 470,
       "values": "{ value1: Math.round(weekly.used_percent) }"
     }
   ],
   "ProviderAccounts.a701acdcc0": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 461
+      "line": 485
     },
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 556
+      "line": 580
     }
   ],
   "ProviderAccounts.b0450ee867": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 461
+      "line": 485
     }
   ],
   "ProviderAccounts.4b097a1bb0": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 463
+      "line": 487
     }
   ],
   "ProviderAccounts.f3edcda12b": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 464
+      "line": 488
     }
   ],
   "ProviderAccounts.1f5bb9791a": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 464
+      "line": 488
     }
   ],
   "ProviderAccounts.d021094ae4": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 467,
+      "line": 491,
       "values": "{ provider: provider, value2: currentLabel(current,account), value3: currentSummary(current,account), state: state }"
     }
   ],
   "ProviderAccounts.f107670b0c": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 467,
+      "line": 491,
       "values": "{ provider: provider, value2: account?quotaTitle(account):currentDescription(current,account) }"
     }
   ],
   "ProviderAccounts.a43831952e": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 468
+      "line": 492
     }
   ],
   "ProviderAccounts.7ef2fad58d": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 468
+      "line": 492
     }
   ],
   "ProviderAccounts.611017bdbe": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 468,
+      "line": 492,
       "values": "{ length: resetItems.length }"
     }
   ],
   "ProviderAccounts.ca5b19ebc6": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 468
+      "line": 492
     }
   ],
   "ProviderAccounts.82a3537ff0": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 496
+      "line": 520
     }
   ],
   "ProviderAccounts.3a133954f5": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 499,
+      "line": 523,
       "values": "{ provider: account.provider, identity: identity }"
     }
   ],
   "ProviderAccounts.10180038d7": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 500
+      "line": 524
     }
   ],
   "ProviderAccounts.ac2e667ad2": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 530
+      "line": 554
     },
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 536
+      "line": 560
     }
   ],
   "ProviderAccounts.removeDuplicateTitle": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 555
+      "line": 579
     }
   ],
   "ProviderAccounts.removeTitle": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 555
+      "line": 579
     }
   ],
   "ProviderAccounts.8073bb0cbb": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 560
+      "line": 584
     }
   ],
   "ProviderAccounts.07c50b743d": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 560
+      "line": 584
     }
   ],
   "ProviderAccounts.eb50add3d3": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 561
+      "line": 585
     }
   ],
   "ProviderAccounts.758af4104e": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 566
+      "line": 590
     }
   ],
   "ProviderAccounts.7b4e5e26e2": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 566
+      "line": 590
     }
   ],
   "ProviderAccounts.1d5cc11250": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 566,
+      "line": 590,
       "values": "{ value1: <code>{t(\"ProviderAccounts.ae4267a01f\")}</code> }"
     }
   ],
   "ProviderAccounts.ae4267a01f": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 566
+      "line": 590
     }
   ],
   "ProviderAccounts.1fce8bb8d1": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 566
+      "line": 590
     }
   ],
   "ProviderAccounts.bb30db325d": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 571
+      "line": 595
     }
   ],
   "ProviderAccounts.5edbcadec8": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 572,
+      "line": 596,
       "values": "{ length: accounts.length, value2: status?.poll_minutes || 15 }"
     }
   ],
   "ProviderAccounts.fc3158d0a3": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 576
+      "line": 600
+    },
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 612
     }
   ],
   "ProviderAccounts.6e20cdcf68": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 576
+      "line": 600
     }
   ],
   "ProviderAccounts.6273706e4e": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 576,
+      "line": 600,
       "values": "{ label: current.match_hint.label }"
     }
   ],
   "ProviderAccounts.e5e76c0505": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 577
+      "line": 601
     }
   ],
   "ProviderAccounts.3b1f2a60c4": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 577
+      "line": 601
     }
   ],
   "ProviderAccounts.945d2c0350": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 577
+      "line": 601
     }
   ],
   "ProviderAccounts.8708b44f82": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 577
+      "line": 601
     }
   ],
   "ProviderAccounts.e2f78edc84": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
+    },
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 613
     }
   ],
   "ProviderAccounts.d738d5c011": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
     }
   ],
   "ProviderAccounts.d9fcd6a430": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
     },
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 583
+      "line": 607
     }
   ],
   "ProviderAccounts.005ed1b62b": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579,
+      "line": 603,
+      "values": "{ value1: <b>{percent(account.quota?.session)}</b> }"
+    },
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 613,
       "values": "{ value1: <b>{percent(account.quota?.session)}</b> }"
     }
   ],
   "ProviderAccounts.0b05fde91c": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579,
+      "line": 603,
+      "values": "{ value1: <b>{percent(account.quota?.weekly)}</b> }"
+    },
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 613,
       "values": "{ value1: <b>{percent(account.quota?.weekly)}</b> }"
     }
   ],
   "ProviderAccounts.b2d041623e": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579,
+      "line": 603,
       "values": "{ value1: <b>{percent(account.quota.fable)}</b> }"
     }
   ],
   "ProviderAccounts.62a2fed3d6": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
+    },
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 613
     }
   ],
   "ProviderAccounts.f3b99994b4": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579,
+      "line": 603,
+      "values": "{ error: account.quota.error }"
+    },
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 613,
       "values": "{ error: account.quota.error }"
     }
   ],
   "ProviderAccounts.a3b142af6e": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
     }
   ],
   "ProviderAccounts.1bed446726": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
     }
   ],
   "ProviderAccounts.setInactiveLive": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
     }
   ],
   "ProviderAccounts.setInactiveTitle": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
     }
   ],
   "ProviderAccounts.setInactive": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
     }
   ],
   "ProviderAccounts.c3c6cc93d2": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
     },
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 583
+      "line": 607
     }
   ],
   "ProviderAccounts.7e5608ab61": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579
+      "line": 603
     },
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 583
+      "line": 607
     }
   ],
   "ProviderAccounts.6e29f485b0": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 579,
+      "line": 603,
       "values": "{ provider: provider }"
     }
   ],
   "ProviderAccounts.inactiveExplainer": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 583
+      "line": 607
     }
   ],
   "ProviderAccounts.inactiveState": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 583
+      "line": 607
     }
   ],
   "ProviderAccounts.inactiveSince": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 583,
+      "line": 607,
       "values": "{ value1: new Date(account.inactive_at*1000).toLocaleDateString(uiLocale.value) }"
     }
   ],
   "ProviderAccounts.inactiveNotPolled": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 583
+      "line": 607
     }
   ],
   "ProviderAccounts.restoreTitle": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 583
+      "line": 607
     }
   ],
   "ProviderAccounts.restore": [
     {
       "file": "src/ProviderAccounts.tsx",
-      "line": 583
+      "line": 607
+    }
+  ],
+  "ProviderAccounts.reportedSettingsSummary": [
+    {
+      "file": "src/ProviderAccounts.tsx",
+      "line": 611,
+      "values": "{ provider: harnessDisplayName(provider), value1: status?.poll_minutes || 15 }"
     }
   ],
   "ProviderSetup.ae3d807eb2": [
@@ -31053,6 +31128,11 @@
       "file": "src/QuotaAnalytics.tsx",
       "line": 456,
       "values": "{ value1: formatQuotaPercent(window.used_percent) }"
+    },
+    {
+      "file": "src/QuotaAnalytics.tsx",
+      "line": 465,
+      "values": "{ value1: formatQuotaPercent(window.used_percent) }"
     }
   ],
   "QuotaAnalytics.e687d300d8": [
@@ -31364,6 +31444,10 @@
     {
       "file": "src/QuotaAnalytics.tsx",
       "line": 458
+    },
+    {
+      "file": "src/QuotaAnalytics.tsx",
+      "line": 466
     }
   ],
   "QuotaAnalytics.94e7f9f1b2": [
@@ -31371,203 +31455,219 @@
       "file": "src/QuotaAnalytics.tsx",
       "line": 458,
       "values": "{ value1: formatResetRemaining(window.resets_at,now), value2: formatQuotaInstant(window.resets_at,now) }"
+    },
+    {
+      "file": "src/QuotaAnalytics.tsx",
+      "line": 466,
+      "values": "{ value1: formatResetRemaining(window.resets_at,now), value2: formatQuotaInstant(window.resets_at,now) }"
     }
   ],
   "QuotaAnalytics.4166801799": [
     {
       "file": "src/QuotaAnalytics.tsx",
       "line": 458
+    },
+    {
+      "file": "src/QuotaAnalytics.tsx",
+      "line": 466
+    }
+  ],
+  "QuotaAnalytics.extraWindow": [
+    {
+      "file": "src/QuotaAnalytics.tsx",
+      "line": 465,
+      "values": "{ group: window.group, window: window.window==='5h'||window.window_minutes===300 ? 'five_hour' : window.window==='weekly'||window.window_minutes===10080 ? 'weekly' : 'other', label: window.window||'' }"
     }
   ],
   "QuotaAnalytics.2c7e4ff512": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 526
+      "line": 533
     }
   ],
   "QuotaAnalytics.e0d1b68224": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 526
+      "line": 533
     }
   ],
   "QuotaAnalytics.0e76960093": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 526
+      "line": 533
     }
   ],
   "QuotaAnalytics.7816b9affc": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 526
+      "line": 533
     }
   ],
   "QuotaAnalytics.a902dcce08": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 526
+      "line": 533
     }
   ],
   "QuotaAnalytics.6287ca43ed": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 528,
+      "line": 535,
       "values": "{ value1: <select value={range} onChange={event=>setRange(event.currentTarget.value as typeof range)}><option value=\"7\">{t(\"QuotaAnalytics.0603deca4f\")}</option><option value=\"30\">{t(\"QuotaAnalytics.f8f03fb441\")}</option><option value=\"90\">{t(\"QuotaAnalytics.9902d7ae89\")}</option><option value=\"all\""
     }
   ],
   "QuotaAnalytics.0603deca4f": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 528
+      "line": 535
     }
   ],
   "QuotaAnalytics.f8f03fb441": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 528
+      "line": 535
     }
   ],
   "QuotaAnalytics.9902d7ae89": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 528
+      "line": 535
     }
   ],
   "QuotaAnalytics.d81ae686f7": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 528
+      "line": 535
     }
   ],
   "QuotaAnalytics.bf5cc1c15c": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 529,
+      "line": 536,
       "values": "{ value1: provider!=='all'||account!=='all' ? t(\"QuotaAnalytics.65de8fe226\", { value1: Number(provider!=='all')+Number(account!=='all') }) : '' }"
     }
   ],
   "QuotaAnalytics.65de8fe226": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 529,
+      "line": 536,
       "values": "{ value1: Number(provider!=='all')+Number(account!=='all') }"
     }
   ],
   "QuotaAnalytics.bb5a4bd4ec": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 530,
-      "values": "{ value1: <select value={provider} onChange={event=>{setProvider(event.currentTarget.value);setAccount('all')}}><option value=\"all\">{t(\"QuotaAnalytics.20e56db7df\")}</option>{(accountsStatus?.providers||[]).map(name=><option key={name} value={name}>{name}</option>)}</select> }"
+      "line": 537,
+      "values": "{ value1: <select value={provider} onChange={event=>{setProvider(event.currentTarget.value);setAccount('all')}}><option value=\"all\">{t(\"QuotaAnalytics.20e56db7df\")}</option>{allProviders(accountsStatus).map(name=><option key={name} value={name}>{name}</option>)}</select> }"
     }
   ],
   "QuotaAnalytics.20e56db7df": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 530
+      "line": 537
     },
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 541
+      "line": 548
     }
   ],
   "QuotaAnalytics.5e38c26a52": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 531,
+      "line": 538,
       "values": "{ value1: <select value={account} onChange={event=>setAccount(event.currentTarget.value)}><option value=\"all\">{t(\"QuotaAnalytics.e6ec41d4e4\")}</option>{accounts.map(item=><option key={item.id} value={item.id}>{accountFilterLabel(item)}</option>)}</select> }"
     }
   ],
   "QuotaAnalytics.e6ec41d4e4": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 531
+      "line": 538
     },
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 541
+      "line": 548
     }
   ],
   "QuotaAnalytics.3cf34d3d78": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 534,
+      "line": 541,
       "values": "{ value1: <select value={windowName} onChange={event=>setWindowName(event.currentTarget.value as QuotaWindowName)}><option value=\"weekly\">{QUOTA_WINDOW_LABELS.weekly}</option><option value=\"session\">{QUOTA_WINDOW_LABELS.session}</option></select> }"
     }
   ],
   "QuotaAnalytics.ccdc55ad47": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 535,
+      "line": 542,
       "values": "{ value1: <select value={resolution} onChange={event=>setResolution(event.currentTarget.value as typeof resolution)}><option value=\"daily\">{t(\"QuotaAnalytics.f2e45de65d\")}</option><option value=\"raw\">{t(\"QuotaAnalytics.8c5431d3a9\")}</option></select> }"
     }
   ],
   "QuotaAnalytics.f2e45de65d": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 535
+      "line": 542
     }
   ],
   "QuotaAnalytics.8c5431d3a9": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 535
+      "line": 542
     }
   ],
   "QuotaAnalytics.7bdbac1847": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 537
+      "line": 544
     }
   ],
   "QuotaAnalytics.a1b07423af": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 541,
+      "line": 548,
       "values": "{ value1: provider==='all' ? t(\"QuotaAnalytics.20e56db7df\") : provider, value2: account==='all' ? t(\"QuotaAnalytics.e6ec41d4e4\") : accounts.find(item=>item.id===account)?.label || account }"
     }
   ],
   "QuotaAnalytics.daeaf38abf": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 543
+      "line": 550
     }
   ],
   "QuotaAnalytics.2494bdb5bc": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 544
+      "line": 551
     }
   ],
   "QuotaAnalytics.f1f6a48bc3": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 544
+      "line": 551
     }
   ],
   "QuotaAnalytics.inactiveNote": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 547
+      "line": 554
     }
   ],
   "QuotaAnalytics.foldedHistory": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 549,
+      "line": 556,
       "values": "{ count: folded.size, one: (folded.size===1) ? 'yes' : 'no' }"
     }
   ],
   "QuotaAnalytics.7270c7d3e3": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 550
+      "line": 557
     }
   ],
   "QuotaAnalytics.bbbc5432ab": [
     {
       "file": "src/QuotaAnalytics.tsx",
-      "line": 551
+      "line": 558
     }
   ],
   "quotaTimeline.2975132481": [

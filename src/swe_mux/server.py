@@ -25,6 +25,7 @@ from aiohttp import web
 from . import (
     __version__,
     agent_surfaces,
+    agy_quota,
     git_init,
     git_review,
     mcp_tools,
@@ -1974,6 +1975,10 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         sessions=sessions,
         turn_refresh_enabled=config.provider_quota_turn_refresh_enabled,
         turn_refresh_min_seconds=config.provider_quota_turn_refresh_min_minutes * 60,
+        # The one place the operator's real credential store is handed over: agy's
+        # login lives there rather than in a file under `home`, so it cannot be
+        # redirected for a test the way the managed providers' auth files are.
+        agy_credentials=agy_quota.read_credential,
     )
     # Late-wired, in this direction only: the account manager already holds the
     # session manager, so a session asking it for the current account at spawn

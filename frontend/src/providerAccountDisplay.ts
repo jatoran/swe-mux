@@ -6,7 +6,11 @@ import { t } from './localization/index.ts'
 import { serverNow } from './serverClock.ts'
 
 export type QuotaWindowDisplay={used_percent:number;resets_at?:number|null}
-export type QuotaAccountDisplay={quota?:{status:string;error?:string|null;session?:QuotaWindowDisplay|null;weekly?:QuotaWindowDisplay|null;fable?:QuotaWindowDisplay|null}|null}
+/** A window a report-only provider reports beyond its session/weekly pair: agy's limits for
+ *  the Claude and GPT models it serves, and for Gemini 4 Argon. `group` is the provider's own
+ *  name for the models the window covers, shown as it arrives. */
+export type QuotaExtraWindowDisplay=QuotaWindowDisplay&{key:string;group:string;window?:string|null;window_minutes?:number|null}
+export type QuotaAccountDisplay={quota?:{status:string;error?:string|null;session?:QuotaWindowDisplay|null;weekly?:QuotaWindowDisplay|null;fable?:QuotaWindowDisplay|null;extra_windows?:QuotaExtraWindowDisplay[]|null;primary_group?:string|null}|null}
 
 export const percent=(window?:QuotaWindowDisplay|null)=>window?`${Math.round(window.used_percent)}%`:'—'
 
@@ -158,10 +162,12 @@ export function quotaRowCells(account:QuotaAccountDisplay|undefined,fable:boolea
  *  `unreadable` belongs here: a credential file that exists and cannot be parsed is a
  *  problem to report, not an absence to hide. `signed_out` is the only state that
  *  describes nothing being there. */
-const PRESENT_AUTH_STATES=new Set(['saved','external','unreadable'])
+const PRESENT_AUTH_STATES=new Set(['saved','external','unreadable','reported'])
 
 export type ProviderVisibilityStatus={
   providers?:readonly string[]
+  /** Providers whose quota the daemon reads without managing their login (agy). */
+  reported_providers?:readonly string[]
   accounts?:readonly {provider:string;inactive?:boolean|null}[]
   current?:Record<string,{state?:string}|null|undefined>
 }
@@ -218,9 +224,53 @@ export const inactiveCountLabel=(count:number):string=>
  *  nothing here to report. */
 export function visibleProviders(status?:ProviderVisibilityStatus|null):string[]{
   const saved=new Set((status?.accounts||[]).filter(account=>!account.inactive).map(account=>account.provider))
-  return (status?.providers||[]).filter(provider=>
+  return allProviders(status).filter(provider=>
     saved.has(provider)||PRESENT_AUTH_STATES.has(String(status?.current?.[provider]?.state||'')))
 }
+
+/** Every provider a surface may draw: the managed ones, then the report-only ones.
+ *
+ *  Two lists on the payload because they are offered different things. `providers` is what
+ *  mux can sign in to and switch between; `reported_providers` is what it only reads, and a
+ *  surface that offered a sign-in or a switch for one of those would be offering a verb the
+ *  daemon refuses. The sections that draw both read this; the verbs read `providers`. */
+export function allProviders(status?:Pick<ProviderVisibilityStatus,'providers'|'reported_providers'>|null):string[]{
+  return [...(status?.providers||[]),...(status?.reported_providers||[]).filter(provider=>!(status?.providers||[]).includes(provider))]
+}
+
+/** Whether `provider` is one the daemon reads and never manages. */
+export const isReportOnly=(status:Pick<ProviderVisibilityStatus,'reported_providers'>|null|undefined,provider:string):boolean=>
+  !!status?.reported_providers?.includes(provider)
+
+export type ExtraWindowCell={key:string;percent:string;reset:string;qualifier:string;band:UsageBand}
+export type ExtraWindowGroup={group:string;cells:ExtraWindowCell[]}
+
+const extraQualifier=(window:QuotaExtraWindowDisplay)=>
+  window.window==='5h'||window.window_minutes===300?'/5h':window.window==='weekly'||window.window_minutes===10080?'/7d':window.window?`/${window.window}`:''
+
+/** A report-only account's extra windows, grouped by the models they cover.
+ *
+ *  Grouped in the order the provider listed its groups, each group's windows shortest
+ *  first so they read in the order the main row does (`/5h` before `/7d`). An errored
+ *  poll has no windows to show, by the same rule as `quotaRowCells`. */
+export function extraWindowGroups(account:QuotaAccountDisplay|undefined,nowSeconds=serverNow()):ExtraWindowGroup[]{
+  if(account?.quota?.status==='error')return []
+  const groups:ExtraWindowGroup[]=[]
+  const windows=[...(account?.quota?.extra_windows||[])].filter(window=>typeof window?.used_percent==='number')
+  const order=new Map<string,number>()
+  windows.forEach(window=>{if(!order.has(window.group))order.set(window.group,order.size)})
+  windows.sort((left,right)=>(order.get(left.group)!-order.get(right.group)!)||((left.window_minutes??Infinity)-(right.window_minutes??Infinity)))
+  for(const window of windows){
+    let group=groups.find(item=>item.group===window.group)
+    if(!group){group={group:window.group,cells:[]};groups.push(group)}
+    group.cells.push({key:window.key,percent:percent(window),reset:formatResetRemaining(window.resets_at,nowSeconds),qualifier:extraQualifier(window),band:shownUsageBand(window.used_percent)})
+  }
+  return groups
+}
+
+/** The extra windows as one line per group, for a tooltip or an accessible name. */
+export const extraWindowSummary=(account:QuotaAccountDisplay|undefined,nowSeconds=serverNow()):string=>
+  extraWindowGroups(account,nowSeconds).map(group=>`${group.group} ${group.cells.map(cell=>`${cell.percent}${cell.qualifier}`).join(' ')}`).join(' · ')
 
 /** Live sessions per account, as the daemon counts them (`session_counts`). */
 export type SessionCountsDisplay={

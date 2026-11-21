@@ -304,6 +304,8 @@ See [UI localization](localization.md) for the rendering and identity boundaries
   Column contents are start-aligned for the same reason - a centred reading moves whenever its neighbour's width changes.
   Visible percentage signs distinguish usage readings from reset countdowns, while the tooltip names each reported window.
   Each window is banded on its own, so the breakdown says *which* one is hot.
+- A **report-only provider** (agy, `report-only-providers.md`) takes a row after the managed ones once its CLI is signed in, carrying its Gemini 5-hour and weekly pair and nothing else.
+  In the popover its live login is a non-interactive row under a `read-only` badge, with one line per extra window group below the main row, and Settings → Accounts gives it a read-only block with no controls.
   The weekly reset countdown stays on a second line beneath: "22% used" answers a different question from "and it clears in 4d12h".
   Every chip's tooltip, and therefore its accessible name, names every window the provider reports and says the countdown is the weekly one — including the mobile square, which draws only one of them.
 - A band always describes the digits actually printed, not the value behind them: a rounded `90`

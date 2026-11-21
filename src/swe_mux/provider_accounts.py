@@ -11,12 +11,14 @@ import shutil
 import tempfile
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, assert_never, cast
 
 import aiohttp
 
+from . import agy_quota, cli_version
 from .background_tasks import background
 from .bounded_subprocess import run_bounded
 from .event_bus import EventBus
@@ -72,6 +74,14 @@ MatchKind = Literal["digest", "verified_identity", "weak_identity"]
 PROVIDERS: tuple[ManagedProvider, ...] = cast(
     "tuple[ManagedProvider, ...]", provider_account_harnesses()
 )
+#: Providers whose quota mux observes without managing their login: no saved slots,
+#: no switching, no sign-in, and nothing ever written to their credential store.
+#: Closed for the same reason `ManagedProvider` is - each one has its own reader -
+#: and disjoint from it, which `test_reported_providers_are_never_managed` asserts.
+ReportedProvider = Literal["agy"]
+REPORTED_PROVIDERS: tuple[ReportedProvider, ...] = ("agy",)
+#: Earlier agy logins whose names are kept for the quota history they left behind.
+REPORTED_HISTORY_LIMIT = 16
 MANIFEST_VERSION = 2
 POLL_SECONDS = 15 * 60
 STALE_SECONDS = 30 * 60
@@ -255,9 +265,23 @@ def switch_reaches_live(provider: str) -> bool:
 
 
 def _provider(value: str) -> Provider:
+    if value in REPORTED_PROVIDERS:
+        # Said by name rather than as "not managed": the provider is drawn beside the
+        # managed ones, so a refused switch has to explain why this one is different.
+        raise ProviderAccountError(
+            f"{value} is report-only: swe-mux reads its quota and never changes its login"
+        )
     if value not in PROVIDERS:
         raise ProviderAccountError("provider is not a managed harness")
     return value
+
+
+class _AgyLoginLapsed(Exception):
+    """agy's stored token cannot be used until agy renews it; no request was useful."""
+
+
+AGY_RENEWS = "agy renews it the next time it runs"
+AGY_REFUSED = f"Google refused agy's stored login (HTTP 401); {AGY_RENEWS}"
 
 
 def _record(value: object) -> dict[str, Any]:
@@ -416,6 +440,7 @@ class ProviderAccountManager:
         sessions: Any | None = None,
         turn_refresh_enabled: bool = False,
         turn_refresh_min_seconds: float = 300.0,
+        agy_credentials: Callable[[], agy_quota.CredentialRead] | None = None,
     ) -> None:
         self.data_dir = data_dir
         self.home = home or Path.home()
@@ -425,6 +450,17 @@ class ProviderAccountManager:
             provider: configured.get(provider, descriptor(provider).executable)
             for provider in PROVIDERS
         }
+        # The report-only reader is wired by the daemon and by nothing else. The
+        # credential store it reads is the operator's own and cannot be pointed at a
+        # temporary directory, so a manager built without it - every test - never
+        # looks there.
+        self._agy_credentials = agy_credentials
+        self.agy_executable = configured.get(
+            agy_quota.PROVIDER, descriptor(agy_quota.PROVIDER).executable
+        )
+        # The last failure logged, so a poll that keeps failing the same way writes
+        # one WARNING rather than one every fifteen minutes.
+        self._agy_logged_problem: str | None = None
         self.poll_seconds = poll_seconds
         self.telemetry = telemetry
         self.sessions = sessions
@@ -463,6 +499,7 @@ class ProviderAccountManager:
             "quota": {},
             "identities": {},
             "removed": [],
+            "reported": {},
         }
 
     def _load(self) -> dict[str, Any]:
@@ -480,6 +517,7 @@ class ProviderAccountManager:
         manifest.setdefault("quota", {})
         manifest.setdefault("identities", {})
         manifest.setdefault("removed", [])
+        manifest.setdefault("reported", {})
         for item in manifest["accounts"] if isinstance(manifest["accounts"], list) else []:
             account = _record(item)
             # Manifests written before aliases stored the chosen name straight in
@@ -1302,14 +1340,23 @@ class ProviderAccountManager:
     def snapshot(self) -> dict[str, Any]:
         self._reconcile_current()
         selected = _record(self._manifest.get("selected"))
+        reported = self.reported_providers
+        agy_account = self._agy_public_account() if reported else None
         return {
             "providers": list(PROVIDERS),
-            "selected": {provider: selected.get(provider) for provider in PROVIDERS},
-            "current": {provider: self._current[provider] for provider in PROVIDERS},
-            "accounts": [self._public_account(account) for account in self._accounts()],
+            # Drawn beside the managed providers and offered none of their verbs:
+            # each one's live login is listed as its one account, `report_only`.
+            "reported_providers": list(reported),
+            "selected": {provider: selected.get(provider) for provider in PROVIDERS}
+            | {provider: agy_account["id"] if agy_account else None for provider in reported},
+            "current": {provider: self._current[provider] for provider in PROVIDERS}
+            | {provider: self._agy_current() for provider in reported},
+            "accounts": [self._public_account(account) for account in self._accounts()]
+            + ([agy_account] if agy_account else []),
             # Names only, for the quota history a removed account left on file. No
             # credential exists for any of them.
-            "removed_accounts": [self._public_removed(_record(item)) for item in self._removed()],
+            "removed_accounts": [self._public_removed(_record(item)) for item in self._removed()]
+            + (self._agy_named_history() if reported else []),
             "poll_minutes": self.poll_seconds / 60,
             "stale_minutes": STALE_SECONDS / 60,
             "refreshing": self._refresh_lock.locked(),
@@ -2447,6 +2494,11 @@ class ProviderAccountManager:
             return
         session = self.sessions.sessions.get(event.session_id) if self.sessions else None
         provider = str(session.record.backend) if session else ""
+        if provider in self.reported_providers:
+            self._last_event_refresh = now
+            async with self._refresh_lock:
+                await self._refresh_agy()
+            return
         if provider not in PROVIDERS:
             return
         account_id = _record(self._manifest.get("selected")).get(provider)
@@ -2459,13 +2511,16 @@ class ProviderAccountManager:
         self, account_id: str | None = None, *, force_identity_probe: bool = False
     ) -> dict[str, Any]:
         await self.reconcile_current(force_identity_probe=force_identity_probe)
+        reported_only = bool(account_id) and account_id == self._agy_state().get("id")
         async with self._refresh_lock:
             # A poll of everything leaves inactive accounts alone: setting one aside
             # is a statement that nothing should reach the provider with its
             # credential. Naming one account still refreshes it, which is how a
             # restored account gets its first reading.
             accounts = (
-                [self._account(account_id)]
+                []
+                if reported_only
+                else [self._account(str(account_id))]
                 if account_id
                 else sorted(
                     (item for item in self._accounts() if not self._is_inactive(item)),
@@ -2483,6 +2538,8 @@ class ProviderAccountManager:
                     self._mark_conflicted(account, conflict)
                     continue
                 await self._refresh_one(account)
+            if not account_id or reported_only:
+                await self._refresh_agy()
         return self.snapshot()
 
     def _mark_conflicted(self, account: dict[str, Any], conflict: dict[str, Any]) -> None:
@@ -2565,9 +2622,12 @@ class ProviderAccountManager:
         *,
         headers: dict[str, str] | None = None,
         data: dict[str, str] | None = None,
+        json_body: dict[str, Any] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         session = await self._session()
-        async with session.request(method, url, headers=headers, data=data) as response:
+        async with session.request(
+            method, url, headers=headers, data=data, json=json_body
+        ) as response:
             try:
                 payload = _record(await response.json(content_type=None))
             except (aiohttp.ContentTypeError, json.JSONDecodeError):
@@ -2681,6 +2741,272 @@ class ProviderAccountManager:
             account_id=account_id,
             status=public_quota.get("status"),
         )
+
+    # -- report-only providers ---------------------------------------------------------
+
+    @property
+    def reported_providers(self) -> tuple[ReportedProvider, ...]:
+        """The report-only providers this manager reads: none unless a reader is wired."""
+        return REPORTED_PROVIDERS if self._agy_credentials is not None else ()
+
+    def _agy_state(self) -> dict[str, Any]:
+        """agy's record in the manifest: the live login's identity, plan and project."""
+        reported = self._manifest.get("reported")
+        if not isinstance(reported, dict):
+            reported = self._manifest["reported"] = {}
+        state = reported.get(agy_quota.PROVIDER)
+        if not isinstance(state, dict):
+            state = reported[agy_quota.PROVIDER] = {}
+        return state
+
+    @staticmethod
+    def _agy_label(email: str | None) -> str:
+        return email or f"{descriptor('agy').display_name} account"
+
+    def _agy_public_account(self) -> dict[str, Any] | None:
+        """The live agy login as the one account its provider lists, or None."""
+        state = self._agy_state()
+        account_id = _string(state.get("id"))
+        if state.get("state") != "reported" or not account_id:
+            return None
+        email = _string(state.get("email"))
+        quota = _record(_record(self._manifest.get("quota")).get(account_id))
+        return {
+            "id": account_id,
+            "provider": agy_quota.PROVIDER,
+            "label": self._agy_label(email),
+            "alias": None,
+            "email": email,
+            "provider_account_id": None,
+            "organization": None,
+            # Read from the login agy stored, not confirmed by asking Google; that is
+            # the weak tier, and nothing here needs more because nothing is written.
+            "identity_source": "cli",
+            "identity_verified_at": None,
+            "created_at": _number(state.get("first_seen_at")),
+            "updated_at": _number(state.get("updated_at")),
+            "quota": quota or None,
+            "conflict": None,
+            "inactive": False,
+            "inactive_at": None,
+            "report_only": True,
+            "plan": _string(state.get("plan")),
+        }
+
+    def _agy_current(self) -> dict[str, Any]:
+        state = self._agy_state()
+        raw = state.get("state")
+        status = raw if raw in {"reported", "signed_out", "unreadable"} else "signed_out"
+        reported = status == "reported"
+        return {
+            "state": status,
+            "account_id": _string(state.get("id")) if reported else None,
+            "email": _string(state.get("email")) if reported else None,
+            "provider_account_id": None,
+            "organization": None,
+            "identity_source": "cli" if reported else None,
+            "match_hint": None,
+            # Why the login could not be read; never any part of it.
+            "detail": _string(state.get("detail")),
+        }
+
+    def _agy_named_history(self) -> list[dict[str, Any]]:
+        """Names for agy history no longer drawn as an account: earlier logins, and the
+        current one while it cannot be read."""
+        state = self._agy_state()
+        previous = state.get("previous")
+        names = [_record(item) for item in previous] if isinstance(previous, list) else []
+        account_id = _string(state.get("id"))
+        if account_id and state.get("state") != "reported":
+            names.append({"id": account_id, "email": state.get("email")})
+        return [
+            {
+                "id": _string(item.get("id")),
+                "provider": agy_quota.PROVIDER,
+                "label": self._agy_label(_string(item.get("email"))),
+                "email": _string(item.get("email")),
+                "organization": None,
+                "provider_account_id": None,
+                "removed_at": _number(item.get("removed_at")),
+            }
+            for item in names
+            if _string(item.get("id"))
+        ]
+
+    def _retire_agy_login(self, state: dict[str, Any], now: float) -> None:
+        """Keep the outgoing login's name for its history, and forget what was its own."""
+        account_id = _string(state.get("id"))
+        if account_id:
+            kept = state.get("previous")
+            previous = [
+                _record(item)
+                for item in (kept if isinstance(kept, list) else [])
+                if _record(item).get("id") != account_id
+            ]
+            previous.append({"id": account_id, "email": state.get("email"), "removed_at": now})
+            state["previous"] = previous[-REPORTED_HISTORY_LIMIT:]
+        for key in ("id", "email", "plan", "project", "plan_checked_at", "first_seen_at"):
+            state.pop(key, None)
+
+    def _agy_version(self) -> str | None:
+        probed = cli_version.probe(self.agy_executable)
+        return probed.token if probed else None
+
+    def _log_agy_problem(self, account_id: str, outcome: str, problem: str) -> None:
+        key = f"{outcome}:{problem}"
+        if key == self._agy_logged_problem:
+            log.debug("agy quota unchanged outcome=%s account=%s", outcome, account_id)
+            return
+        self._agy_logged_problem = key
+        level = logging.INFO if outcome == "held" else logging.WARNING
+        log.log(level, "agy quota %s account=%s reason=%s", outcome, account_id, problem)
+
+    async def _refresh_agy(self) -> None:
+        """Read agy's login from the credential store, then its quota from Google."""
+        reader = self._agy_credentials
+        if reader is None:
+            return
+        now = time.time()
+        state = self._agy_state()
+        read = await asyncio.to_thread(reader)
+        if read.state != "present" or read.credential is None:
+            status = "signed_out" if read.state == "absent" else "unreadable"
+            if state.get("state") != status or state.get("detail") != read.detail:
+                log.log(
+                    logging.INFO if status == "signed_out" else logging.WARNING,
+                    "agy login %s account=%s detail=%s",
+                    status,
+                    state.get("id"),
+                    read.detail,
+                )
+            if status == "signed_out":
+                self._retire_agy_login(state, now)
+            state.update({"state": status, "detail": read.detail, "updated_at": now})
+            self._write()
+            return
+        credential = read.credential
+        account_id = agy_quota.account_id(credential.email)
+        if state.get("id") not in {None, account_id}:
+            log.info("agy login changed account=%s previous=%s", account_id, state.get("id"))
+            self._retire_agy_login(state, now)
+        elif state.get("state") != "reported":
+            log.info("agy login observed account=%s", account_id)
+        state.update(
+            {
+                "id": account_id,
+                "email": credential.email,
+                "state": "reported",
+                "detail": None,
+                "updated_at": now,
+            }
+        )
+        state.setdefault("first_seen_at", now)
+        quotas = _record(self._manifest.get("quota"))
+        self._manifest["quota"] = quotas
+        previous = _record(quotas.get(account_id))
+        started = time.monotonic()
+        quota: dict[str, Any]
+        try:
+            quota = await self._fetch_agy(credential, state, now)
+            quota.update({"status": "ready", "error": None, "refreshed_at": now})
+            self._agy_logged_problem = None
+            log.info(
+                "agy quota read account=%s session=%s weekly=%s extra=%d plan=%s ms=%d",
+                account_id,
+                _record(quota.get("session")).get("used_percent"),
+                _record(quota.get("weekly")).get("used_percent"),
+                len(quota.get("extra_windows") or []),
+                state.get("plan"),
+                round((time.monotonic() - started) * 1000),
+            )
+        except _AgyLoginLapsed as exc:
+            # Not a failure and not a reason to drop what is known: agy renews this
+            # token whenever it runs, and until then the last reading is a floor on
+            # the current one for every window that has not reset since.
+            quota = agy_quota.held_quota(previous, now)
+            quota.update({"status": "stale", "error": str(exc), "attempted_at": now})
+            self._log_agy_problem(account_id, "held", str(exc))
+        except (ProviderAccountError, aiohttp.ClientError, TimeoutError, OSError) as exc:
+            last_success = _number(previous.get("refreshed_at"))
+            retained = last_success is not None and now - last_success <= STALE_SECONDS
+            quota = (
+                dict(previous)
+                if retained
+                else {"session": None, "weekly": None, "extra_windows": []}
+            )
+            quota.update(
+                {
+                    "status": "stale" if retained else "error",
+                    "error": error_text(exc),
+                    "attempted_at": now,
+                }
+            )
+            self._log_agy_problem(account_id, "failed", error_text(exc))
+        quotas[account_id] = quota
+        self._write()
+        if self.telemetry is not None:
+            await self.telemetry.record_quota_sample(
+                provider=agy_quota.PROVIDER,
+                account_id=account_id,
+                provider_account_uuid=agy_quota.account_key(credential.email),
+                quota=quota,
+                sampled_at=now,
+                account_active=True,
+                auth_state="reported",
+            )
+        await self.events.emit(
+            "provider_quota_refreshed",
+            source="provider_accounts",
+            provider=agy_quota.PROVIDER,
+            account_id=account_id,
+            status=quota.get("status"),
+        )
+
+    async def _fetch_agy(
+        self, credential: agy_quota.AgyCredential, state: dict[str, Any], now: float
+    ) -> dict[str, Any]:
+        if credential.expired(now):
+            raise _AgyLoginLapsed(f"{agy_quota.expiry_text(credential.expires_at)}; {AGY_RENEWS}")
+        version = await asyncio.to_thread(self._agy_version)
+        headers = agy_quota.request_headers(credential, version)
+        project = _string(state.get("project"))
+        checked = _number(state.get("plan_checked_at")) or 0.0
+        if not project or now - checked >= agy_quota.PLAN_REFRESH_SECONDS:
+            status, payload = await self._json_request(
+                "POST",
+                agy_quota.LOAD_CODE_ASSIST_URL,
+                headers=headers,
+                json_body=agy_quota.LOAD_CODE_ASSIST_BODY,
+            )
+            if status == 401:
+                raise _AgyLoginLapsed(AGY_REFUSED)
+            if 200 <= status < 300:
+                found, plan = agy_quota.parse_plan(payload)
+                project = found or project
+                state.update({"project": project, "plan": plan, "plan_checked_at": now})
+                log.info("agy plan read plan=%s project_known=%s", plan, bool(project))
+            elif not project:
+                raise ProviderAccountError(f"agy plan request failed (HTTP {status})")
+            else:
+                # The project is still the one it was; only the six-hourly re-read of
+                # the plan name failed, which is no reason to skip this quota read.
+                log.warning("agy plan re-read failed status=%s; keeping the last plan", status)
+        if not project:
+            raise ProviderAccountError("Google named no Cloud Code project for agy's login")
+        status, payload = await self._json_request(
+            "POST",
+            agy_quota.QUOTA_SUMMARY_URL,
+            headers=headers,
+            json_body={"project": project},
+        )
+        if status == 401:
+            raise _AgyLoginLapsed(AGY_REFUSED)
+        if status < 200 or status >= 300:
+            raise ProviderAccountError(f"agy quota request failed (HTTP {status})")
+        quota = agy_quota.parse_quota_summary(payload)
+        if quota["session"] is None and quota["weekly"] is None and not quota["extra_windows"]:
+            raise ProviderAccountError("agy quota answer carried no quota windows")
+        return quota
 
     async def _fetch_claude(
         self, auth: dict[str, Any], *, allow_refresh: bool = True

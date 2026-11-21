@@ -54,7 +54,7 @@ log = logging.getLogger(__name__)
 TELEMETRY_EVENT_LOOP = "operational-telemetry"
 TELEMETRY_RETENTION_LOOP = "telemetry-retention"
 
-TELEMETRY_SCHEMA_VERSION = 11
+TELEMETRY_SCHEMA_VERSION = 12
 TOOL_PARSER_VERSION = "phase2-v1"
 #: A reconciliation pass at or above this is logged at WARNING. Incremental passes
 #: over a fleet's appended records take well under a second; this is the shape of
@@ -260,6 +260,7 @@ CREATE TABLE IF NOT EXISTS quota_samples (
   account_active INTEGER NOT NULL,
   auth_state TEXT NOT NULL,
   provider_account_uuid TEXT,
+  window_detail TEXT,
   UNIQUE(provider,account_id,sampled_at)
 );
 CREATE INDEX IF NOT EXISTS idx_quota_samples_account
@@ -573,6 +574,11 @@ class OperationalTelemetryStore(QuotaUsageMixin):
             # Recording the verified provider account makes a sample
             # self-describing and detectable in the data.
             self._db.execute("ALTER TABLE quota_samples ADD COLUMN provider_account_uuid TEXT")
+        if "window_detail" not in sample_columns:
+            # Schema 12: a report-only provider's windows beyond the session/weekly
+            # pair (agy's Claude-and-GPT and Argon limits), as JSON. Rows written
+            # before it read back with none, which is what they recorded.
+            self._db.execute("ALTER TABLE quota_samples ADD COLUMN window_detail TEXT")
         rollup_columns = {
             str(row["name"])
             for row in self._db.execute("PRAGMA table_info(quota_sample_rollups)").fetchall()
@@ -1525,14 +1531,15 @@ class OperationalTelemetryStore(QuotaUsageMixin):
         fable_used = _finite(fable.get("used_percent"))
         status = str(quota.get("status") or "error")
         freshness = "fresh" if status == "ready" else status
+        window_detail = _window_detail_json(quota)
 
         def op() -> tuple[int, list[dict[str, Any]]]:
             cursor = self._db.execute(
                 "INSERT OR IGNORE INTO quota_samples"
                 "(provider,account_id,sampled_at,status,session_used,weekly_used,session_reset_at,"
                 "weekly_reset_at,fable_used,fable_reset_at,source,freshness,raw_precision,error,"
-                "account_active,auth_state,provider_account_uuid) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "account_active,auth_state,provider_account_uuid,window_detail) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     provider,
                     account_id,
@@ -1551,6 +1558,7 @@ class OperationalTelemetryStore(QuotaUsageMixin):
                     int(account_active),
                     auth_state,
                     provider_account_uuid,
+                    window_detail,
                 ),
             )
             if cursor.rowcount == 0:
@@ -2989,7 +2997,59 @@ def _finite(value: object) -> float | None:
     return result if math.isfinite(result) else None
 
 
+#: Bounds on what one sample's `window_detail` may hold: it is a provider's answer,
+#: and its size is not this store's to assume.
+MAX_DETAIL_WINDOWS = 16
+MAX_DETAIL_TEXT = 80
+
+
+def _window_detail_json(quota: dict[str, Any]) -> str | None:
+    """The windows beyond the fixed columns, as the JSON `window_detail` stores."""
+    windows: list[dict[str, Any]] = []
+    raw = quota.get("extra_windows")
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or len(windows) >= MAX_DETAIL_WINDOWS:
+            continue
+        used = _finite(item.get("used_percent"))
+        key = item.get("key")
+        if used is None or not isinstance(key, str) or not key:
+            continue
+        windows.append(
+            {
+                "key": key[:MAX_DETAIL_TEXT],
+                "group": str(item.get("group") or key)[:MAX_DETAIL_TEXT],
+                "window": str(item.get("window") or "")[:16] or None,
+                "used_percent": used,
+                "window_minutes": _finite(item.get("window_minutes")),
+                "resets_at": _finite(item.get("resets_at")),
+            }
+        )
+    group = quota.get("primary_group")
+    primary = group[:MAX_DETAIL_TEXT] if isinstance(group, str) and group else None
+    if not windows and primary is None:
+        return None
+    return json.dumps({"primary_group": primary, "extra_windows": windows}, separators=(",", ":"))
+
+
+def _window_detail(value: object) -> tuple[str | None, list[dict[str, Any]]]:
+    if not isinstance(value, str) or not value:
+        return None, []
+    try:
+        decoded = json.loads(value)
+    except json.JSONDecodeError:
+        return None, []
+    if not isinstance(decoded, dict):
+        return None, []
+    group = decoded.get("primary_group")
+    windows = decoded.get("extra_windows")
+    return (
+        group if isinstance(group, str) else None,
+        [item for item in windows if isinstance(item, dict)] if isinstance(windows, list) else [],
+    )
+
+
 def _quota_public(row: dict[str, Any]) -> dict[str, Any]:
+    primary_group, extra_windows = _window_detail(row.get("window_detail"))
     return {
         "id": row.get("id"),
         "provider": row.get("provider"),
@@ -3034,4 +3094,6 @@ def _quota_public(row: dict[str, Any]) -> dict[str, Any]:
         "auth_state": row.get("auth_state"),
         "refreshed_at": row.get("sampled_at") if row.get("status") == "ready" else None,
         "attempted_at": row.get("sampled_at"),
+        "primary_group": primary_group,
+        "extra_windows": extra_windows,
     }

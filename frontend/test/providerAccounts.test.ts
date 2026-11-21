@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { accountAbbreviation, accountPopoverStyle, formatResetRemaining, hasFableWindow, loginCommand, loginOf, loginRunning, providerQuotaWindows, quotaGridSegments, quotaRowCells, quotaSummary, shownUsageBand, signInTitle, spawnedSessionCount, strandedNoticeKey, strandedSessionNotice, strandedSessionRows, strandedSessionSummary, strandedSessions, switcherAccounts, usageBand, visibleProviders, accountsInUse, inactiveAccounts, inactiveCountLabel } from '../src/providerAccountDisplay.ts'
+import { accountAbbreviation, accountPopoverStyle, formatResetRemaining, hasFableWindow, loginCommand, loginOf, loginRunning, providerQuotaWindows, quotaGridSegments, quotaRowCells, quotaSummary, shownUsageBand, signInTitle, spawnedSessionCount, strandedNoticeKey, strandedSessionNotice, strandedSessionRows, strandedSessionSummary, strandedSessions, switcherAccounts, usageBand, visibleProviders, accountsInUse, inactiveAccounts, inactiveCountLabel, allProviders, isReportOnly, extraWindowGroups, extraWindowSummary } from '../src/providerAccountDisplay.ts'
 
 test('quota windows come from the selected account of each provider, never another slot',()=>{
   const accounts=[
@@ -275,4 +275,36 @@ test('a provider whose only saved accounts are inactive earns no row of its own'
   // A live login is still a credential on this host, whatever the saved slots are marked.
   assert.deepEqual(visibleProviders({providers,accounts:[{provider:'codex',inactive:true}],current:{codex:{state:'external'}}}),['codex'])
   assert.deepEqual(visibleProviders({providers,accounts:[{provider:'codex',inactive:true},{provider:'codex'}],current:{}}),['codex'])
+})
+
+test('a report-only provider is drawn after the managed ones, and only while it is signed in',()=>{
+  const status={providers:['claude','codex'],reported_providers:['agy']}
+  assert.deepEqual(allProviders(status),['claude','codex','agy'])
+  // A daemon that listed one in both would still draw it once.
+  assert.deepEqual(allProviders({providers:['claude','agy'],reported_providers:['agy']}),['claude','agy'])
+  assert.deepEqual(allProviders({providers:['claude']}),['claude'])
+  assert.deepEqual(visibleProviders({...status,accounts:[],current:{agy:{state:'reported'}}}),['agy'])
+  assert.deepEqual(visibleProviders({...status,accounts:[],current:{agy:{state:'signed_out'}}}),[])
+  // A login agy stored and mux cannot read is a problem to show, not an absence to hide.
+  assert.deepEqual(visibleProviders({...status,accounts:[],current:{agy:{state:'unreadable'}}}),['agy'])
+  assert.equal(isReportOnly(status,'agy'),true)
+  assert.equal(isReportOnly(status,'claude'),false)
+  assert.equal(isReportOnly(null,'agy'),false)
+})
+
+test('extra windows group by the models they cover, shortest window first',()=>{
+  const account={quota:{status:'ready',extra_windows:[
+    {key:'3p-weekly',group:'Claude and GPT models',window:'weekly',window_minutes:10080,used_percent:12.4,resets_at:null},
+    {key:'3p-5h',group:'Claude and GPT models',window:'5h',window_minutes:300,used_percent:40,resets_at:null},
+    {key:'gemini-argon-wtu-weekly',group:'Gemini 4 Argon',window:'weekly',window_minutes:10080,used_percent:0,resets_at:null},
+  ]}}
+  const groups=extraWindowGroups(account)
+  assert.deepEqual(groups.map(group=>group.group),['Claude and GPT models','Gemini 4 Argon'])
+  assert.deepEqual(groups[0].cells.map(cell=>[cell.key,cell.percent,cell.qualifier]),[['3p-5h','40%','/5h'],['3p-weekly','12%','/7d']])
+  assert.equal(groups[1].cells[0].band,'ok')
+  assert.equal(extraWindowSummary(account),'Claude and GPT models 40%/5h 12%/7d · Gemini 4 Argon 0%/7d')
+  // A failed poll has nothing current to show, by the same rule as the main row.
+  assert.deepEqual(extraWindowGroups({quota:{...account.quota,status:'error'}}),[])
+  assert.deepEqual(extraWindowGroups({quota:{status:'ready'}}),[])
+  assert.deepEqual(extraWindowGroups(undefined),[])
 })

@@ -72,6 +72,8 @@ Every account name in the Quota views (the cards, History's rows and readings ta
 Text that cannot carry a mark (the Account filter's options, tooltips) keeps the provider in words.
 The account-management link opens Settings → Accounts; this surface does not duplicate account switching.
 Every Quota view names a window the same way: Weekly, 5-hour, and Fable weekly.
+A report-only provider (agy, `report-only-providers.md`) has a card for its live login like any account, listed in the provider filter after the managed ones.
+Its card adds one line per window beyond the main pair, named by the provider's own group (`Claude and GPT models · 5-hour window`), with no attribution split, because swe-mux's request ledger has no reading for those windows.
 
 The Quota views draw the accounts in use and keep everything else one choice away.
 An inactive account (`provider-accounts.md` § Setting an account aside) has no card among the Current cards; its last readings sit in a folded group under them, because it is not polled and a stale card beside live ones reads as current.

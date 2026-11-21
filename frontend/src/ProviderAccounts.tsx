@@ -7,7 +7,7 @@ import { alertPreferences, setAlertPreferencesFor } from './alertPrefs'
 import { currentProfile } from './deviceSettings'
 import { setSoundPreferences, soundPreferences } from './sessionSounds'
 import { setNoticeHidden, useNoticePreferences } from './noticePrefs'
-import { accountAbbreviation, accountPopoverStyle, accountsInUse, formatResetRemaining, hasFableWindow, inactiveAccounts, inactiveCountLabel, loginOf, loginRunning, signInTitle, percent, providerQuotaWindows, quotaGridSegments, quotaRowCells, quotaSummary, quotaWindowSummary, shownUsageBand, spawnedSessionCount, strandedNoticeKey, strandedSessionNotice, strandedSessionRows, strandedSessionSummary, switcherAccounts, visibleProviders, type LoginDisplay, type QuotaWindowDisplay, type SessionCountsDisplay, type StrandedSessions } from './providerAccountDisplay'
+import { accountAbbreviation, accountPopoverStyle, accountsInUse, allProviders, extraWindowGroups, extraWindowSummary, formatResetRemaining, hasFableWindow, isReportOnly, inactiveAccounts, inactiveCountLabel, loginOf, loginRunning, signInTitle, percent, providerQuotaWindows, quotaGridSegments, quotaRowCells, quotaSummary, quotaWindowSummary, shownUsageBand, spawnedSessionCount, strandedNoticeKey, strandedSessionNotice, strandedSessionRows, strandedSessionSummary, switcherAccounts, visibleProviders, type LoginDisplay, type QuotaExtraWindowDisplay, type QuotaWindowDisplay, type SessionCountsDisplay, type StrandedSessions } from './providerAccountDisplay'
 import { serverNow } from './serverClock.ts'
 import { emitTutorialAction } from './tutorial'
 // Provider marks live in `harnessIcons.tsx`, which every surface naming a harness reads. This
@@ -20,7 +20,7 @@ import type { QuotaWindowSources } from './usageAnalytics'
 
 export type ProviderName=string
 type QuotaWindow={used_percent:number;window_minutes:number;resets_at?:number|null;sources?:QuotaWindowSources|null}
-type AccountQuota={session?:QuotaWindow|null;weekly?:QuotaWindow|null;fable?:QuotaWindow|null;status:string;error?:string|null;refreshed_at?:number;attempted_at?:number;source?:string;plan?:string|null}
+type AccountQuota={session?:QuotaWindow|null;weekly?:QuotaWindow|null;fable?:QuotaWindow|null;extra_windows?:QuotaExtraWindowDisplay[]|null;primary_group?:string|null;status:string;error?:string|null;refreshed_at?:number;attempted_at?:number;source?:string;plan?:string|null}
 type IdentitySource='token'|'cli'|'file'
 type AccountConflict={kind:'duplicate_account';provider_account_id:string;primary_id:string;is_primary:boolean;account_ids:string[]}
 type MatchHint={account_id:string;label?:string|null;reason:string}
@@ -29,11 +29,14 @@ type MatchHint={account_id:string;label?:string|null;reason:string}
 export type ProviderAccount={id:string;provider:ProviderName;label:string;alias?:string|null;email?:string|null;organization?:string|null;provider_account_id?:string|null;identity_source?:IdentitySource|null;identity_verified_at?:number|null;created_at:number;updated_at:number;quota?:AccountQuota|null;conflict?:AccountConflict|null
   /** Set aside in Settings: kept whole, not polled, folded out of every list. Never the
    *  live login - the daemon restores an inactive account that becomes it. */
-  inactive?:boolean;inactive_at?:number|null}
+  inactive?:boolean;inactive_at?:number|null
+  /** The live login of a provider mux reads and never manages (agy). It is listed so its
+   *  quota is drawn where every other account's is, and offered none of the verbs. */
+  report_only?:boolean;plan?:string|null}
 /** An account that was removed while its quota history stayed on file: the name that
  *  history is shown under, and nothing a login could be rebuilt from. */
 export type RemovedProviderAccount={id:string;provider:ProviderName;label?:string|null;email?:string|null;organization?:string|null;provider_account_id?:string|null;removed_at?:number|null}
-type CurrentProviderAccount={state:'saved'|'external'|'signed_out'|'unreadable';account_id:string|null;email?:string|null;organization?:string|null;provider_account_id?:string|null;identity_source?:IdentitySource|null;match_hint?:MatchHint|null}
+type CurrentProviderAccount={state:'saved'|'external'|'signed_out'|'unreadable'|'reported';account_id:string|null;detail?:string|null;email?:string|null;organization?:string|null;provider_account_id?:string|null;identity_source?:IdentitySource|null;match_hint?:MatchHint|null}
 type ResetEvidence={id:string;provider:ProviderName;account_id:string;window:string;before_value:number;after_value:number;confirmed_at?:number}
 /** Every unreviewed confirmed reset, not just the newest: one provider rollover lands on
  *  every account of that provider, and triaging them one at a time was N alerts per fact. */
@@ -49,7 +52,7 @@ type LoginState=LoginDisplay
  *  daemon. Not "sessions using this account": mux stamps what it had selected when the
  *  process started, and cannot see a `/login` typed inside a pane. */
 type AccountSessionCounts=SessionCountsDisplay
-export type ProviderAccountsStatus={providers:ProviderName[];selected:Record<ProviderName,string|null>;current:Record<ProviderName,CurrentProviderAccount>;accounts:ProviderAccount[];removed_accounts?:RemovedProviderAccount[];poll_minutes:number;stale_minutes:number;refreshing:boolean;reset_alert?:ResetAlert;login?:Record<ProviderName,LoginState|null>;login_commands?:Record<ProviderName,string>;switch_reaches_live?:Record<ProviderName,boolean>;sessions?:AccountSessionCounts}
+export type ProviderAccountsStatus={providers:ProviderName[];reported_providers?:ProviderName[];selected:Record<ProviderName,string|null>;current:Record<ProviderName,CurrentProviderAccount>;accounts:ProviderAccount[];removed_accounts?:RemovedProviderAccount[];poll_minutes:number;stale_minutes:number;refreshing:boolean;reset_alert?:ResetAlert;login?:Record<ProviderName,LoginState|null>;login_commands?:Record<ProviderName,string>;switch_reaches_live?:Record<ProviderName,boolean>;sessions?:AccountSessionCounts}
 
 const providerEvent='swe-mux:provider-accounts-changed'
 const notifyChanged=()=>window.dispatchEvent(new Event(providerEvent))
@@ -60,7 +63,22 @@ const LOGIN_POLL_MS=3_000
 // The cadence for an install with no provider configured, where the only thing
 // that can change this payload is a login run somewhere else entirely.
 const IDLE_POLL_MS=300_000
-const quotaTitle=(account?:ProviderAccount)=>account?.quota?.error||t("ProviderAccounts.24d1860ff0", { value1: quotaWindowSummary(account?.quota?.session), value2: quotaWindowSummary(account?.quota?.weekly), value3: account?.quota?.fable?t("ProviderAccounts.bf150c9cda", { value1: percent(account.quota.fable) }):'' })
+const quotaTitle=(account?:ProviderAccount)=>{
+  if(account?.quota?.error)return account.quota.error
+  const main=t("ProviderAccounts.24d1860ff0", { value1: quotaWindowSummary(account?.quota?.session), value2: quotaWindowSummary(account?.quota?.weekly), value3: account?.quota?.fable?t("ProviderAccounts.bf150c9cda", { value1: percent(account.quota.fable) }):'' })
+  // The provider's own group names, as it sent them: the main pair is its first group.
+  const extra=extraWindowSummary(account)
+  const group=account?.quota?.primary_group
+  return [group?`${group} ${main}`:main,extra].filter(Boolean).join(' · ')
+}
+// A report-only provider has no saved slots to explain, only whether its own CLI is signed in.
+const reportedDescription=(current:CurrentProviderAccount|undefined,provider:ProviderName)=>current?.state==='unreadable'?`${t("ProviderAccounts.reportedUnreadable", { provider: harnessDisplayName(provider) })}${current.detail?` (${current.detail})`:''}`:t("ProviderAccounts.reportedSignedOut", { provider: harnessDisplayName(provider) })
+// The windows beyond the main pair, one line per group of models, under the account's row.
+function ExtraWindows({account}:{account:ProviderAccount}) {
+  const groups=extraWindowGroups(account)
+  if(!groups.length)return null
+  return <span class="quota-extra-list">{groups.map(group=><span class="quota-extra" key={group.group}><i class="quota-extra-group" title={group.group}>{group.group}</i>{group.cells.map(cell=><span class={`quota-extra-cell usage-${cell.band}`} key={cell.key}><b>{cell.percent}</b>{cell.reset && <i class="quota-reset">{cell.reset}</i>}<i class="quota-window-label">{cell.qualifier}</i></span>)}</span>)}</span>
+}
 // A reset still waiting for review may belong to an account that has since been removed:
 // removal keeps the readings, so it keeps the name they are shown under too.
 const resetAccountLabel=(status:ProviderAccountsStatus|null,accountId:string)=>status?.accounts.find(account=>account.id===accountId)?.label||status?.removed_accounts?.find(account=>account.id===accountId)?.label||accountId
@@ -340,7 +358,7 @@ if(event.key==='Escape'&&!busy)setOpen(false)}
   const popoverFable=hasFableWindow(switcherAccounts(status?.accounts||[],status?.sessions))
   const popup=open&&<div ref={popover} class="account-popover ui-portal" data-fable={popoverFable?'':undefined} style={popoverStyle} role="dialog" aria-label={t("ProviderAccounts.db7c1980b7")}>
       <header><div><strong>{t("ProviderAccounts.6816496965")}</strong><span>{t("ProviderAccounts.8ba9e3a952")}</span></div><button aria-label={t("ProviderAccounts.8028d6b795")} onClick={()=>setOpen(false)}>×</button></header>
-      {providers.map(provider=>{const current=status?.current[provider];const active=selected(provider);const login=loginOf(status?.login,provider);const owned=status?.accounts.filter(account=>account.provider===provider)||[];
+      {allProviders(status).map(provider=>{const current=status?.current[provider];const active=selected(provider);const login=loginOf(status?.login,provider);const owned=status?.accounts.filter(account=>account.provider===provider)||[];const reportOnly=isReportOnly(status,provider);
         // Inactive accounts are folded out of the switcher, which is a list of what can
         // be chosen right now; Settings holds them. One that still has live sessions
         // spawned under it stays, because its count is the only place that says so.
@@ -353,8 +371,10 @@ if(event.key==='Escape'&&!busy)setOpen(false)}
             used to print "No saved accounts" and offer a `manage…` button, which is
             the one screen a new install always lands on and the one with no way
             forward on it. */}
-        <div class="account-section-head"><h4>{provider}</h4><button class="account-signin" disabled={!!busy||login?.state==='running'} title={signInTitle(status?.login_commands,provider)} onClick={()=>startLogin(provider)}>{t("ProviderAccounts.78e84a7b05")}</button></div>
-        {current?.state!=='saved' && <p class={`account-current-notice ${current?.state||'signed_out'}`}>{currentDescription(current,active)}{current?.match_hint ? t("ProviderAccounts.50843318c9", { value1: hintDescription(current) }) : ''}</p>}
+        {/* A report-only provider signs in through its own CLI, so its heading carries
+            what it is rather than a sign-in the daemon would refuse. */}
+        <div class="account-section-head"><h4>{provider}</h4>{reportOnly ? <span class="account-report-only" title={t("ProviderAccounts.reportOnlyTitle", { provider: harnessDisplayName(provider) })}>{t("ProviderAccounts.reportOnly")}</span> : <button class="account-signin" disabled={!!busy||login?.state==='running'} title={signInTitle(status?.login_commands,provider)} onClick={()=>startLogin(provider)}>{t("ProviderAccounts.78e84a7b05")}</button>}</div>
+        {reportOnly ? current?.state!=='reported' && <p class={`account-current-notice ${current?.state||'signed_out'}`}>{reportedDescription(current,provider)}</p> : current?.state!=='saved' && <p class={`account-current-notice ${current?.state||'signed_out'}`}>{currentDescription(current,active)}{current?.match_hint ? t("ProviderAccounts.50843318c9", { value1: hintDescription(current) }) : ''}</p>}
         <LoginProgress login={login} busy={!!busy} onDismiss={()=>dismissLogin(provider)}/>
         {saved.map(account=>{
           // Sessions this account was selected for when they started. Deliberately not
@@ -372,11 +392,15 @@ if(event.key==='Escape'&&!busy)setOpen(false)}
           const spawned=spawnedSessionCount(status?.sessions,account.id)
           const spawnedTitle=t("ProviderAccounts.db17cf0732", { value1: spawned, value2: (spawned===1) ? 'yes' : 'no' })
           const state=account.conflict&&!account.conflict.is_primary?t("ProviderAccounts.0d2d061b91"):quotaTitle(account)
-          return <button class={`${status?.selected[provider]===account.id?'active':''} ${account.conflict&&!account.conflict.is_primary?'conflicted':''}`} disabled={!!busy} data-provider-account={account.id} onClick={()=>void choose(account)} aria-label={t("ProviderAccounts.74a206b8c2", { label: account.label, state: state, value3: spawned?`; ${spawnedTitle}`:'' })} title={account.conflict ? conflictDescription(account) : quotaTitle(account)}><span>{status?.selected[provider]===account.id ? '◆' : '◇'}</span><strong>{account.label}</strong>{spawned>0 && <i class="account-session-count" aria-hidden="true" title={spawnedTitle}>{spawned}×</i>}{account.quota?.refreshed_at ? <i class="account-refresh-age" title={t("ProviderAccounts.989e9f6579", { value1: new Date(account.quota.refreshed_at*1000).toLocaleString(uiLocale.value) })}>{formatRefreshAge(account.quota.refreshed_at)}</i> : null}<small>{account.conflict&&!account.conflict.is_primary ? t("ProviderAccounts.522c07870a") : <span class={`quota-row${sectionFable?' has-fable':''}`}>
+          const content=<><span>{status?.selected[provider]===account.id ? '◆' : '◇'}</span><strong>{account.label}</strong>{spawned>0 && <i class="account-session-count" aria-hidden="true" title={spawnedTitle}>{spawned}×</i>}{account.quota?.refreshed_at ? <i class="account-refresh-age" title={t("ProviderAccounts.989e9f6579", { value1: new Date(account.quota.refreshed_at*1000).toLocaleString(uiLocale.value) })}>{formatRefreshAge(account.quota.refreshed_at)}</i> : null}<small>{account.conflict&&!account.conflict.is_primary ? t("ProviderAccounts.522c07870a") : <span class={`quota-row${sectionFable?' has-fable':''}`}>
           {account.quota?.status==='error' ? <em class="quota-row-note">{t("ProviderAccounts.ba691ba042")}</em> : quotaRowCells(account,sectionFable).map((cell,index)=><span class={`quota-cell quota-cell-${cell.key}`} key={cell.key}>{index>0 && <i class="quota-separator" aria-hidden="true"></i>}<b>{cell.percent}</b>{' '}{cell.reset && <i class="quota-reset">{cell.reset}</i>}<i class="quota-window-label">{cell.qualifier}</i></span>)}
-        </span>}</small></button>
+        </span>}<ExtraWindows account={account}/></small></>
+          // The live login of a provider mux only reads: the same row, with nothing to
+          // press, because choosing it is the switch the daemon refuses.
+          if(account.report_only)return <div class="account-row active report-only" role="group" data-provider-account={account.id} aria-label={t("ProviderAccounts.74a206b8c2", { label: account.plan?`${account.label} (${account.plan})`:account.label, state: state, value3: '' })} title={account.plan?`${account.plan} · ${quotaTitle(account)}`:quotaTitle(account)}>{content}</div>
+          return <button class={`${status?.selected[provider]===account.id?'active':''} ${account.conflict&&!account.conflict.is_primary?'conflicted':''}`} disabled={!!busy} data-provider-account={account.id} onClick={()=>void choose(account)} aria-label={t("ProviderAccounts.74a206b8c2", { label: account.label, state: state, value3: spawned?`; ${spawnedTitle}`:'' })} title={account.conflict ? conflictDescription(account) : quotaTitle(account)}>{content}</button>
         })}
-        {!owned.length&&!login && <button class="account-empty-cta" disabled={!!busy} onClick={()=>startLogin(provider)}>{rich("ProviderAccounts.ee7d58b623", { value1: <strong>{rich("ProviderAccounts.d0673dd167", { provider: provider })}</strong> })}</button>}
+        {!owned.length&&!login&&!reportOnly && <button class="account-empty-cta" disabled={!!busy} onClick={()=>startLogin(provider)}>{rich("ProviderAccounts.ee7d58b623", { value1: <strong>{rich("ProviderAccounts.d0673dd167", { provider: provider })}</strong> })}</button>}
         {/* Folded away is not gone, so the popover says how many and where they are.
             The empty-state invitation above is for a provider with nothing saved at
             all; accounts that exist and are set aside are not that. */}
@@ -581,6 +605,12 @@ export function AccountSettings() {
           from coming back. Folded so the list above is the accounts in use, which is
           the reason an account is set aside in the first place. */}
       {inactiveAccounts(accounts).length>0 && <details class="account-inactive-group"><summary>{inactiveCountLabel(inactiveAccounts(accounts).length)}</summary><p>{t("ProviderAccounts.inactiveExplainer")}</p><div class="account-list">{inactiveAccounts(accounts).map(account=><article class="inactive"><span class="account-state">{t("ProviderAccounts.inactiveState")}</span><AccountAliasField account={account} disabled={!!busy} onCommit={alias=>rename(account,alias)}/><small>{account.email||account.organization||account.provider_account_id || t("ProviderAccounts.d9fcd6a430")}<i class={`account-identity ${account.identity_source==='token'?'verified':'unverified'}`} title={identityTitle(account)}>{identityNote(account)}</i></small><div class="account-quota"><em>{account.inactive_at ? t("ProviderAccounts.inactiveSince", { value1: new Date(account.inactive_at*1000).toLocaleDateString(uiLocale.value) }) : t("ProviderAccounts.inactiveNotPolled")}</em></div><div class="account-actions"><button disabled={!!busy} title={t("ProviderAccounts.restoreTitle")} onClick={()=>setInactive(account,false)}>{t("ProviderAccounts.restore")}</button><button class={confirmRemove===account.id?'danger confirming':'danger'} disabled={!!busy} title={removeTitle(account)} onClick={()=>remove(account)}>{confirmRemove===account.id ? t("ProviderAccounts.c3c6cc93d2") : t("ProviderAccounts.7e5608ab61")}</button></div></article>)}</div></details>}
+    </div>})}
+    {/* What mux reads and never manages: the live login, its plan and its quota, and no
+        verb at all - signing in or out happens inside the CLI itself. */}
+    {(status?.reported_providers||[]).map(provider=>{const current=status?.current[provider];const accounts=status?.accounts.filter(account=>account.provider===provider)||[];return <div class="account-provider-settings report-only" key={provider}><header><div><strong>{provider.toUpperCase()}</strong><small>{t("ProviderAccounts.reportedSettingsSummary", { provider: harnessDisplayName(provider), value1: status?.poll_minutes || 15 })}</small></div></header>
+      {current?.state!=='reported' && <div class={`account-current ${current?.state||'signed_out'}`}><span>{t("ProviderAccounts.fc3158d0a3")}</span><strong>{reportedDescription(current,provider)}</strong></div>}
+      <div class="account-list">{accounts.map(account=><article class="active report-only" key={account.id}><span class="account-state">{t("ProviderAccounts.e2f78edc84")}</span><strong class="account-report-label" title={account.label}>{account.label}</strong><small>{account.plan||''}</small><div class="account-quota" title={quotaTitle(account)}><span>{rich("ProviderAccounts.005ed1b62b", { value1: <b>{percent(account.quota?.session)}</b> })}</span><span>{rich("ProviderAccounts.0b05fde91c", { value1: <b>{percent(account.quota?.weekly)}</b> })}</span><ExtraWindows account={account}/><em>{account.quota?.status || t("ProviderAccounts.62a2fed3d6")}{account.quota?.error ? t("ProviderAccounts.f3b99994b4", { error: account.quota.error }) : ''}</em></div><div class="account-actions"><span class="account-report-only" title={t("ProviderAccounts.reportOnlyTitle", { provider: harnessDisplayName(provider) })}>{t("ProviderAccounts.reportOnly")}</span></div></article>)}</div>
     </div>})}
     {(error||message) && <p class={error?'settings-inline-error':''} role={error?'alert':'status'}>{error || message}</p>}
   </section>

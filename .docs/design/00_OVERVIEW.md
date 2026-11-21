@@ -72,6 +72,7 @@
 - Configurable session pane top bars: `features/session-topbars.md`
 - Launch profiles: `features/launch-profiles.md`
 - Provider accounts: `features/provider-accounts.md`
+- Report-only providers (agy quota): `features/report-only-providers.md`
 - Usage analytics: `features/usage.md`
 - Spending budgets (the one cap shape, its enforcement, and unmeasurable cost): `features/budgets.md`
 - Read aloud and hands-free conversation: `features/voice.md`

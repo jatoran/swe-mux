@@ -3207,7 +3207,11 @@ status `conflict`. Every saved account carries `inactive` and `inactive_at`: an 
 keeps its snapshot and its durable readings, is skipped by the quota poll and by `verify`, and is
 never the live login, because reconciliation restores one that becomes it. `removed_accounts`
 lists the non-secret names of removed accounts whose quota history is still on file
-(`provider-accounts.md` § Removal). Selection is never refused and never confirmed, including while live sessions of
+(`provider-accounts.md` § Removal). `reported_providers` names the report-only providers (agy):
+each one's live login is listed in `accounts` with `report_only: true` and its `plan`, its
+`current` state is `reported`, `signed_out` or `unreadable` with a `detail`, its earlier logins
+are in `removed_accounts`, its quota carries `primary_group` and `extra_windows`, and every
+account verb refuses it with a 400 (`report-only-providers.md`). Selection is never refused and never confirmed, including while live sessions of
 that provider are running. Whether those processes follow the switch is the CLI's behaviour and
 the payload declares it per provider as `switch_reaches_live` (Claude Code re-reads the shared
 credential file when its mtime changes; Codex keeps the token it read at startup until

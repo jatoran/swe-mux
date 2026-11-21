@@ -642,6 +642,7 @@ The guarded assertions themselves did not move: a real turn still has to produce
   `${VAR}` is not expanded in `mcp_config.json` (the header arrived as the literal `Bearer ${MUX_PROBE_TOKEN}`), so the per-session token is written into the file, owner-only, as for omp and opencode.
   The hook credentials sit in `hook-identity.json` one level above the workspace, outside what the model is pointed at; the cost of the route is that an added directory is a workspace the model is told about.
   The shell shim takes the same route (`MUX_AGY_SESSIONS_ROOT`), with its credentials inherited from the shell's `MUX_HOOK_*`.
+- **agy's quota is read and its login is never managed** (`report-only-providers.md`): its descriptor sets `provider_account_management=False`, and its live login is listed as one read-only account beside the managed providers'.
 - **agy's hooks run with the added directory as their working directory**, so the payload's `cwd` is mux's, not the agent's.
   `agy_hooks.normalize` drops it rather than translating it, because the ingress compares a hook's `cwd` with the session's and would refuse every rollover as `cwd_mismatch`.
   `SessionStart` fires with the first prompt rather than at launch, and again after `/new` carrying the new conversation's id, which is the rollover signal.

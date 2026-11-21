@@ -5,7 +5,7 @@ import { api } from './api'
 import { AnalyticsNav, useChartWidth } from './AnalyticsPrimitives'
 import { harnessMark } from './harnessIcons'
 import { harnessDisplayName } from './harnessRegistry'
-import { accountsInUse, formatResetRemaining, inactiveAccounts, inactiveCountLabel } from './providerAccountDisplay'
+import { accountsInUse, allProviders, formatResetRemaining, inactiveAccounts, inactiveCountLabel, type QuotaExtraWindowDisplay } from './providerAccountDisplay'
 import { OPERATIONAL_TELEMETRY_PATH, type OperationalStatus } from './operationalTelemetry'
 import { serverNow } from './serverClock.ts'
 import type { ProviderAccount, ProviderAccountsStatus } from './ProviderAccounts'
@@ -458,6 +458,13 @@ function AccountCards({status,accounts}:{status:ProviderAccountsStatus;accounts:
           <small>{window?.resets_at ? window.resets_at<=now ? t("QuotaAnalytics.1e1a895ec3") : t("QuotaAnalytics.94e7f9f1b2", { value1: formatResetRemaining(window.resets_at,now), value2: formatQuotaInstant(window.resets_at,now) }) : t("QuotaAnalytics.4166801799")}</small>
         </div>
       })}
+      {/* A report-only provider's windows beyond its main pair, each named by the models it
+          covers as the provider names them. Not attributed: the shares below a main window
+          come from swe-mux's own request ledger, which has no reading for these. */}
+      {ready && (quota?.extra_windows||[]).map((window:QuotaExtraWindowDisplay)=><div class="quota-capacity quota-capacity-extra" key={window.key}>
+        <div><span>{t("QuotaAnalytics.extraWindow", { group: window.group, window: window.window==='5h'||window.window_minutes===300 ? 'five_hour' : window.window==='weekly'||window.window_minutes===10080 ? 'weekly' : 'other', label: window.window||'' })}</span><strong>{t("QuotaAnalytics.8706714b03", { value1: formatQuotaPercent(window.used_percent) })}</strong></div>
+        <small>{window.resets_at ? window.resets_at<=now ? t("QuotaAnalytics.1e1a895ec3") : t("QuotaAnalytics.94e7f9f1b2", { value1: formatResetRemaining(window.resets_at,now), value2: formatQuotaInstant(window.resets_at,now) }) : t("QuotaAnalytics.4166801799")}</small>
+      </div>)}
       {quota?.error && <p class="usage-error">{quota.error}</p>}
     </article>
   })}</div>
@@ -527,7 +534,7 @@ export function QuotaAnalytics({onManage,deepLinked}:{onManage?:()=>void;deepLin
     <div class="analytics-toolbar">
       {view!=='current' && <label>{rich("QuotaAnalytics.6287ca43ed", { value1: <select value={range} onChange={event=>setRange(event.currentTarget.value as typeof range)}><option value="7">{t("QuotaAnalytics.0603deca4f")}</option><option value="30">{t("QuotaAnalytics.f8f03fb441")}</option><option value="90">{t("QuotaAnalytics.9902d7ae89")}</option><option value="all">{t("QuotaAnalytics.d81ae686f7")}</option></select> })}</label>}
       <details class="analytics-filter-menu"><summary>{rich("QuotaAnalytics.bf5cc1c15c", { value1: provider!=='all'||account!=='all' ? t("QuotaAnalytics.65de8fe226", { value1: Number(provider!=='all')+Number(account!=='all') }) : '' })}</summary><div>
-        <label>{rich("QuotaAnalytics.bb5a4bd4ec", { value1: <select value={provider} onChange={event=>{setProvider(event.currentTarget.value);setAccount('all')}}><option value="all">{t("QuotaAnalytics.20e56db7df")}</option>{(accountsStatus?.providers||[]).map(name=><option key={name} value={name}>{name}</option>)}</select> })}</label>
+        <label>{rich("QuotaAnalytics.bb5a4bd4ec", { value1: <select value={provider} onChange={event=>{setProvider(event.currentTarget.value);setAccount('all')}}><option value="all">{t("QuotaAnalytics.20e56db7df")}</option>{allProviders(accountsStatus).map(name=><option key={name} value={name}>{name}</option>)}</select> })}</label>
         <label>{rich("QuotaAnalytics.5e38c26a52", { value1: <select value={account} onChange={event=>setAccount(event.currentTarget.value)}><option value="all">{t("QuotaAnalytics.e6ec41d4e4")}</option>{accounts.map(item=><option key={item.id} value={item.id}>{accountFilterLabel(item)}</option>)}</select> })}</label>
       </div></details>
       {view==='history' && <>

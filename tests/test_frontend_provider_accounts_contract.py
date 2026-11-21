@@ -306,9 +306,11 @@ def test_status_block_draws_only_providers_this_machine_has_a_credential_for() -
 
     assert source_contains(display, "export function visibleProviders")
     # `unreadable` is a credential that exists and cannot be parsed: a problem to
-    # report, not an absence to hide. `signed_out` is the only absence.
+    # report, not an absence to hide. `signed_out` is the only absence. `reported` is a
+    # report-only provider's live login (agy), present though it is never saved.
     assert source_contains(
-        display, "const PRESENT_AUTH_STATES=new Set(['saved','external','unreadable'])"
+        display,
+        "const PRESENT_AUTH_STATES=new Set(['saved','external','unreadable','reported'])",
     )
     # All three surfaces read the same list, or "hidden" would mean one of them:
     # the collapsed rail, the phone's toolbar, and the expanded sidebar's rows.
