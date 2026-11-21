@@ -565,6 +565,14 @@ class HarnessDescriptor:
     # into an `else` that quietly did nothing.
     spawn_id_argv: tuple[str, ...]
     resume_argv: tuple[str, ...]
+    # What goes in front of a seed prompt, the one a new session runs as soon as it
+    # starts (`SpawnRequest.seed_text`). Empty is a positional prompt, which is what
+    # claude, codex, omp and pi take. Declared because a positional is not a prompt
+    # everywhere, and getting it wrong ends the pane rather than the prompt: agy
+    # refuses a positional with exit 2 ("Prompts are read only from -p/--print,
+    # -i/--prompt-interactive, or stdin"), and opencode reads one as the project
+    # directory to start in ("Failed to change directory to <cwd>\<prompt>").
+    seed_prompt_argv: tuple[str, ...]
     # Argv this harness's adapter builds for itself, which a user-authored launch
     # profile may not set. Every entry is something mux depends on: the conversation
     # id it dictated, the per-session settings file carrying hook credentials, the
@@ -1239,6 +1247,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         resolves_transcript_by_cwd=True,
         spawn_id_argv=("--session-id",),
         resume_argv=("--resume",),
+        seed_prompt_argv=(),
         # `-c`/`-r` are Claude's own short forms of `--continue`/`--resume`.
         reserved_launch_args=(
             "--session-id",
@@ -1385,6 +1394,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         resolves_transcript_by_cwd=False,
         spawn_id_argv=(),
         resume_argv=("resume",),
+        seed_prompt_argv=(),
         # `-c` stays open: Codex takes arbitrary config overrides and mux injects two
         # of them, so only those two keys are reserved. `--config` is its long form.
         reserved_launch_args=("resume", "notify=", "mcp_servers.mux."),
@@ -1537,6 +1547,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         resolves_transcript_by_cwd=True,
         spawn_id_argv=(),
         resume_argv=("--resume",),
+        seed_prompt_argv=(),
         # `--extension` is deliberately absent: the hook extension is injected only
         # when its own path is not already present, and a second extension of the
         # user's own is a legitimate thing to want.
@@ -1660,6 +1671,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         # that sits waiting for a keystroke, while `--session <id-or-path>` reopens
         # the named conversation directly.
         resume_argv=("--session",),
+        seed_prompt_argv=(),
         # `--resume` is reserved as well as `--session`, and for a second reason: it
         # is pi's interactive picker, so a profile carrying it opens every pane on a
         # menu waiting for a keystroke rather than on a conversation.
@@ -1800,6 +1812,10 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         resolves_transcript_by_cwd=False,
         spawn_id_argv=(),
         resume_argv=("--session",),
+        # The TUI's own initial-prompt flag; a positional names the project
+        # directory (measured 2026-11-21: `opencode --prompt <text>` ran the
+        # prompt in the TUI, and a positional prompt exited on a chdir error).
+        seed_prompt_argv=("--prompt",),
         reserved_launch_args=("--session",),
         # Measured 2026-08-29: `-m, --model` is a top-level flag (so it applies to
         # the interactive launch mux performs, not only to `opencode run`) and
@@ -1922,6 +1938,11 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         # `--conversation <id>` reopens the conversation directly; agy prints exactly
         # `agy --conversation=<id>` when it exits.
         resume_argv=("--conversation",),
+        # `-i/--prompt-interactive` runs the prompt and keeps the session
+        # (measured 2026-11-21 against 1.5.13, in a ConPTY: the prompt ran,
+        # a typed second turn followed, and it waits behind the folder-trust
+        # dialog when the cwd is untrusted). A positional exits 2.
+        seed_prompt_argv=("-i",),
         # `-c/--continue` opens whichever conversation was last, which is not the
         # one a resume names.
         reserved_launch_args=("--conversation", "--continue", "-c"),

@@ -1117,10 +1117,10 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       <div class="relgroups">
         <div><span class="k">Added</span> <span class="sep">7 entries</span></div>
         <div><span class="k">Changed</span> <span class="sep">12 entries</span></div>
-        <div><span class="k">Fixed</span> <span class="sep">5 entries</span></div>
+        <div><span class="k">Fixed</span> <span class="sep">6 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 24 entries</summary>
+        <summary>all 25 entries</summary>
         <div class="changetype">Added</div>
         <ul class="bullets">
           <li><span><b>Antigravity CLI (<code>agy</code>) is now a fully supported agent.</b> Start it from the Run menu, or type <code>agy</code> in a shell pane, and the pane shows whether it is working, waiting on a permission prompt, or done, with its tokens, model and context use, its transcript in the Transcript tab, its tool calls in Activity, and its past conversations in History. A turn you stop with Esc or Ctrl+C, and a permission prompt you cancel, end the turn straight away instead of leaving the pane working. The mux tools and the swe-mux skill reach it through a directory swe-mux owns for each pane, so nothing is written into your checkout or your Antigravity settings, and swe-mux never answers its permission prompts. Antigravity reports no cost, so none is shown.</span></li>
@@ -1151,6 +1151,9 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
           <li><span><b>Removing a saved account now keeps its quota history.</b> Removal used to delete the account's quota readings, reset history and usage attribution along with its login; conversation history, sessions and transcripts were never touched. It now forgets only the saved login, the history stays in the quota views under the account's name, and signing back in to the same account picks its history up again. Deleting the history too is a separate, explicit request (<code>?purge_telemetry=1</code> on the removal request). A second saved copy of an account that is already saved still takes its repeated readings with it.</span></li>
         </ul>
         <div class="changetype">Fixed</div>
+        <ul class="bullets">
+          <li><span><b>An opencode session started with a prompt now runs it.</b> A session started with its first prompt already given (from a schedule, the configurator, the assistant or an agent's spawn request) closed straight away, because opencode took the prompt for the folder to start in. The prompt is now passed the way opencode reads one.</span></li>
+        </ul>
         <ul class="bullets">
           <li><span><b>All projects in the Schedule tab now stays selected.</b> Choosing it snapped straight back to the current Project, so schedules in other Projects could not be listed together.</span></li>
           <li><span><b>Long-pressing on a phone can no longer press a menu row by itself.</b> A menu opens under your finger, so lifting that finger could immediately run whichever row it had landed on, most often Rename on a Project low on the screen. This applies to every menu opened by a long press.</span></li>

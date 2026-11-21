@@ -96,6 +96,10 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Fixed
 
+- **An opencode session started with a prompt now runs it.**
+  A session started with its first prompt already given (from a schedule, the configurator, the assistant or an agent's spawn request) closed straight away, because opencode took the prompt for the folder to start in.
+  The prompt is now passed the way opencode reads one.
+
 - **All projects in the Schedule tab now stays selected.**
   Choosing it snapped straight back to the current Project, so schedules in other Projects could not be listed together.
 - **Long-pressing on a phone can no longer press a menu row by itself.**

@@ -444,8 +444,14 @@ async def _spawn_from_body(
             raise ValueError({"seed_text": "seed prompts require an agent backend"})
         # Short bodies ride argv; over-bound ones are staged into the workspace
         # with a reader prompt (file I/O off-loop). Either way the agent RUNS
-        # the prompt — text that must stay unsent travels as `stage_text`.
-        argv = [*argv, await asyncio.to_thread(stage_seed_argv, cwd, spec.seed_text)]
+        # the prompt — text that must stay unsent travels as `stage_text`. The
+        # prompt goes behind whatever flag this CLI reads one from
+        # (`seed_prompt_argv`), because a bare positional is a prompt only to some.
+        argv = [
+            *argv,
+            *descriptor(backend).seed_prompt_argv,
+            await asyncio.to_thread(stage_seed_argv, cwd, spec.seed_text),
+        ]
     if spec.stage_text and not is_agent_harness(backend):
         raise ValueError({"stage_text": "staged prompts require an agent backend"})
     if worktree_project_root is not None:

@@ -222,6 +222,9 @@ The descriptor is the source of truth for all generic surfaces.
   True for every harness measured before agy; agy keeps the draft and only arms its "press ctrl+c again to exit", so reading Ctrl+C as a clear there would report an empty composer over a standing draft.
 - A harness that reports its own run state on its terminal declares `terminal_status_protocol` (`osc7501` for agy, `None` everywhere else), which is what lets the output loop apply that report with hook authority (`status-detection.md`).
   `spawn_id_argv` is non-empty exactly when `assigns_conversation_id` is true, and the descriptor rejects a pair that disagrees.
+- Every harness declares `seed_prompt_argv`: what goes in front of the prompt a new session runs at start (a schedule's, the configurator's, a spawn request's).
+  Empty is a positional, which claude, codex, omp and pi take; opencode reads a positional as the directory to start in and takes `--prompt`, and agy refuses a positional (exit 2) and takes `-i`.
+  Both were measured 2026-11-21, when agy's first seeded spawn ended in three seconds and showed that every opencode seed had been failing the same way.
 - Every harness declares how text is put into its composer: `composer_newline` and `paste_leading_newline_submits`.
   Both are required for the same reason `composer_clear_keys` is - a per-CLI keyboard fact compiled into a frontend module is a second copy that drifts, and the daemon's own unsent-input accounting has to agree with what the browser sent.
   `composer_newline` is ESC+CR on every row: it is measured on claude and codex (Codex reports alt+enter bound to `editor.insert_newline`; Claude keeps the draft on a second line), and the other three carry it because it is the blanket constant the browser sent them before the field existed.

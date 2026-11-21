@@ -22,7 +22,7 @@ from swe_mux.adapters import ClaudeAdapter
 from swe_mux.adapters.base import SpawnOptions
 from swe_mux.config import Config, LaunchProfile
 from swe_mux.event_bus import EventBus
-from swe_mux.harness import reserved_launch_arg_conflict
+from swe_mux.harness import descriptor, reserved_launch_arg_conflict
 from swe_mux.models import ProjectRecord
 from swe_mux.profiles import resolve_agent_profile, resolve_profile
 from swe_mux.routes.sessions import spawn_session
@@ -316,6 +316,43 @@ async def test_a_requested_model_replaces_the_profiles_and_precedes_the_seed_pro
     # launch built - so nothing downstream should have to re-parse one to learn
     # what the launch asked for.
     assert captured[0]["model_requested"] == "claude-opus-5"
+
+
+@pytest.mark.parametrize(
+    ("backend", "expected_tail"),
+    [
+        ("claude", ["fix the tests"]),
+        ("codex", ["fix the tests"]),
+        ("opencode", ["--prompt", "fix the tests"]),
+        ("agy", ["-i", "fix the tests"]),
+    ],
+)
+async def test_the_seed_prompt_goes_behind_the_flag_its_cli_reads(
+    tmp_path: Path, backend: str, expected_tail: list[str]
+) -> None:
+    """A positional is a prompt only to some CLIs, and the wrong form ends the pane.
+
+    agy exits 2 on a positional and opencode reads it as the directory to start in,
+    so a seeded spawn of either used to die before its first turn (measured
+    2026-11-21: an agy pane spawned with a seed exited 2 in three seconds).
+    """
+    config = Config(shell_profiles=[agent_profile()])
+    captured: list[dict[str, Any]] = []
+
+    async def spawn(**kwargs: Any) -> Any:
+        captured.append(kwargs)
+        return SimpleNamespace(record=SimpleNamespace(snapshot=lambda: kwargs))
+
+    request = _spawn_request(
+        tmp_path,
+        config,
+        spawn,
+        {"backend": backend, "project_id": "default", "seed_text": "fix the tests"},
+    )
+    await spawn_session(cast(Any, request))
+    args = captured[0]["args"]
+    assert args[-len(expected_tail) :] == expected_tail
+    assert descriptor(backend).seed_prompt_argv == tuple(expected_tail[:-1])
 
 
 async def test_a_spawn_that_names_no_model_carries_no_requested_one(
