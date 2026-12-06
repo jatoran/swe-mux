@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from .openrouter import OpenRouterClient
     from .operational_telemetry import OperationalTelemetryStore
     from .plugins import PluginManager
+    from .preview_pages import PreviewPagesService
     from .process_reaper import ProcessReaper
     from .processes import PreviewRegistry, ProcessInspector
     from .project_actions import ProjectActionService
@@ -196,6 +197,7 @@ GHOST_WINDOWS: web.AppKey[GhostWindowSweeper] = web.AppKey("ghost_windows")
 GIT_MONITOR: web.AppKey[GitMonitor] = web.AppKey("git_monitor")
 GIT_PROVENANCE: web.AppKey[GitProvenanceService] = web.AppKey("git_provenance")
 PROJECT_ACTIVITY: web.AppKey[ProjectActivityService] = web.AppKey("project_activity")
+PREVIEW_PAGES: web.AppKey[PreviewPagesService] = web.AppKey("preview_pages")
 HOOKS: web.AppKey[MetaHookEngine] = web.AppKey("hooks")
 LAND_QUEUE: web.AppKey[LandQueueService] = web.AppKey("land_queue")
 LAND_STORE: web.AppKey[LandStore] = web.AppKey("land_store")

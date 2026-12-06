@@ -76,6 +76,15 @@ Only *approved* and *static* registrations are mirrored, because detected ones a
 
 **Not:** being authoritative at runtime (`PreviewRegistry.items` is), minting ids (`processes.preview_id` does), or ever failing loudly enough to stop the daemon starting.
 
+## `preview_pages.py`
+
+The pages named for each loopback server, keyed by (Project, port): pages an agent's reply announced and links the user opened, newest first (`PreviewPages`, mirrored to `<data_dir>/preview_pages.json`, at most 8 per server, forgotten after 7 days or when no registration serves the port).
+`extract_loopback_pages` reads loopback URLs with an explicit port out of an assistant message, trims prose and markdown punctuation, keeps the query and fragment (`loopback_entry`, which lives here so the observer can import it without the registry), and refuses any page the pane would refuse (`valid_page`).
+The transcript observer calls `announced_pages` on each live assistant record and emits a transient event to `PreviewPagesService`, which records it on the registry (`PreviewRegistry.note_announced`) and emits `preview_pages_changed`.
+Stdlib only beyond `background_tasks`, because `observation.py` imports it.
+
+**Not:** deciding where an open pane is (only `entry`, a link the user opened, moves one), listing a Preview (the scan's probe does, now also against the newest named page), or reading terminal output.
+
 ## `preview_transport.py`
 
 Serving a registered Preview through the daemon at `/preview/{preview_id}/…`: the injected runtime bridge, HTML/CSS/JavaScript URL rewriting, the static-preview content-type table and its sandbox CSP, upstream target resolution, the forwarded and hop-by-hop header sets, the concurrency slots, the WebSocket relay, and the HTTP proxy itself.

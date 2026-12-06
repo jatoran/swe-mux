@@ -151,6 +151,7 @@ from .operational_telemetry import OperationalTelemetryStore
 from .operator_input import deliver_operator_input, record_operator_input
 from .path_identity import same_path
 from .plugins import PluginManager
+from .preview_pages import PREVIEW_PAGES_FILE, PreviewPages, PreviewPagesService
 from .preview_store import PreviewStore
 from .preview_transport import PREVIEW_HTTP_CONCURRENCY, PREVIEW_WS_CONCURRENCY
 from .process_priority import raise_self as raise_process_priority
@@ -2016,7 +2017,9 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         # Every listener this daemon binds uses `config.port`; the supervisor's RPC
         # port and the shell's WebView2 come from the infrastructure sample.
         reserved_ports=lambda: {config.port, *process_inspector.infrastructure_loopback_ports()},
+        pages=PreviewPages(config.data_dir / PREVIEW_PAGES_FILE),
     )
+    preview_pages = PreviewPagesService(previews, events)
     fleet = FleetIntelligence(
         sessions, events, automation_store, process_inspector, previews, config
     )
@@ -2847,6 +2850,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
     timeline.mark("start-loops")
     git_provenance_service.start()
     project_activity.start()
+    preview_pages.start()
     git_monitor.start()
     hooks.start()
     automation.start()
@@ -3068,6 +3072,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
             keys.GIT_MONITOR: git_monitor,
             keys.GIT_PROVENANCE: git_provenance_service,
             keys.PROJECT_ACTIVITY: project_activity,
+            keys.PREVIEW_PAGES: preview_pages,
             keys.HOOKS: hooks,
             keys.AUTOMATION: automation,
             keys.AUTOMATION_STORE: automation_store,
@@ -3268,6 +3273,7 @@ async def _teardown_runtime(app: web.Application) -> None:  # noqa: PLR0912, PLR
         keys.GIT_MONITOR,
         keys.GIT_PROVENANCE,
         keys.PROJECT_ACTIVITY,
+        keys.PREVIEW_PAGES,
         keys.STALL_WATCHDOG,
     ):
         await _stop_handle(app, key)

@@ -1682,6 +1682,17 @@ body {
 .preview-rail .rail-region.active{border-color:var(--accent);color:var(--accent)}
 .preview-rail .rail-region:disabled{opacity:.5;cursor:not-allowed}
 .preview-frame{position:relative}
+/* A page an agent named while the pane showed another: offered over the frame's foot,
+   never pushing the frame down, because a shift would move what the reader meant to tap. */
+.preview-announced{position:absolute;z-index:15;left:6px;right:6px;bottom:6px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:5px;padding:5px;border:1px solid var(--green);background:var(--panel);box-shadow:4px 5px #0008}
+.preview-announced span{min-width:0;color:var(--green);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview-announced button{min-height:29px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
+/* A select is as wide as its longest option, and an agent's page names can be long: it
+   shrinks with the title row rather than sizing it. On a phone the header is a column,
+   so the title row is given the header's width outright or it would grow to fit. */
+.preview-pane select.preview-pages{flex:0 1 auto;min-width:0;max-width:40ch;height:calc(24px*var(--ui-scale));border:1px solid var(--line);padding:0 3px;background:var(--panel2);color:var(--text);font:inherit;text-overflow:ellipsis}
+:where(:root[data-workspace-layout="mobile"]) .preview-pane>header>div{width:100%}
+:where(:root[data-workspace-layout="mobile"]) .preview-pane select.preview-pages{flex:1 1 auto;max-width:none;min-height:36px}
 .preview-select-overlay{position:absolute;inset:0;cursor:crosshair;z-index:5;touch-action:none;background:#0000004d;box-shadow:inset 0 0 0 2px var(--accent)}
 .preview-select-rect{position:absolute;border:2px dashed var(--accent);background:var(--accent);opacity:.28;pointer-events:none;box-shadow:0 0 0 1px #000}
 .preview-select-hint{position:absolute;top:6px;left:50%;transform:translateX(-50%);background:#000c;color:#fff;padding:3px 10px;font-size:12px;pointer-events:none;white-space:nowrap;border-radius:3px;z-index:1}

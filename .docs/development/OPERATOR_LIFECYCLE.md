@@ -342,7 +342,7 @@ Every per-session harness artifact it materializes is written under its own data
 | `rules.toml`, `hooks.toml` | Automation rules and legacy hook definitions. |
 | `prompts/` | The global prompt library. |
 | `notes/` | Note items and the global Scratchpad. |
-| `prompt-library-state.json`, `previews.json`, `project-action-trust.json` | Prompt-library state, preview registrations, and the trusted-task digests. |
+| `prompt-library-state.json`, `previews.json`, `preview_pages.json`, `project-action-trust.json` | Prompt-library state, preview registrations, the pages agents named for preview servers, and the trusted-task digests. |
 
 **Databases.**
 
@@ -599,7 +599,7 @@ Copy, from the data directory:
   This is the long-term canonical activity ledger and its provenance catalog.
 - `config.toml`, `settings.json`, `keybindings.json`, `rules.toml`, `hooks.toml`.
 - `prompts/`, `notes/`, `media/`, `agent-context-backups/`.
-- `prompt-library-state.json`, `previews.json`, `project-action-trust.json`, `push-subscriptions.json`.
+- `prompt-library-state.json`, `previews.json`, `preview_pages.json`, `project-action-trust.json`, `push-subscriptions.json`.
 - `provider-accounts/`, `provider-accounts.json`, `push-vapid.pem`, `automation.secrets.json`. These are credentials; treat the backup as a secret.
 
 Project *content* is not in here and is not swe-mux's to back up: Projects point at directories you already own, and `.swe-mux/` inside a checkout is per-machine state that the repository does not carry.

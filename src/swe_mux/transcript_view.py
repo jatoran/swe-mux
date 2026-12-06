@@ -1361,6 +1361,20 @@ def _tool_call_details(event: dict[str, Any], backend: str) -> list[dict[str, An
     return details
 
 
+def assistant_message_text(event: dict[str, Any], backend: str) -> str:
+    """What a reader saw in one assistant record, or "" for any other record.
+
+    The live, per-record reading of the projection history uses, so the two agree
+    on what counts: user records, tool calls, reasoning, and Claude's subagent
+    (sidechain) turns are all "". Codex writes a reply twice (a `response_item`
+    message and an `agent_message` event), so a caller sees it twice.
+    """
+    message = _native_conversation_message(event, backend)
+    if message is None or message.get("role") != "assistant":
+        return ""
+    return _message_text(message.get("content"))
+
+
 def _message_text(blocks: Any) -> str:
     """The text a human would have read, with Claude's reminder spans removed."""
     parts = [

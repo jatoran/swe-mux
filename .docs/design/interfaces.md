@@ -3059,6 +3059,9 @@ A bounded, cached HTTP probe promotes browser-facing HTML endpoints to `listed=t
 Every loopback item in that list, and the `preview` a loopback `POST /previews` returns, carries a live `port_conflict`: `null` when one process listens on its port, otherwise `{host, port, listeners: [{pid, executable, command, started_at, session_id, project_id, evidence_state, owner}], answering_pid, answering_is_owner}`.
 `owner` marks a listener belonging to the preview's session, and `answering_pid` is the listener that accepted the daemon's probe connection (`null`, with `answering_is_owner: null`, when the OS could not say).
 It is a reading of the machine, never stored with the registration (`features/processes-and-previews.md` § Shared ports).
+Every loopback item also carries `pages: [{page, at, source, session_id}]`, newest first: pages named for its server by an agent's reply (`source: "announced"`) or a link the user opened (`source: "opened"`), each relative to the item's route with its query and fragment; a static item carries `[]`.
+A change to them emits `preview_pages_changed {preview_id}`, which re-reads the fleet (`features/processes-and-previews.md` § Pages named for a server).
+A loopback `POST /previews` URL may carry a query and fragment; they become part of `entry`, never of `url`.
 A process snapshot's listener carries `shared_with: [pid]` when other processes listen on the same address.
 `attach=true` opens or activates the stable Preview leaf beside the owner, and closing the leaf leaves the listed registration intact.
 Sandboxed Preview fetch/XHR/WebSocket traffic to another registered Project service is rewritten through that service's `/preview/{id}/…` route.

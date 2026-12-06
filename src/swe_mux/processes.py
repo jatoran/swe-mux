@@ -21,6 +21,7 @@ from .background_tasks import background
 from .errors import NotFound
 from .framed_ipc import RemoteError
 from .host_metrics import process_exited
+from .preview_pages import PageMark, PreviewPages, loopback_entry
 from .process_fingerprint import command_hash, process_identity
 from .ui_messages import ui_message
 
@@ -2857,26 +2858,6 @@ def is_static_file_server(command: str) -> bool:
     return any(pattern.search(command) for pattern in _STATIC_FILE_SERVER_COMMANDS)
 
 
-def loopback_entry(path: str, query: str = "", fragment: str = "") -> str:
-    """The page a URL names, relative to the server's root.
-
-    The query and fragment are part of the page, not of the proxy base: they pick
-    the view a link was printed for (`?year=2026&view=yoy`, `#/settings`), and
-    dropping them opened every such link at the page's default view. They never
-    reach ``url``, which stays the bare origin every request is proxied to.
-
-    Kept percent-encoded exactly as it arrived: the pane appends it to the route
-    verbatim, so decoding it here would turn a `%20` back into a space the browser
-    then has to guess about.
-    """
-    page = path.lstrip("/")
-    if query:
-        page += "?" + query
-    if fragment:
-        page += "#" + fragment
-    return page
-
-
 @dataclass(frozen=True, slots=True)
 class PreviewProbeResult:
     browser_preview: bool
@@ -2940,10 +2921,15 @@ class PreviewRegistry:
         preview_probe: Callable[[str], Awaitable[PreviewProbeResult]] | None = None,
         store: PreviewStore | None = None,
         reserved_ports: Callable[[], Collection[int]] | None = None,
+        pages: PreviewPages | None = None,
     ) -> None:
         self.inspector = inspector
         self.sessions = sessions
         self.items: dict[str, PreviewRegistration] = {}
+        # Pages named for each (Project, port), by an agent or a link the user
+        # opened; see `preview_pages.py`. Memory-only unless the daemon passes a
+        # mirrored one.
+        self.pages = pages or PreviewPages()
         self._listener_seen: dict[str, float] = {}
         self._preview_probe = preview_probe or probe_browser_preview
         self._preview_probe_state: dict[str, tuple[str, int, float]] = {}
@@ -3126,6 +3112,7 @@ class PreviewRegistry:
                 del self.items[item.id]
                 self._listener_seen.pop(item.id, None)
                 self._preview_probe_state.pop(item.id, None)
+                self._forget_pages_if_unserved(item)
                 removed.append(item)
         return removed
 
@@ -3159,7 +3146,17 @@ class PreviewRegistry:
         never overwrite one a person chose. An explicit root URL is a choice too,
         so ``""`` does overwrite.
         """
-        if entry is None or entry == item.entry:
+        if entry is None:
+            return
+        if item.kind == "loopback":
+            # A link the user opened is a page they chose, so it joins the pages an
+            # agent named and the newest of them is where a new pane opens.
+            self.pages.note(
+                item.project_id,
+                item.port,
+                [PageMark(entry, time.time(), "opened", item.session_id)],
+            )
+        if entry == item.entry:
             return
         log.info(
             "preview entry set preview_id=%s session_id=%s port=%d entry=%s previous=%s reason=%s",
@@ -3171,6 +3168,66 @@ class PreviewRegistry:
             reason,
         )
         item.entry = entry
+
+    def endpoint_previews(self, project_id: str, port: int) -> list[PreviewRegistration]:
+        """The loopback registrations for one Project's port (one per host it binds)."""
+        return [
+            item
+            for item in self.items.values()
+            if item.kind == "loopback" and item.project_id == project_id and item.port == port
+        ]
+
+    def note_announced(
+        self, project_id: str, session_id: str, pages: list[tuple[int, str]]
+    ) -> list[str]:
+        """Remember the pages an agent named; the ids of Previews whose pages changed.
+
+        The first page a message names becomes the newest, so it is where a new
+        pane opens. A page on swe-mux's own port is not a dev server's and is
+        skipped. A route-only registration for the port is re-probed on the next
+        scan, now against the named page as well as the root
+        (`_listing_probe_urls`), because an agent naming a page is the strongest
+        sign there is that the server serves one.
+        """
+        reserved = self.reserved_ports()
+        by_port: dict[int, list[PageMark]] = {}
+        now = time.time()
+        for port, page in pages:
+            if port in reserved:
+                continue
+            by_port.setdefault(port, []).append(PageMark(page, now, "announced", session_id))
+        changed: list[str] = []
+        for port, marks in by_port.items():
+            if not self.pages.note(project_id, port, marks):
+                continue
+            previews = self.endpoint_previews(project_id, port)
+            log.info(
+                "preview page announced project_id=%s session_id=%s port=%d page=%s "
+                "pages=%d previews=%s",
+                project_id,
+                session_id,
+                port,
+                marks[0].page or "/",
+                len(marks),
+                ",".join(item.id for item in previews) or "-",
+            )
+            for item in previews:
+                if not item.listed:
+                    self._preview_probe_state.pop(item.id, None)
+                changed.append(item.id)
+        return changed
+
+    def _listing_probe_urls(self, item: PreviewRegistration, root_url: str) -> list[str]:
+        """What to probe to decide whether a listener serves a page: its root, then
+        the newest page named for it, so a server whose `/` is a 404 or an API still
+        lists when an agent said where its page is."""
+        urls = [root_url]
+        named = self.pages.get(item.project_id, item.port)
+        if named:
+            page = named[0].page.split("#", 1)[0]
+            if page:
+                urls.append(root_url.rstrip("/") + "/" + page)
+        return urls
 
     def _record_detected(
         self,
@@ -3307,7 +3364,12 @@ class PreviewRegistry:
 
         semaphore = asyncio.Semaphore(PREVIEW_PROBE_CONCURRENCY)
 
-        async def classify(item: PreviewRegistration, url: str) -> None:
+        async def classify(item: PreviewRegistration, root_url: str) -> None:
+            for url in self._listing_probe_urls(item, root_url):
+                if await classify_one(item, url):
+                    return
+
+        async def classify_one(item: PreviewRegistration, url: str) -> bool:
             try:
                 async with semaphore:
                     result = await self._preview_probe(url)
@@ -3320,7 +3382,7 @@ class PreviewRegistry:
                     item.id,
                     url,
                 )
-                return
+                return False
             if result.browser_preview:
                 item.listed = True
                 self._preview_probe_state.pop(item.id, None)
@@ -3335,18 +3397,19 @@ class PreviewRegistry:
                     result.content_type,
                     result.reason,
                 )
-            else:
-                log.debug(
-                    "preview candidate retained session_id=%s project_id=%s preview_id=%s url=%s "
-                    "status=%s content_type=%s reason=%s",
-                    item.session_id,
-                    item.project_id,
-                    item.id,
-                    url,
-                    result.status,
-                    result.content_type,
-                    result.reason,
-                )
+                return True
+            log.debug(
+                "preview candidate retained session_id=%s project_id=%s preview_id=%s url=%s "
+                "status=%s content_type=%s reason=%s",
+                item.session_id,
+                item.project_id,
+                item.id,
+                url,
+                result.status,
+                result.content_type,
+                result.reason,
+            )
+            return False
 
         if probe_targets:
             await asyncio.gather(*(classify(item, url) for item, url in probe_targets))
@@ -3618,7 +3681,20 @@ class PreviewRegistry:
                 log.exception("preview port conflict check failed preview_id=%s", item.id)
         self._note_conflict(item, conflict)
         snapshot["port_conflict"] = conflict
+        # Newest first; the pane opens on the first and offers the rest. Like the
+        # conflict, a reading kept beside the registration, never inside it.
+        snapshot["pages"] = (
+            [mark.snapshot() for mark in self.pages.get(item.project_id, item.port)]
+            if item.kind == "loopback"
+            else []
+        )
         return snapshot
+
+    def _forget_pages_if_unserved(self, item: PreviewRegistration) -> None:
+        """Drop an endpoint's pages once no registration serves it any more, so a
+        later server on the same port does not open on the last one's pages."""
+        if item.kind == "loopback" and not self.endpoint_previews(item.project_id, item.port):
+            self.pages.forget(item.project_id, item.port)
 
     def _note_conflict(self, item: PreviewRegistration, conflict: dict[str, Any] | None) -> None:
         """Log a shared port once when it appears or changes, and once when it clears."""
@@ -3657,6 +3733,7 @@ class PreviewRegistry:
         self._listener_seen.pop(preview_id, None)
         self._preview_probe_state.pop(preview_id, None)
         self._conflicts_logged.pop(preview_id, None)
+        self._forget_pages_if_unserved(removed)
         # Removing an approved preview is a decision that must outlive the daemon,
         # or the next restart would bring back the one the user just deleted.
         if removed.source != "detected":

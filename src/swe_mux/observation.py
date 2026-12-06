@@ -43,6 +43,7 @@ from .harness_status import (
 from .hook_bounds import client_bounds, hook_output_text, text_metrics
 from .models import SessionState
 from .path_identity import same_path
+from .preview_pages import PAGES_ANNOUNCED_EVENT, PREVIEW_PAGES_SUBSCRIBER, announced_pages
 from .session import (
     STANDING_ACTIVITY_TTL_SLACK_SECONDS,
     Session,
@@ -57,6 +58,7 @@ from .session import (
 from .session_patch import session_patch
 from .text_safety import utf8_safe
 from .tool_evidence import tool_call_evidence
+from .transcript_view import assistant_message_text
 from .ui_messages import ui_message
 
 log = logging.getLogger(__name__)
@@ -1224,10 +1226,38 @@ async def observe_transcript(
                     )
                 recognized, signature = classify_transcript_event(session.record.backend, event)
                 await _dispatch_transcript_event(session.record.backend, session, event, events)
+                _announce_preview_pages(session, event, events)
                 await _record_parser_observation(session, events, recognized, signature)
     finally:
         session.observation_replay = False
         appended.close()
+
+
+def _announce_preview_pages(session: Session, event: dict[str, Any], events: EventBus) -> None:
+    """Hand the loopback URLs a live assistant message names to the Preview registry.
+
+    Live records only - the caller is the live branch - so a daemon restart that
+    replays a transcript does not re-announce last week's pages. Never from a
+    transcript followed by elimination (`provisional_observation`): it may be
+    another session's conversation, and its pages would land on this one's
+    Project. A failure here costs the announcement and never the observer.
+    """
+    try:
+        if provisional_observation(session):
+            return
+        text = assistant_message_text(event, session.record.backend)
+        pages = announced_pages(text) if text else []
+        if not pages:
+            return
+        events.emit_transient_to(
+            PREVIEW_PAGES_SUBSCRIBER,
+            PAGES_ANNOUNCED_EVENT,
+            session_id=session.record.id,
+            project_id=session.record.project_id,
+            pages=pages,
+        )
+    except Exception:  # noqa: BLE001 - an announcement must never stop the observer
+        log.exception("preview page announcement failed session_id=%s", session.record.id)
 
 
 async def _finish_transcript_catchup(

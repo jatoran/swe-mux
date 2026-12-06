@@ -439,7 +439,8 @@ and differs where § Static document previews says it does.
 
 - Registrations identify one endpoint within a canonical Project and record the live session
   that actually owns its listener. The URL must use literal
-  `127.0.0.1` or `::1`, contain no credentials/query/fragment, and either match the host
+  `127.0.0.1` or `::1`, contain no credentials (a query or fragment belongs to the page,
+  `entry`, and never reaches the proxied origin), and either match the host
   and port of a listener owned by some session in that Project or carry explicit user approval.
   Clicking a URL printed by another session therefore attributes the Preview to the listener
   owner, and the same Project/scheme/host/port can never create a second registration.
@@ -554,6 +555,20 @@ and differs where § Static document previews says it does.
   served from. When the click won instead, the path became the base: every root-relative asset
   was rebased under it, `/page.html` was requested as `/page.html/` (a 404 on `http.server`),
   and the base never moved again. A mirror written by those builds is migrated at restore.
+  The query and fragment of the link are part of `entry` (`report.html?view=yoy`, `#/settings`); until 2026-12-06 both were dropped on the way in, so such a link opened at the page's default view.
+- **Pages named for a server: where a new pane opens.**
+  An agent announces the page it built in its reply ("ready for review at http://127.0.0.1:48933/marketing-funnel/"), but a Preview the listener scan registered has no `entry`, and before 2026-12-06 its sidebar row opened the server's root on every open.
+  - Source: the transcript observer reads each live assistant record (`transcript_view.assistant_message_text`) and hands its loopback URLs to `PreviewPagesService` as a transient event (`preview_pages.py`).
+    A transcript rather than the terminal, because it holds the model's text unwrapped; a long URL in a narrow mobile terminal is broken across lines by the TUI that drew it.
+    Never from replayed history (a restart does not re-announce), from a transcript followed by elimination (`provisional_observation`), from a Claude subagent turn, or for one of swe-mux's own ports.
+  - Memory: pages are keyed by (Project, port), not by preview id, because an announcement often precedes the listener or the scan, and one server can hold a `127.0.0.1` and a `::1` registration.
+    Each server keeps its 8 newest pages, each either `announced` or `opened` (a link the user followed, recorded by `_set_entry`), mirrored to `preview_pages.json`.
+    A server's pages are forgotten once no registration serves its port, and after 7 days, so a port another app reuses does not open on the last app's page.
+  - Where a pane opens: a newly mounted pane opens on the newest page (`previewLocation.previewMountPath`), else on `entry`.
+    `entry` stays the only thing that moves a pane already showing a page, so an agent naming a page never pulls the reader off the one they are reading, on this device or another.
+    Instead the pane offers it over the frame's foot ("Agent named /x/ · Open · ×", `preview-announced`), taking no layout space.
+    A picker in the title row lists every named page, the server root, and the page on screen.
+  - Listing: a route-only listener whose `/` is not a page (an API, a 404) is probed again at the newest page named for it (`_listing_probe_urls`), and lists if that page is HTML - the "probe or explicit action" rule, with a better probe target.
 - **The pane follows the page on screen, not the page it opened at.**
   A sandboxed document's location is unreadable from the parent, so the runtime bridge posts
   `{source: "swe-mux-preview", type: "location", path, resources}` to the parent on start, on

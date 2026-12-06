@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  PREVIEW_REVISION_MAX_PATHS, previewPagePath, readPreviewLocation, revisionPaths,
+  PREVIEW_REVISION_MAX_PATHS, newestAnnouncedAt, pendingAnnouncement, previewMountPath,
+  previewPageChoices, previewPagePath, readPreviewLocation, revisionPaths,
 } from '../src/previewLocation.ts'
 
 const ID = '40bd0a53490ec8e7'
@@ -49,4 +50,36 @@ test('the revision check fingerprints the page without its fragment, page first'
     revisionPaths({ path: 'page.html#section', resources: ['page.html', 'app.js'] }),
     ['page.html', 'app.js'],
   )
+})
+
+const page = (value: string, at: number, source: 'announced' | 'opened' = 'announced') =>
+  ({ page: value, at, source, session_id: 's' })
+
+test('a new pane opens on the newest page named for its server, else the entry', () => {
+  // The incident: the scan found :48933 with no entry, the agent named the page.
+  assert.equal(previewMountPath(ID, [page('marketing-funnel/', 2), page('k12/', 1)], ''), 'marketing-funnel/')
+  assert.equal(previewMountPath(ID, [], 'entry.html'), 'entry.html')
+  assert.equal(previewMountPath(ID, undefined, 'entry.html'), 'entry.html')
+  // A page that would leave the route is skipped, not mounted.
+  assert.equal(previewMountPath(ID, [page('../../api', 3), page('ok/', 2)], ''), 'ok/')
+})
+
+test('the page picker lists named pages, the root, and what is on screen', () => {
+  assert.deepEqual(
+    previewPageChoices(ID, [page('a/', 2), page('b?x=1', 1, 'opened')], 'elsewhere.html'),
+    ['a/', 'b?x=1', '', 'elsewhere.html'],
+  )
+  assert.deepEqual(previewPageChoices(ID, [page('a/', 2)], 'a/'), ['a/', ''])
+})
+
+test('an announcement newer than what the pane has seen is offered, not followed', () => {
+  const pages = [page('new/', 5), page('clicked.html', 4, 'opened'), page('old/', 1)]
+  assert.equal(newestAnnouncedAt(pages), 5)
+  assert.deepEqual(pendingAnnouncement(ID, pages, 1, 'old/'), { page: 'new/', at: 5 })
+  // Already seen, or already on screen: nothing to offer.
+  assert.equal(pendingAnnouncement(ID, pages, 5, 'old/'), null)
+  assert.equal(pendingAnnouncement(ID, pages, 1, 'new/'), null)
+  // A link the user opened is never offered back to them.
+  assert.equal(pendingAnnouncement(ID, [page('clicked.html', 9, 'opened')], 0, ''), null)
+  assert.equal(newestAnnouncedAt(undefined), 0)
 })

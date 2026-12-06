@@ -82,6 +82,18 @@ export type Preview = {
   /** Loopback only, live: more than one process listens on this port. `null` or
    *  absent means one process owns it (or an older daemon that cannot tell). */
   port_conflict?: PortConflict | null
+  /** Loopback only: pages named for this server, newest first - by an agent's reply
+   *  (`announced`) or a link the user opened (`opened`). A newly mounted pane opens
+   *  on the first; absent on an older daemon. */
+  pages?: PreviewPage[]
+}
+
+export type PreviewPage = {
+  /** Relative to `/preview/<id>/`, query and fragment included; '' is the root. */
+  page: string
+  at: number
+  source: 'announced' | 'opened'
+  session_id: string
 }
 
 export type PortConflictListener = {

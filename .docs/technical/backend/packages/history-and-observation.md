@@ -159,6 +159,8 @@ On that sits the foreign-conversation filter and the turn-end gate that keeps a 
 
 It applies the approval policy on the hook path, returns the harness decision, and delivers an already-decided approval as a keystroke when the CLI ignores that decision - screen-gated, fingerprint-checked, with the ordinary stabilization timer armed underneath.
 
+On each live record it also hands the loopback URLs an assistant message names to the Preview registry (`_announce_preview_pages`, a transient event to `preview_pages.PreviewPagesService`), so a Preview opens on the page the agent announced; replayed history and a provisionally followed transcript announce nothing (`../../../design/features/processes-and-previews.md` § Pages named for a server).
+
 `JsonlTailer` is how it reads the file, and two rules govern that.
 **Attach replay is windowed and off the loop**: the pre-existing content is read and decoded 512 KiB at a time in a worker thread, so peak memory is a window and its records rather than the file, and the loop is handed back at every window boundary.
 The whole-file read this replaced cost one uninterruptible span per attach and per rebind - measured on the primary host, 290 ms for a 24 MiB transcript and 691 ms for a 48 MiB one, with nothing else in the daemon running for the duration.

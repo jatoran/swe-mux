@@ -9,7 +9,8 @@ import { isStaticPreview, previewLabel, type Preview } from './processFleet'
 import { portConflictNotice } from './previewPortConflict'
 import { rendererRecovery } from './rendererRecovery'
 import {
-  PREVIEW_LIVE_POLL_MS, PREVIEW_OPEN_PAGE_EVENT, PREVIEW_SANDBOX, previewPagePath, previewRoute, readPreviewLocation,
+  PREVIEW_LIVE_POLL_MS, PREVIEW_OPEN_PAGE_EVENT, PREVIEW_SANDBOX, newestAnnouncedAt, pendingAnnouncement,
+  previewMountPath, previewPageChoices, previewPagePath, previewRoute, readPreviewLocation,
   revisionPaths, type PreviewLocation,
 } from './previewLocation'
 
@@ -39,12 +40,21 @@ export function PreviewPane({ preview, onClose }: { preview: Preview; onClose: (
   // root is the server's, so the pane opens at the page the user last followed a
   // link to - which is what stopped a printed `/page.html` opening as a listing.
   const entryPath = isStatic ? '' : (previewPagePath(preview.id, preview.entry || '') ?? '')
+  // A new pane opens on the newest page named for the server - the page an agent's
+  // reply announced, or a link the user opened since - so a Preview found by the
+  // listener scan no longer opens at a root nobody asked for.
+  const mountPath = isStatic ? '' : previewMountPath(preview.id, preview.pages, entryPath)
   // What the frame is mounted at, and what the page last reported it is showing.
   // They differ once the user navigates inside the preview; refresh and live reload
   // remount at the second so neither throws the reader back to the entry.
-  const [srcPath,setSrcPath] = useState(entryPath)
-  const shown = useRef<PreviewLocation>({ path: entryPath, resources: [] })
-  const [shownPath,setShownPath] = useState(entryPath)
+  const [srcPath,setSrcPath] = useState(mountPath)
+  const shown = useRef<PreviewLocation>({ path: mountPath, resources: [] })
+  const [shownPath,setShownPath] = useState(mountPath)
+  // An announcement that arrives while the pane is showing something is offered,
+  // never followed: the reader may be mid-way through another page.
+  const [seenAnnouncedAt,setSeenAnnouncedAt] = useState(() => newestAnnouncedAt(preview.pages))
+  const announcement = isStatic ? null : pendingAnnouncement(preview.id, preview.pages, seenAnnouncedAt, shownPath)
+  const pageChoices = isStatic || !preview.pages?.length ? [] : previewPageChoices(preview.id, preview.pages, shownPath)
   const proxyUrl = route + srcPath
   const shownUrl = route + shownPath
   const fallbackWidth = viewport === 'mobile' ? 390 : viewport === 'tablet' ? 834 : 1280
@@ -64,10 +74,11 @@ export function PreviewPane({ preview, onClose }: { preview: Preview; onClose: (
   const setLive = (next: (value: boolean) => boolean) => { liveChosen.current = true; setLiveState(next) }
   useEffect(() => { if (!liveChosen.current) setLiveState(liveDefault) }, [liveDefault])
   const reloadShown = () => { setSrcPath(shown.current.path); setRefresh(value => value + 1) }
-  const openEntry = () => {
-    shown.current = { path: entryPath, resources: [] }
-    setShownPath(entryPath); setSrcPath(entryPath); setRefresh(value => value + 1)
+  const openPage = (path: string) => {
+    shown.current = { path, resources: [] }
+    setShownPath(path); setSrcPath(path); setRefresh(value => value + 1)
   }
+  const openEntry = () => openPage(entryPath)
   // A link opened for a new page moves the pane there; a later identical click
   // arrives as the event, because an unchanged entry re-renders nothing.
   const openedEntry = useRef(entryPath)
@@ -248,7 +259,9 @@ export function PreviewPane({ preview, onClose }: { preview: Preview; onClose: (
   }, [isStatic, live, paused, preview.id])
 
   return <section class={`preview-pane viewport-${viewport}${conflict?' has-port-conflict':''}`}>
-    <header><div><span>{t("PreviewPane.1c6fe2a657")}</span><strong title={preview.url}>{label}</strong><small>{preview.source}</small></div><nav><button onClick={()=>setViewport('mobile')}>{t("PreviewPane.d524c1a081")}</button><button onClick={()=>setViewport('tablet')}>{t("PreviewPane.5bed85bd69")}</button><button onClick={()=>setViewport('responsive')}>{t("PreviewPane.da4270e373")}</button><button onClick={reloadShown}>{t("PreviewPane.d6cc0a088c")}</button><button class={live?'active':''} aria-pressed={live} title={live ? (isStatic ? t("PreviewPane.3cd585265c") : t("PreviewPane.85a5717281")) : t("PreviewPane.3f716fbc09")} onClick={()=>setLive(value=>!value)}>{t("PreviewPane.247610f4de")}</button><button onClick={()=>void navigator.clipboard.writeText(new URL(shownUrl,location.href).toString())}>{t("PreviewPane.6f5a6034e7")}</button><button onClick={()=>window.open(shownUrl,'_blank','noopener,noreferrer')}>{t("PreviewPane.3c4623849a")}</button><button aria-label={t("PreviewPane.7d8ab36821")} onClick={onClose}>×</button></nav></header>
+    <header><div><span>{t("PreviewPane.1c6fe2a657")}</span><strong title={preview.url}>{label}</strong>{pageChoices.length > 0 && <select class="preview-pages" data-testid="preview-pages" aria-label={t("PreviewPane.c3082da7b5")} title={t("PreviewPane.c3082da7b5")} value={shownPath} onChange={event=>openPage(event.currentTarget.value)}>
+      {pageChoices.map(page => <option key={page} value={page}>{`/${page}`}</option>)}
+    </select>}<small>{preview.source}</small></div><nav><button onClick={()=>setViewport('mobile')}>{t("PreviewPane.d524c1a081")}</button><button onClick={()=>setViewport('tablet')}>{t("PreviewPane.5bed85bd69")}</button><button onClick={()=>setViewport('responsive')}>{t("PreviewPane.da4270e373")}</button><button onClick={reloadShown}>{t("PreviewPane.d6cc0a088c")}</button><button class={live?'active':''} aria-pressed={live} title={live ? (isStatic ? t("PreviewPane.3cd585265c") : t("PreviewPane.85a5717281")) : t("PreviewPane.3f716fbc09")} onClick={()=>setLive(value=>!value)}>{t("PreviewPane.247610f4de")}</button><button onClick={()=>void navigator.clipboard.writeText(new URL(shownUrl,location.href).toString())}>{t("PreviewPane.6f5a6034e7")}</button><button onClick={()=>window.open(shownUrl,'_blank','noopener,noreferrer')}>{t("PreviewPane.3c4623849a")}</button><button aria-label={t("PreviewPane.7d8ab36821")} onClick={onClose}>×</button></nav></header>
     {conflict && <div class={`preview-port-conflict ${conflict.severity}`} role="alert" data-testid="preview-port-conflict">
       <div class="preview-port-conflict-headline">
         <strong>{conflict.headline}</strong>
@@ -273,6 +286,11 @@ export function PreviewPane({ preview, onClose }: { preview: Preview; onClose: (
       {selecting && <div ref={overlayRef} class="preview-select-overlay" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag}>
         {rect && <div class="preview-select-rect" style={`left:${rect.x}px;top:${rect.y}px;width:${rect.w}px;height:${rect.h}px;border:2px solid #00e5ff;background:rgba(0,229,255,.28);box-shadow:0 0 0 1px #000,0 0 8px #00e5ff`} />}
         <span class="preview-select-hint">{t("PreviewPane.edc8454bff")}</span>
+      </div>}
+      {announcement && !paused && <div class="preview-announced" role="status" data-testid="preview-announced">
+        <span>{t("PreviewPane.0ac713a806", { page: `/${announcement.page}` })}</span>
+        <button type="button" onClick={()=>{openPage(announcement.page);setSeenAnnouncedAt(announcement.at)}}>{t("PreviewPane.cf9b77061f")}</button>
+        <button type="button" aria-label={t("PreviewPane.48845bff33")} onClick={()=>setSeenAnnouncedAt(announcement.at)}>×</button>
       </div>}
       {prepared && <div class="prepared-clipboard" role="status">
         <span>{t("PreviewPane.3ea1f836bb")}</span>
