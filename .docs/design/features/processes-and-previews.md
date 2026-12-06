@@ -612,9 +612,15 @@ and differs where § Static document previews says it does.
   stays off there until the reader turns it on.
 - Preview chrome is width-contained by a shrinkable grid column. On mobile, the header action
   rail scrolls inside the tab while the viewport and iframe remain within the visible width.
-- The iframe intentionally omits `allow-same-origin`, preventing preview code from reading
-  the parent swe-mux application/API. Sandboxed `Origin: null` requests receive narrowly
-  scoped CORS handling only on their registered preview route.
+- **Every previewed document is sandboxed, in the pane and in its own tab alike.**
+  The preview route shares the daemon's origin, and that origin is the authority: swe-mux has no login, so anything same-origin can drive the API.
+  - The iframe's `sandbox` (`previewLocation.PREVIEW_SANDBOX`) omits `allow-same-origin`, preventing preview code from reading the parent swe-mux application or calling its API.
+  - Every `/preview/` response carries the same tokens as a CSP `sandbox` (`http_support.PREVIEW_CSP`), so the pane's `external` button, which navigates to the route as a top-level tab, gets an opaque origin too.
+    Before 2026-12-06 only static previews carried it, and a proxied dev server's page opened externally ran with the API's authority.
+  - The proxy never forwards an upstream `Content-Security-Policy` (`_PROXY_RESPONSE_HEADERS`), so a dev server cannot replace the policy.
+  - The two token lists are equal by test (`test_security_phase5.py`), because a difference would make a page behave differently in its own tab than in the pane.
+  - The cost is that a previewed page has no `localStorage` or cookies in either place.
+  - Sandboxed `Origin: null` requests receive narrowly scoped CORS handling only on their registered preview route.
 - **A page loaded in safe mode holds every Preview.**
   When the desktop shell reloads a crashed or hung page it adds `?mux_recovered=<reason>` (`desktop-shell.md` § Renderer isolation and recovery), and `rendererRecovery.consumeRendererRecovery()` strips the parameter before the first render and marks the page recovered.
   Every Preview leaf in that page then draws a "Load preview" placeholder instead of its iframe, and `RecoveryBanner` names the reason and offers "Load previews" for all of them.
@@ -722,15 +728,10 @@ with its viewport presets, refresh, copy-URL, external open, and capture.
   registry, where `.js` is routinely `text/plain` and `.css` sometimes is; combined with the
   `X-Content-Type-Options: nosniff` every response carries, that renders the page unstyled
   and scriptless with nothing in the network log to explain it.
-- **A static preview document carries `Content-Security-Policy: sandbox allow-scripts
-  allow-forms allow-popups allow-modals`.** The in-app iframe already withholds
-  `allow-same-origin`, but the pane's `external` button navigates to the route directly on
-  the daemon's own origin, and that origin *is* the authority - swe-mux has no login, so
-  anything same-origin can drive the API. The CSP sandbox puts the document in an opaque
-  origin however it was reached, and `security_middleware` refuses an `Origin: null` mutation
-  outside `/preview/`. The cost is that a previewed page has no `localStorage`, which matches
-  what the iframe already gave it. `frame-ancestors 'self'` is restated in that header
-  because setting a CSP at all replaces the blanket preview policy.
+- **A static preview document carries the shared preview policy (`http_support.PREVIEW_CSP`)
+  in its own response headers**, the same CSP `sandbox` every `/preview/` response gets, so
+  the static route does not depend on the middleware to keep its document off the API.
+  `security_middleware` refuses an `Origin: null` mutation outside `/preview/`.
 - **Capture points Playwright at the daemon's own loopback proxy route** rather than at a
   port, so the screenshot is of exactly what the pane draws instead of a second render path
   that could drift from it. The shot still lands in the owning Project's `.swe-mux`, resolved

@@ -100,6 +100,34 @@ def is_loopback_peer(value: str) -> bool:
         return False
 
 
+#: What a previewed document may do: exactly the `sandbox` tokens the pane's
+#: iframe grants (`PreviewPane.tsx`), kept equal so the pane and an externally
+#: opened tab behave the same.
+#: `allow-same-origin` is absent on purpose, and it is the point of the policy.
+#: A Preview is served from the daemon's own origin, and that origin *is* the
+#: authority - swe-mux has no login, so anything same-origin can drive the API.
+#: The iframe already withholds `allow-same-origin`, but the pane's `external`
+#: button navigates to the route directly, where only this header stands between
+#: the previewed page and `/api`. Before 2026-12-06 only static previews carried
+#: it, so a dev server's page opened externally ran with the API's authority.
+#: A CSP `sandbox` puts the document in an opaque origin however it was reached;
+#: its `Origin: null` mutations are then refused outside `/preview/` by the
+#: security middleware. The cost is that a previewed page has no `localStorage`
+#: or cookies in either place.
+PREVIEW_SANDBOX_TOKENS = (
+    "allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-scripts"
+)
+
+#: Every `/preview/` response's policy. The proxy never forwards an upstream
+#: `Content-Security-Policy` (`preview_transport._PROXY_RESPONSE_HEADERS`), so a
+#: dev server cannot replace this one.
+PREVIEW_CSP = (
+    f"sandbox {PREVIEW_SANDBOX_TOKENS}; "
+    "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; "
+    "connect-src * data: blob:; frame-ancestors 'self'"
+)
+
+
 def apply_security_headers(response: web.StreamResponse, request: web.Request) -> None:
     """Stamp response security headers.
 
@@ -108,10 +136,7 @@ def apply_security_headers(response: web.StreamResponse, request: web.Request) -
     middleware's post-handler stamping would otherwise be too late).
     """
     if request.path.startswith("/preview/"):
-        csp = (
-            "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; "
-            "connect-src * data: blob:; frame-ancestors 'self'"
-        )
+        csp = PREVIEW_CSP
     else:
         csp = (
             # 'wasm-unsafe-eval' permits the note editor's local WebAssembly

@@ -9,6 +9,14 @@
  *  a pane that has navigated elsewhere returns to it even if the page is unchanged. */
 export const PREVIEW_OPEN_PAGE_EVENT = 'mux:preview-open-page'
 
+/** The preview iframe's `sandbox` tokens. The daemon sends the same tokens as a CSP
+ *  `sandbox` on every `/preview/` response (`http_support.PREVIEW_SANDBOX_TOKENS`),
+ *  so a page opened in its own tab is held exactly as the pane holds it. Never add
+ *  `allow-same-origin`: the preview route shares the app's origin, and that origin
+ *  is the API's authority. */
+export const PREVIEW_SANDBOX =
+  'allow-downloads allow-forms allow-modals allow-pointer-lock allow-popups allow-scripts'
+
 /** How often a live loopback pane asks whether its page's bytes changed. */
 export const PREVIEW_LIVE_POLL_MS = 2000
 

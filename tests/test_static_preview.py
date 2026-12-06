@@ -21,6 +21,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from swe_mux import app_keys as keys
+from swe_mux.http_support import PREVIEW_CSP
 from swe_mux.preview_store import PreviewStore
 from swe_mux.preview_transport import (
     PREVIEW_HTTP_CONCURRENCY,
@@ -439,8 +440,8 @@ async def test_the_entry_is_served_sandboxed_and_rewritten(tmp_path: Path) -> No
         assert response.headers["Content-Type"].startswith("text/html")
         # The document runs on the mux origin, and this origin *is* the authority.
         # An opaque origin is what stops an externally opened page reaching /api.
-        assert "sandbox allow-scripts" in response.headers["Content-Security-Policy"]
-        assert "frame-ancestors 'self'" in response.headers["Content-Security-Policy"]
+        assert response.headers.getall("Content-Security-Policy") == [PREVIEW_CSP]
+        assert "frame-ancestors 'self'" in PREVIEW_CSP
         assert response.headers["Cache-Control"] == "no-cache"
         body = await response.text()
         assert f'src="/preview/{identity}/app.js"' in body

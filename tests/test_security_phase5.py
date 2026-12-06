@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import re
 import time
 from collections import deque
 from collections.abc import Sequence
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -28,6 +30,7 @@ from swe_mux.preview_transport import (
 )
 from swe_mux.processes import PreviewRegistration
 from swe_mux.routes.agent_ingress import HOOK_RATE_LIMIT, hook_ingress
+from swe_mux.http_support import PREVIEW_CSP, PREVIEW_SANDBOX_TOKENS
 from swe_mux.server import error_middleware, security_middleware
 from swe_mux.tailscale import (
     _funnel_urls,
@@ -691,3 +694,44 @@ async def test_preview_proxy_head_returns_empty_body() -> None:
             response = await client.head("/preview/preview-a/img.png")
             assert response.status == 200
             assert await response.read() == b""
+
+
+@pytest.mark.asyncio
+async def test_a_proxied_page_is_sandboxed_whatever_policy_its_server_sends() -> None:
+    """The pane's External button opens the route as its own tab on the app origin.
+
+    Without a CSP sandbox that page would run with the API's authority, since the
+    origin is the authority and there is no login. A dev server's own policy must
+    not be able to replace the sandbox: the proxy never forwards it.
+    """
+
+    async def page(_: web.Request) -> web.Response:
+        return web.Response(
+            text="<html><head></head><body>app</body></html>",
+            content_type="text/html",
+            headers={"Content-Security-Policy": "default-src *"},
+        )
+
+    upstream_app = web.Application()
+    upstream_app.router.add_get("/", page)
+    upstream_app.router.add_get("/assets/app.js", page)
+    async with TestServer(upstream_app, host="127.0.0.1") as upstream:
+        registration = _passthrough_registration(upstream.port)
+        async with TestClient(TestServer(_proxy_application(registration))) as client:
+            for path in ("/preview/preview-a/", "/preview/preview-a/assets/app.js"):
+                response = await client.get(path)
+                assert response.status == 200
+                policies = response.headers.getall("Content-Security-Policy")
+                assert policies == [PREVIEW_CSP], path
+                assert policies[0].startswith(f"sandbox {PREVIEW_SANDBOX_TOKENS};")
+                assert "allow-same-origin" not in policies[0]
+
+
+def test_the_pane_iframe_and_the_preview_policy_grant_the_same_sandbox() -> None:
+    """An externally opened preview must be held exactly as the pane holds it."""
+    root = Path(__file__).parents[1] / "frontend" / "src"
+    source = (root / "previewLocation.ts").read_text(encoding="utf-8")
+    match = re.search(r"export const PREVIEW_SANDBOX =\s*'([^']+)'", source)
+    assert match is not None
+    assert match.group(1) == PREVIEW_SANDBOX_TOKENS
+    assert "sandbox={PREVIEW_SANDBOX}" in (root / "PreviewPane.tsx").read_text(encoding="utf-8")

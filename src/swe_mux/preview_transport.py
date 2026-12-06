@@ -19,7 +19,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 from . import (
     app_keys as keys,
 )
-from .http_support import apply_security_headers
+from .http_support import PREVIEW_CSP, apply_security_headers
 from .network_usage import (
     metered_websocket,
 )
@@ -348,21 +348,6 @@ _STATIC_PREVIEW_CONTENT_TYPES = {
 }
 
 
-#: A static preview document is served from the daemon's own origin, and this
-#: origin *is* the authority - swe-mux has no login, so anything same-origin can
-#: drive the API. The in-app iframe already withholds ``allow-same-origin``, but
-#: the pane's `external` button navigates to this route directly, where nothing
-#: else would. A CSP ``sandbox`` puts the document in an opaque origin however it
-#: was reached, so its scripts run and its `Origin: null` mutations are refused by
-#: `security_middleware` outside `/preview/`. `frame-ancestors 'self'` is restated
-#: because setting this header at all replaces the blanket preview CSP.
-_STATIC_PREVIEW_CSP = (
-    "sandbox allow-scripts allow-forms allow-popups allow-modals; "
-    "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; "
-    "connect-src * data: blob:; frame-ancestors 'self'"
-)
-
-
 def static_preview_content_type(relative_path: str) -> str:
     suffix = PurePosixPath(relative_path).suffix.casefold()
     stated = _STATIC_PREVIEW_CONTENT_TYPES.get(suffix)
@@ -415,7 +400,10 @@ async def _serve_static_preview(
         # A Preview is a development viewport: revalidate every resource so
         # editing the file and pressing refresh cannot show yesterday's bytes.
         "Cache-Control": "no-cache",
-        "Content-Security-Policy": _STATIC_PREVIEW_CSP,
+        # The same sandboxing policy every `/preview/` response carries
+        # (`http_support.PREVIEW_CSP`), stated here as well so the static route
+        # does not depend on the middleware to keep its document off the API.
+        "Content-Security-Policy": PREVIEW_CSP,
     }
     if request.headers.get("Origin") == "null":
         # The sandboxed document is its own opaque origin, so its own `fetch` of a

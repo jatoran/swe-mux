@@ -9,7 +9,7 @@ import { isStaticPreview, previewLabel, type Preview } from './processFleet'
 import { portConflictNotice } from './previewPortConflict'
 import { rendererRecovery } from './rendererRecovery'
 import {
-  PREVIEW_LIVE_POLL_MS, PREVIEW_OPEN_PAGE_EVENT, previewPagePath, previewRoute, readPreviewLocation,
+  PREVIEW_LIVE_POLL_MS, PREVIEW_OPEN_PAGE_EVENT, PREVIEW_SANDBOX, previewPagePath, previewRoute, readPreviewLocation,
   revisionPaths, type PreviewLocation,
 } from './previewLocation'
 
@@ -269,7 +269,7 @@ export function PreviewPane({ preview, onClose }: { preview: Preview; onClose: (
             <strong>{t("PreviewPane.580511c353")}</strong>
             <span>{t("PreviewPane.39ce41bee0")}</span>
             <button type="button" onClick={()=>rendererRecovery.resume(preview.id)}>{t("PreviewPane.a66fb2d83b")}</button>
-          </div> : <iframe ref={iframeRef} key={refresh} title={t("PreviewPane.9c5a75619b", { url: preview.url })} src={proxyUrl} sandbox="allow-forms allow-modals allow-pointer-lock allow-popups allow-scripts" />}
+          </div> : <iframe ref={iframeRef} key={refresh} title={t("PreviewPane.9c5a75619b", { url: preview.url })} src={proxyUrl} sandbox={PREVIEW_SANDBOX} />}
       {selecting && <div ref={overlayRef} class="preview-select-overlay" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={endDrag}>
         {rect && <div class="preview-select-rect" style={`left:${rect.x}px;top:${rect.y}px;width:${rect.w}px;height:${rect.h}px;border:2px solid #00e5ff;background:rgba(0,229,255,.28);box-shadow:0 0 0 1px #000,0 0 8px #00e5ff`} />}
         <span class="preview-select-hint">{t("PreviewPane.edc8454bff")}</span>
