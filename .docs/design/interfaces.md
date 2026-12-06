@@ -2442,7 +2442,10 @@ another's identity.
 `background` reports whether the daemon's long-lived loops are actually running:
 `loops[]` (name, running/stopped, restarts, faults, last fault + timestamp, iterations,
 seconds since progress), `degraded[]`, and per-subscriber `event_bus` drop counts and queue
-depths plus `tier0_capture` (captured/dropped, last error) and `deterministic_consumers`
+depths - with `coalesced` (per type), `coalesced_total` and `recent_coalesced` (the last 50
+folds: session, type, kept and folded source, `after_ms`, `turn_epoch`, `turn_id`, `call_id`),
+because a hook/transcript report folded into its twin reaches no subscriber and no `events`
+row - plus `tier0_capture` (captured/dropped, last error) and `deterministic_consumers`
 (findings, last error, loop liveness — a detector that stopped producing findings is
 otherwise indistinguishable from a quiet fleet — and `code_graph_sync`, each Project's last
 code-graph sync with the tree: `outcome` `seeded`/`synced`, `reason`, `files`, `stale`,

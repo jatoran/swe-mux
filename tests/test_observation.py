@@ -641,6 +641,55 @@ async def test_parallel_calls_of_the_same_tool_keep_distinct_native_identities()
     assert queue.qsize() == 2
 
 
+async def test_one_turns_boundary_reported_twice_folds_and_is_counted() -> None:
+    clock = [1000.0]
+    events = EventBus(clock=lambda: clock[0])
+    queue = events.subscribe()
+    first = await events.emit(
+        "turn_ended", session_id="mux-id", source="hook", scope="root", turn_epoch=2
+    )
+    clock[0] += 0.02
+    duplicate = await events.emit(
+        "turn_ended", session_id="mux-id", source="transcript", scope="root", turn_epoch=2
+    )
+
+    assert duplicate is first
+    assert queue.qsize() == 1
+    stats = events.drop_stats()
+    assert stats["coalesced"] == {"turn_ended": 1}
+    assert stats["coalesced_total"] == 1
+    [folded] = stats["recent_coalesced"]
+    assert folded["session_id"] == "mux-id"
+    assert (folded["kept_source"], folded["folded_source"]) == ("hook", "transcript")
+    assert folded["turn_epoch"] == 2
+    assert folded["after_ms"] == pytest.approx(20.0)
+
+
+async def test_two_turns_boundaries_never_fold_into_each_other() -> None:
+    """A harness with no native turn id still has the observer's turn generation.
+
+    The live agy sequence of 2026-12-06: a hook closed turn 2, then a transcript
+    record opened turn 3 and closed it 23 ms after the hook's close. Folding that
+    close into the hook's left every subscriber holding turn 3's start with no end.
+    """
+    clock = [1000.0]
+    events = EventBus(clock=lambda: clock[0])
+    queue = events.subscribe()
+    await events.emit("turn_ended", session_id="mux-id", source="hook", scope="root", turn_epoch=2)
+    clock[0] += 0.021
+    await events.emit(
+        "turn_started", session_id="mux-id", source="transcript", scope="root", turn_epoch=3
+    )
+    clock[0] += 0.002
+    await events.emit(
+        "turn_ended", session_id="mux-id", source="transcript", scope="root", turn_epoch=3
+    )
+
+    delivered = [(event.type, event.payload["turn_epoch"]) for event in drain(queue)]
+    assert delivered == [("turn_ended", 2), ("turn_started", 3), ("turn_ended", 3)]
+    assert events.drop_stats()["coalesced_total"] == 0
+
+
 async def test_claude_sidechain_end_turn_never_completes_root() -> None:
     session = cast(Any, SimpleNamespace(record=record("claude")))
     session.record.state = "working"

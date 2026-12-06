@@ -280,6 +280,46 @@ async def test_a_late_tool_result_never_reopens_a_stopped_turn() -> None:
     assert results and results[-1]["success"] is False
 
 
+async def test_a_final_response_read_after_the_stop_hook_closes_nothing_twice() -> None:
+    """The Stop hook and the final planner response report one turn end, in either order.
+
+    Measured live 2026-12-06: the hook landed 21 ms before the tailer read the final
+    record. The record opened a second turn and closed it in the same pass, and the
+    bus folded that close into the hook's, so delivery readiness was left holding a
+    `turn_started` with no end - `root_agent_working` on an idle session, and a queued
+    message that never delivered.
+    """
+    replay = DetectionReplay("agy")
+    await replay.step({"kind": "hook", "event": "UserPromptSubmit", "payload": {}})
+    await replay.step({"kind": "transcript", "record": _user(0, "run it"), "ts_offset": 0})
+    planner = _planner(1, "2026-11-21T05:52:24Z", tool_calls=_CALL)
+    await replay.step({"kind": "transcript", "record": planner, "ts_offset": 0})
+    result = {**_RESULT, "source": "MODEL", "created_at": "2026-11-21T05:52:25Z"}
+    await replay.step({"kind": "transcript", "record": result, "ts_offset": 0})
+    # The answer streams for a while; the hook reports its end first.
+    await replay.step({"kind": "timer", "seconds": 5})
+    await replay.step(
+        {"kind": "hook", "event": "Stop", "payload": {"termination_reason": "NO_TOOL_CALL"}}
+    )
+    assert replay.session.record.state == "idle"
+    turns_before = replay.session.record.turn_seq
+    final = _planner(3, "2026-11-21T05:52:30Z", content="Done.")
+    await replay.step({"kind": "transcript", "record": final, "ts_offset": 0})
+
+    assert replay.session.record.state == "idle"
+    # No phantom turn: nothing re-marks the session unread or plays a second sound.
+    assert replay.session.record.turn_seq == turns_before
+    boundaries = [
+        (item["type"], item["source"])
+        for item in replay.normalized
+        if item["type"] in {"turn_started", "turn_ended"}
+    ]
+    assert boundaries == [("turn_started", "hook"), ("turn_ended", "hook")]
+    evaluation = replay.readiness.evaluate(replay.session)
+    assert evaluation["evidence"]["root_phase"] == "ready"
+    assert "root_agent_working" not in evaluation["reasons"]
+
+
 async def _run_seed_behind_the_trust_dialog(replay: DetectionReplay) -> None:
     """The live sequence of a seeded agy spawn into an untrusted folder.
 

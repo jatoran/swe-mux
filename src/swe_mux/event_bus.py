@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import logging
 import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -15,6 +16,20 @@ log = logging.getLogger(__name__)
 #: (`HistoryIndex.journal_event`, which numbers the event and writes it behind the
 #: emit); an awaitable sink is still accepted and awaited.
 EventSink = Callable[[MuxEvent], Awaitable[int | None] | int | None]
+
+#: Lifecycle events that hooks and transcripts both report, and that `emit` folds
+#: into one when two sources report the same fact (`EventBus._semantic_key`).
+COALESCED_EVENT_TYPES = frozenset({"turn_started", "turn_ended", "tool_use", "approval_needed"})
+
+#: How close together two sources' reports of one fact must land to be one report.
+COALESCE_WINDOW_SECONDS = 2.0
+
+#: Turn boundaries: one per turn, so folding one away is rare and worth a log line.
+#: The other coalesced types fold once per tool call on every Claude turn.
+_TURN_BOUNDARY_EVENTS = frozenset({"turn_started", "turn_ended"})
+
+#: How many recent folds the diagnostics keep.
+RECENT_COALESCED_LIMIT = 50
 
 
 class EventBus:
@@ -36,6 +51,10 @@ class EventBus:
         self._labels: dict[int, str] = {}
         self._drops: dict[str, int] = {}
         self._last_drop_ts: dict[str, float] = {}
+        # A folded report never reaches a subscriber or the `events` table, so it
+        # leaves no trace there; these are the only record that it happened.
+        self._coalesced: dict[str, int] = {}
+        self._recent_coalesced: deque[dict[str, Any]] = deque(maxlen=RECENT_COALESCED_LIMIT)
 
     def emit_background(
         self,
@@ -150,22 +169,15 @@ class EventBus:
         **payload: Any,
     ) -> MuxEvent:
         event = MuxEvent(self._clock(), session_id, source, event_type, payload)
-        if event_type in {"turn_started", "turn_ended", "tool_use", "approval_needed"}:
-            semantic = (
-                session_id,
-                event_type,
-                # Provider call identity is the only safe discriminator for
-                # parallel calls of the same tool. Falling back to the older
-                # semantic shape keeps hook-only harnesses working without
-                # collapsing two native calls merely because they overlap.
-                payload.get("call_id"),
-                payload.get("tool"),
-                payload.get("kind"),
-                payload.get("scope", "root"),
-                payload.get("turn_id"),
-            )
+        if event_type in COALESCED_EVENT_TYPES:
+            semantic = self._semantic_key(event)
             previous = self._semantic_events.get(semantic)
-            if previous and previous.source != source and event.ts - previous.ts < 2:
+            if (
+                previous
+                and previous.source != source
+                and event.ts - previous.ts < COALESCE_WINDOW_SECONDS
+            ):
+                self._record_coalesced(event, previous)
                 return previous
             self._semantic_events[semantic] = event
             if len(self._semantic_events) > 2048:
@@ -185,6 +197,74 @@ class EventBus:
                 self._record_drop(queue, event)
         return event
 
+    @staticmethod
+    def _semantic_key(event: MuxEvent) -> tuple[object, ...]:
+        """What makes two reports the same fact rather than two facts.
+
+        Folding exists because hooks and transcripts are unordered side channels that
+        each report one turn boundary or one tool call. Folding two *different*
+        facts is the failure, and it is silent: the second never reaches a
+        subscriber, so a consumer that tracks turns from these events sees a start
+        with no end.
+
+        - `call_id` is the only safe discriminator for parallel calls of one tool;
+          the older shape (`tool`, `kind`) keeps hook-only harnesses working without
+          collapsing two native calls merely because they overlap.
+        - `turn_epoch` is the observer's turn generation, stamped on every
+          `turn_started` and `turn_ended` it emits. It is what tells one turn from the
+          next on a harness that writes no native `turn_id`. Without it, a turn
+          closed by a hook and a second turn opened and closed by a transcript record
+          21 ms later shared a key, and the second close was folded into the first
+          (agy, measured 2026-12-06): delivery readiness was left `working` on an
+          idle session and its queued message never delivered.
+        """
+        payload = event.payload
+        return (
+            event.session_id,
+            event.type,
+            payload.get("call_id"),
+            payload.get("tool"),
+            payload.get("kind"),
+            payload.get("scope", "root"),
+            payload.get("turn_id"),
+            payload.get("turn_epoch"),
+        )
+
+    def _record_coalesced(self, event: MuxEvent, kept: MuxEvent) -> None:
+        count = self._coalesced.get(event.type, 0) + 1
+        self._coalesced[event.type] = count
+        entry = {
+            "ts": event.ts,
+            "session_id": event.session_id,
+            "type": event.type,
+            "kept_source": kept.source,
+            "kept_seq": kept.seq,
+            "folded_source": event.source,
+            "after_ms": round((event.ts - kept.ts) * 1000, 1),
+            "turn_epoch": event.payload.get("turn_epoch"),
+            "turn_id": event.payload.get("turn_id"),
+            "call_id": event.payload.get("call_id"),
+        }
+        self._recent_coalesced.append(entry)
+        # A turn boundary has exactly one report per source per turn, so a fold is
+        # rare and is the evidence to read first when a consumer's turn tracking
+        # disagrees with the session's state. Tool calls fold on every Claude call.
+        level = logging.INFO if event.type in _TURN_BOUNDARY_EVENTS else logging.DEBUG
+        log.log(
+            level,
+            "event bus coalesced %s session_id=%s folded_source=%s kept_source=%s "
+            "kept_seq=%s after_ms=%s turn_epoch=%s turn_id=%s call_id=%s",
+            event.type,
+            event.session_id,
+            event.source,
+            kept.source,
+            kept.seq,
+            entry["after_ms"],
+            entry["turn_epoch"],
+            entry["turn_id"],
+            entry["call_id"],
+        )
+
     def _record_drop(self, queue: asyncio.Queue[MuxEvent], event: MuxEvent) -> None:
         label = self._labels.get(id(queue), "anonymous")
         count = self._drops.get(label, 0) + 1
@@ -201,10 +281,12 @@ class EventBus:
             )
 
     def drop_stats(self) -> dict[str, Any]:
-        """Per-subscriber drop counts for diagnostics.
+        """Per-subscriber drop counts, and folded duplicates, for diagnostics.
 
         Also reports live queue depth so a consumer that is merely slow can be
-        told apart from one that has stopped draining entirely.
+        told apart from one that has stopped draining entirely. A folded report
+        is the other way an event reaches nobody, so it is counted here too, per
+        type, with the most recent folds named.
         """
         depths: dict[str, int] = {}
         for queue in self._subscribers:
@@ -215,6 +297,9 @@ class EventBus:
             "dropped_total": sum(self._drops.values()),
             "last_drop_ts": dict(self._last_drop_ts),
             "queue_depth": depths,
+            "coalesced": dict(self._coalesced),
+            "coalesced_total": sum(self._coalesced.values()),
+            "recent_coalesced": list(self._recent_coalesced),
         }
 
     def subscriber_count(self, name: str) -> int:

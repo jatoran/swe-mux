@@ -6351,9 +6351,24 @@ async def _agy(session: Session, event: dict[str, Any], events: EventBus) -> Non
     if kind == agy_records.PLANNER_RESPONSE:
         _agy_update_measurements(session, event)
         await _resume_from_awaiting(session, events, event, evidence="agy:planner_response")
-        await _begin_root_turn(session, events, source="transcript", evidence="agy:planner")
         state = _observation_state(session)
-        state["turn_saw_activity"] = True
+        # The final answer of a turn the Stop hook already closed is that turn's last
+        # record, not new work: a turn always opens on a prompt (`USER_INPUT`, or the
+        # hook's `UserPromptSubmit`), which would have reopened it first. The hook and
+        # the record report one end, and either may arrive first - measured live
+        # 2026-12-06 with the hook 21 ms ahead. Opening a turn here to close it again
+        # in the same pass published a phantom turn (a second unread mark and
+        # completion sound), and its close was folded into the hook's on the bus, so
+        # delivery readiness kept the start with no end. Same rule as Claude's
+        # trailing `end_turn` record (`_claude`).
+        trailing_completion = (
+            agy_records.is_final_response(event)
+            and not state.get("root_turn_active")
+            and state.get("root_completion_seen")
+        )
+        if not trailing_completion:
+            await _begin_root_turn(session, events, source="transcript", evidence="agy:planner")
+            state["turn_saw_activity"] = True
         calls = agy_records.tool_calls(event)
         # A newer planner response retires whatever the last one left unanswered
         # (a refused call is never written), so results pair with this one's calls.

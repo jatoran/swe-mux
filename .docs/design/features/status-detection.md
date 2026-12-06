@@ -641,6 +641,10 @@ Two timings cross the API boundary so a client can age a session without a secon
   The same prompt reported once by a hook and once by the transcript joins one generation.
   A later logical prompt or a different native turn ID while the previous generation is still open proves that its terminal boundary was missed.
   Mux emits `turn_aborted(outcome=superseded, recovered_boundary=true)`, increments `turn_boundary_recovered`, and opens the new generation without publishing a false idle interval.
+- A completion record read after a hook already closed its turn confirms that close and opens nothing (the trailing-completion guard).
+  Claude's `end_turn` assistant record and agy's final planner response (content, no tool call) are each the last record of a turn and never the first, because a turn opens on a prompt, which would have reopened it.
+  The Stop hook and that record are unordered and land milliseconds apart in either order (agy's hook measured 21 ms ahead, 2026-12-06).
+  Reopening on the record would publish a phantom generation - a second `turn_seq` and completion sound - whose close, emitted milliseconds after the hook's, differs from it on the bus only by `turn_epoch` (`delivery-readiness.md`, runtime evidence contract).
 - `last_turn_ms` is the length of the last **completed** root turn.
   A harness-reported `duration_ms` outranks any measurement taken from the outside, which also counts observation lag.
   Otherwise the two boundary stamps are subtracted, and the result is published only if it is a plausible turn.

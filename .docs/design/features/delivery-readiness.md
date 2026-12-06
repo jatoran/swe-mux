@@ -88,7 +88,16 @@ golden corpus below, plus a volume/duration proving period counted in SQLite and
 
 Native hooks and transcripts normalize to root-scoped lifecycle/tool events or explicitly
 subagent-scoped activity. Child stops never complete a root turn. Hook/transcript duplicates
-coalesce, while completion boundaries remain tied to a stable `agent_run_id` — and
+coalesce on the bus (`EventBus._semantic_key`), and only within one turn: the key carries the
+observer's turn generation (`turn_epoch`) beside any native `turn_id`, so two turns'
+boundaries never fold into each other.
+The tracker learns turn boundaries only from these events, and `root_agent_working` never
+ages out, so a folded close is not a missed update but a session blocked until its next real
+turn - measured on agy 2026-12-06, where a trailing record's phantom turn had its close folded
+into the hook's, and a queued message sat behind an idle session for 13 minutes.
+Every fold is counted in `GET /api/diagnostics/background` (`event_bus.recent_coalesced`),
+and a folded turn boundary is logged at INFO.
+Completion boundaries remain tied to a stable `agent_run_id` — and
 "stable" now includes the in-CLI conversation boundary: a `/clear` mints a new run id, so
 `stable_run_identity` fails and the tracker refuses until the successor proves itself.
 
