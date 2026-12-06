@@ -2771,7 +2771,7 @@ requires-dist = [
     { name = "pywinpty", marker = "sys_platform == 'win32'", specifier = ">=3.0.2" },
     { name = "spacy", marker = "extra == 'voice-local'", specifier = ">=3.8.15" },
     { name = "tree-sitter", specifier = ">=0.23" },
-    { name = "tree-sitter-language-pack", specifier = ">=0.7" },
+    { name = "tree-sitter-language-pack", specifier = ">=0.7,<2" },
     { name = "truststore", specifier = ">=0.10" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2024.1" },
     { name = "watchfiles", specifier = ">=1.0" },

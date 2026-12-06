@@ -174,3 +174,24 @@ def test_the_voice_local_extra_declares_what_its_code_imports(
         for name in ("voice.py", "kokoro_tts.py")
     )
     assert f"import {module}" in sources
+
+
+def test_the_tree_sitter_language_pack_stays_below_the_api_swe_mux_does_not_speak() -> None:
+    """2.0 removed `get_parser`, which the code graph and the preview rewriter call.
+
+    The lock never saw it (it pins 1.x), but a wheel install resolves the newest
+    release that the published requirement allows: on 2026-12-06 a fresh install of
+    0.4.2 got 2.0.0, and the code graph raised `ImportError` for every language.
+    """
+    requirement = next(
+        Requirement(entry)
+        for entry in _manifest()["project"]["dependencies"]
+        if _normalize(Requirement(entry).name) == "tree-sitter-language-pack"
+    )
+    assert not requirement.specifier.contains("2.0.0")
+    locked = next(
+        package["version"]
+        for package in _lock()["package"]
+        if package["name"] == "tree-sitter-language-pack"
+    )
+    assert requirement.specifier.contains(locked)

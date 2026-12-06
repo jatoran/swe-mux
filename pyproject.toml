@@ -166,7 +166,11 @@ dependencies = [
   "pywinpty>=3.0.2; sys_platform == 'win32'",
   "pywebview>=5.4; sys_platform == 'win32'",
   "tree-sitter>=0.23",
-  "tree-sitter-language-pack>=0.7",
+  # 2.0 is a different API: `get_parser` is gone, so the code graph cannot build a
+  # parser and the preview rewriter falls back to lexical rewriting. A wheel install
+  # resolves the newest release rather than uv.lock, and on 2026-12-06 a fresh
+  # install of 0.4.2 resolved 2.0.0. Raise the bound only with a port to its API.
+  "tree-sitter-language-pack>=0.7,<2",
   # Windows ships no IANA timezone database, so `zoneinfo.ZoneInfo("Europe/Oslo")`
   # raises there and nowhere else. A schedule that names a timezone is exactly
   # the feature that would break on the primary platform without this, and the
