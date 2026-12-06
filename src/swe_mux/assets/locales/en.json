@@ -867,8 +867,6 @@
   "processes.5d613de01d": "preview URL has an invalid port",
   "processes.7a2477fdc4": "preview listener is not owned by this session; approval is required",
   "processes.7d92599cf8": "preview destination must be a literal loopback address",
-  "processes.941d74f0ab": "preview registration URL cannot contain a query",
-  "processes.9aa0f9591b": "preview URL cannot contain a fragment",
   "processes.b4dd515702": "process action failed in the worker: {value1}",
   "processes.b814a49854": "paths must be a list",
   "processes.c1c1d2bc79": "process identity changed",

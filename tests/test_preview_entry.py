@@ -145,6 +145,35 @@ async def test_a_copied_preview_link_opens_at_the_page_it_names() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_printed_query_and_fragment_choose_the_view_the_preview_opens() -> None:
+    registry = _registry()
+    opened = await registry.register(
+        "session-a",
+        f"http://127.0.0.1:{PORT}/report.html?year=2026&view=yoy#totals",
+        open_page=True,
+    )
+    assert opened.entry == "report.html?year=2026&view=yoy#totals"
+    # The proxy base never carries them: they would ride along on every asset.
+    assert opened.url == f"http://127.0.0.1:{PORT}/"
+    # A query on the root names a page even without `open_page`, as a path does.
+    root_view = await registry.register("session-a", f"http://127.0.0.1:{PORT}/?tab=2")
+    assert root_view.entry == "?tab=2"
+    spa_route = await registry.register("session-a", f"http://127.0.0.1:{PORT}/#/settings")
+    assert spa_route.entry == "#/settings"
+
+
+@pytest.mark.asyncio
+async def test_a_copied_preview_link_keeps_its_query() -> None:
+    registry = _registry()
+    registry.reserved_ports = lambda: frozenset({8765})
+    item = await registry.register("session-a", f"http://127.0.0.1:{PORT}/", open_page=True)
+    await registry.register(
+        "session-a", f"http://127.0.0.1:8765/preview/{item.id}/page.html?view=yoy"
+    )
+    assert item.entry == "page.html?view=yoy"
+
+
+@pytest.mark.asyncio
 async def test_an_approved_preview_keeps_its_page_across_a_restart(tmp_path: Path) -> None:
     class Nobody(ServerInspector):
         def _group(self) -> dict[str, Any]:

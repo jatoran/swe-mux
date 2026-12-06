@@ -159,8 +159,11 @@ async def test_preview_registration_requires_loopback_and_session_listener() -> 
         await registry.register("session-a", "http://localhost:4321/")
     with pytest.raises(ValueError, match="credentials"):
         await registry.register("session-a", "http://user:pass@127.0.0.1:4321/")
-    with pytest.raises(ValueError, match="query"):
-        await registry.register("session-a", "http://127.0.0.1:4321/?target=other")
+    # A query is part of the page the link names, never of the proxied origin.
+    viewed = await registry.register("session-a", "http://127.0.0.1:4321/?target=other")
+    assert viewed is item
+    assert viewed.url == "http://127.0.0.1:4321/"
+    assert viewed.entry == "?target=other"
     with pytest.raises(ValueError, match="approval"):
         await registry.register("session-a", "http://127.0.0.1:9999/")
     approved = await registry.register("session-a", "http://127.0.0.1:9999/", approved=True)

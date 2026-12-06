@@ -867,8 +867,6 @@
   "processes.5d613de01d": "预览 URL 端口无效",
   "processes.7a2477fdc4": "预览监听进程不属于此会话，需要批准",
   "processes.7d92599cf8": "预览目标必须是明确的回环地址",
-  "processes.941d74f0ab": "预览注册 URL 不能包含查询参数",
-  "processes.9aa0f9591b": "预览 URL 不能包含片段",
   "processes.b4dd515702": "工作进程中的进程操作失败：{value1}",
   "processes.b814a49854": "paths 必须为列表",
   "processes.c1c1d2bc79": "进程标识已更改",

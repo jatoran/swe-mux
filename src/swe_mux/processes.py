@@ -2785,8 +2785,9 @@ class PreviewRegistration:
     # ``../assets/x.png`` resolve.
     doc_root: str = ""
     # The page a pane opens at, relative to the route's root and without a leading
-    # slash. Static: the entry file within ``doc_root``. Loopback: the path of the
-    # last URL the user opened for this endpoint ("" for the server's root). It is
+    # slash. Static: the entry file within ``doc_root``. Loopback: the path, query
+    # and fragment of the last URL the user opened for this endpoint ("" for the
+    # server's root; `loopback_entry`). It is
     # never part of ``url``, which stays the bare origin for a loopback preview: a
     # path folded into the proxy base rebased every root-relative asset under it,
     # and turned a printed ``/page.html`` into a request for ``/page.html/``.
@@ -2856,14 +2857,24 @@ def is_static_file_server(command: str) -> bool:
     return any(pattern.search(command) for pattern in _STATIC_FILE_SERVER_COMMANDS)
 
 
-def loopback_entry(path: str) -> str:
-    """The page a URL path names, relative to the server's root.
+def loopback_entry(path: str, query: str = "", fragment: str = "") -> str:
+    """The page a URL names, relative to the server's root.
+
+    The query and fragment are part of the page, not of the proxy base: they pick
+    the view a link was printed for (`?year=2026&view=yoy`, `#/settings`), and
+    dropping them opened every such link at the page's default view. They never
+    reach ``url``, which stays the bare origin every request is proxied to.
 
     Kept percent-encoded exactly as it arrived: the pane appends it to the route
     verbatim, so decoding it here would turn a `%20` back into a space the browser
     then has to guess about.
     """
-    return path.lstrip("/")
+    page = path.lstrip("/")
+    if query:
+        page += "?" + query
+    if fragment:
+        page += "#" + fragment
+    return page
 
 
 @dataclass(frozen=True, slots=True)
@@ -3410,10 +3421,6 @@ class PreviewRegistry:
             raise ValueError(ui_message("processes.7d92599cf8"))
         if parsed.username or parsed.password:
             raise ValueError(ui_message("processes.39b46288ce"))
-        if parsed.fragment:
-            raise ValueError(ui_message("processes.9aa0f9591b"))
-        if parsed.query:
-            raise ValueError(ui_message("processes.941d74f0ab"))
         if not 1 <= port <= 65535:
             raise ValueError(ui_message("processes.5d613de01d"))
         if port in self.reserved_ports():
@@ -3430,7 +3437,9 @@ class PreviewRegistry:
                 )
                 if named is not None and existing.kind == "loopback":
                     self._set_entry(
-                        existing, loopback_entry(parsed.path[named.end() :]), reason="copied_link"
+                        existing,
+                        loopback_entry(parsed.path[named.end() :], parsed.query, parsed.fragment),
+                        reason="copied_link",
                     )
                     if existing.source == "user-approved":
                         self._persist()
@@ -3451,8 +3460,11 @@ class PreviewRegistry:
         # A path below the root always names a page. A bare root names one only when
         # the caller says the URL is a link the user followed: selecting a server in
         # Processes sends its root too, and that must not undo the page they opened.
-        names_page = open_page or parsed.path not in {"", "/"}
-        entry = loopback_entry(parsed.path) if names_page else None
+        # A query or fragment picks a view of the root page, so it names a page too.
+        names_page = (
+            open_page or parsed.path not in {"", "/"} or bool(parsed.query or parsed.fragment)
+        )
+        entry = loopback_entry(parsed.path, parsed.query, parsed.fragment) if names_page else None
         # Force one coherent process sample, then attribute this endpoint across the
         # whole Project. A frontend terminal often prints its backend URL; the URL
         # still belongs to the backend session, not whichever terminal was clicked.
