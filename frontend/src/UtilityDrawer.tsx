@@ -142,6 +142,8 @@ type Props = {
   onNotesAllProjects: (value: boolean) => void
   onOpenNote: (projectId: string, noteId: string, title: string, place: NotePlacement) => void
   onOpenScratchpad: (place: NotePlacement) => void
+  /** Record a Project's drawer note without opening or selecting anything (`NotesTab`). */
+  onRememberNote: (projectId: string, resourceId: string, title?: string) => void
   scratchpadEnabled: boolean
   onScratchpadEnabled: (enabled: boolean) => Promise<void>
   /** Processes: its Project scope, owned by the caller so it survives a tab switch and a
@@ -340,6 +342,7 @@ export function UtilityDrawer(props: Props) {
         onAllProjects={props.onNotesAllProjects}
         onOpenNote={props.onOpenNote}
         onOpenScratchpad={props.onOpenScratchpad}
+        onRememberNote={props.onRememberNote}
         scratchpadEnabled={props.scratchpadEnabled}
         onScratchpadEnabled={props.onScratchpadEnabled}
         onDone={onDone}

@@ -99,6 +99,7 @@ The file tree and notes collection are utility-drawer tabs.
   Closing the drawer retains that selection while ending the drawer's temporary editor ownership.
   Reopening Notes, switching utility tabs, switching sessions, switching Projects, and reloading all restore the selected note for that Project.
   Selection validation waits for a note collection loaded for the same Project; the persistently mounted desktop drawer must never test a new Project's remembered sub-tab against the previous Project's collection.
+  A missing or stale selection resolves to the first note, or Scratchpad when the Project has none, and the replacement is only remembered (`NotesTab`'s `onRememberNote`): it never selects the Notes tab, because the hidden Notes body would otherwise take the drawer away from a tab another surface just opened.
   While the drawer is open, a matching pane leaf keeps its place but renders an "open in the panel" placeholder.
   Moving that selected note to a pane closes the drawer, so the pane becomes the only mounted editor without erasing the remembered Notes tab.
 - Moving between hosts unmounts one editor and mounts the other, which is lossless because the

@@ -9,6 +9,11 @@
 //
 // `?notes=one` renders a Project with a single note — the collection the daemon refuses to
 // empty — so the menu's disabled delete can be measured as drawn rather than as intended.
+//
+// `?selected=none` starts with no remembered note, the state of a fresh browser or a Project
+// never opened in Notes, and every callback is recorded in `window.__notesCalls` so a spec
+// can tell the tab resolving its own selection apart from the tab asking to be opened.
+// `?notes=none` renders a Project with no notes, whose fallback is Scratchpad.
 import { render } from 'preact'
 import { useState } from 'preact/hooks'
 import { NotesTab, type ProjectNoteSummary } from '../../src/NotesTab'
@@ -35,7 +40,7 @@ const note = (index: number): ProjectNoteSummary => ({
   origin_session_id: null,
 })
 
-const ITEMS = single ? [note(1)] : Array.from({ length: 8 }, (_, index) => note(index + 1))
+const ITEMS = params.get('notes') === 'none' ? [] : single ? [note(1)] : Array.from({ length: 8 }, (_, index) => note(index + 1))
 
 // Assigned before the first render, because the collection loads from an effect.
 window.fetch = (async (input: RequestInfo | URL) => {
@@ -50,9 +55,15 @@ window.fetch = (async (input: RequestInfo | URL) => {
 }) as typeof fetch
 
 const project = { id: 'p1', name: 'Project One' } as unknown as Project
+const startsUnselected = params.get('selected') === 'none'
+
+type NotesCall = { kind: 'open-note' | 'open-scratchpad' | 'remember'; args: unknown[] }
+const calls: NotesCall[] = []
+;(window as unknown as { __notesCalls: NotesCall[] }).__notesCalls = calls
 
 function Harness(){
   const [scratchpadEnabled,setScratchpadEnabled]=useState(scratchpadStartsEnabled)
+  const [selected,setSelected]=useState<string|null>(startsUnselected ? null : `note:${ITEMS[0].note_id}`)
   ;(globalThis as unknown as {__scratchpadEnabled?:boolean}).__scratchpadEnabled=scratchpadEnabled
   return <>
   <div class="utility-drawer" style="width:320px;height:440px;display:flex;flex-direction:column">
@@ -60,12 +71,16 @@ function Harness(){
       project={project}
       allProjects={false}
       onAllProjects={() => {}}
-      onOpenNote={() => {}}
-      onOpenScratchpad={() => {}}
+      onOpenNote={(...args) => { calls.push({ kind: 'open-note', args }) }}
+      onOpenScratchpad={(...args) => { calls.push({ kind: 'open-scratchpad', args }) }}
+      onRememberNote={(projectId, resourceId, title) => {
+        calls.push({ kind: 'remember', args: [projectId, resourceId, title ?? null] })
+        setSelected(resourceId)
+      }}
       scratchpadEnabled={scratchpadEnabled}
       onScratchpadEnabled={async enabled=>setScratchpadEnabled(enabled)}
       onDone={() => {}}
-      selectedResourceId={`note:${ITEMS[0].note_id}`}
+      selectedResourceId={selected}
       editor={<div class="notes-state">editor</div>}
       onPopSelected={() => {}}
     />

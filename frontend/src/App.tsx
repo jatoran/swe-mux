@@ -8885,6 +8885,13 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
           openBrowsedNote(targetProject,noteId,place)
         }}
         onOpenScratchpad={openScratchpad}
+        // Remembering, unlike `openNoteInDrawer`, selects no drawer tab: the Notes body
+        // resolves a missing selection while hidden behind whatever tab is showing.
+        onRememberNote={(targetProject,resourceId,title)=>{
+          const identity=parseNoteResourceId(resourceId)
+          if(title&&identity?.kind==='note')setNoteTitles(current=>({...current,[`${targetProject}:${identity.id}`]:title}))
+          setDrawerNotes(current=>claimDrawerNote(current,targetProject,resourceId))
+        }}
         scratchpadEnabled={scratchpadEnabled}
         onScratchpadEnabled={persistScratchpadEnabled}
         drawerNoteId={drawerNoteId}

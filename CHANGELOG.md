@@ -104,6 +104,9 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   A session started with its first prompt already given (from a schedule, the configurator, the assistant or an agent's spawn request) closed straight away, because opencode took the prompt for the folder to start in.
   The prompt is now passed the way opencode reads one.
 
+- **Resume later and a prompt template's fields now stay open in the side panel.**
+  In a browser that had never opened Notes for the Project, choosing Resume later, or picking a prompt template with fields from Prompts, opened the side panel on the right tab and then switched it to the Scratchpad a moment later, so the schedule draft or the fields to fill were hidden.
+  The panel now stays where it was sent.
 - **All projects in the Schedule tab now stays selected.**
   Choosing it snapped straight back to the current Project, so schedules in other Projects could not be listed together.
 - **Long-pressing on a phone can no longer press a menu row by itself.**

@@ -54,6 +54,10 @@ type Props={
   onAllProjects:(value:boolean)=>void
   onOpenNote:(projectId:string,noteId:string,title:string,place:NotePlacement)=>void
   onOpenScratchpad:(place:NotePlacement)=>void
+  /** Record which note this Project's Notes rail shows, opening and selecting nothing.
+   *  Only for a selection the tab resolves by itself; a person's choice goes through
+   *  `onOpenNote`/`onOpenScratchpad`. `title` is absent for Scratchpad. */
+  onRememberNote:(projectId:string,resourceId:string,title?:string)=>void
   scratchpadEnabled:boolean
   onScratchpadEnabled:(enabled:boolean)=>Promise<void>
   onDone:()=>void
@@ -74,7 +78,7 @@ type NoteMenu=
   |{kind:'scratchpad';x:number;y:number}
 type NoteTitlePrompt={mode:'create'|'rename';title:string;note?:ProjectNoteSummary}
 
-export function NotesTab({project,allProjects,onAllProjects,onOpenNote,onOpenScratchpad,scratchpadEnabled,onScratchpadEnabled,onDone,selectedResourceId,editor,onPopSelected}:Props){
+export function NotesTab({project,allProjects,onAllProjects,onOpenNote,onOpenScratchpad,onRememberNote,scratchpadEnabled,onScratchpadEnabled,onDone,selectedResourceId,editor,onPopSelected}:Props){
   const [items,setItems]=useState<ProjectNoteSummary[]|null>(null)
   const [query,setQuery]=useState('')
   const [error,setError]=useState('')
@@ -211,18 +215,20 @@ export function NotesTab({project,allProjects,onAllProjects,onOpenNote,onOpenScr
   const noteCounts=useMemo(()=>projectNoteCounts(scopedItems||[]), [scopedItems, uiLocale.value, catalogRevision.value])
   const selectedTabId=canonicalNoteTabId(selectedResourceId)
 
-  // A stale remembered id can follow a deletion or an older on-disk build. Resolve it only
-  // after the scoped collection loads, then persist the replacement through the same callback
-  // as an explicit tab click.
+  // A remembered id can be stale (a deletion, an older on-disk build) or missing (a fresh
+  // browser, a Project never opened in Notes). Resolve it only after the scoped collection
+  // loads, and only remember the replacement. The open callbacks are wrong here because they
+  // select the Notes tab, and this body stays mounted and hidden behind whichever drawer tab
+  // is showing: the collection's load lands about 100 ms after the drawer opens, so opening
+  // from here took the drawer away from a tab something else had just opened on purpose -
+  // Resume later's Schedule draft, a template's fields in Actions (measured 2026-12-06).
   useEffect(()=>{
     if(allProjects||!project||!scopedItems)return
     const fallback=fallbackNoteTab(selectedResourceId,projectItems,scratchpadEnabled)
-    if(fallback===selectedTabId)return
-    if(fallback===SCRATCHPAD_TAB_ID)onOpenScratchpad('drawer')
-    else{
-      const note=projectItems.find(item=>projectNoteTabId(item.note_id)===fallback)
-      if(note)onOpenNote(note.project_id,note.note_id,note.title,'drawer')
-    }
+    if(!fallback||fallback===selectedTabId)return
+    const note=fallback===SCRATCHPAD_TAB_ID?null:projectItems.find(item=>projectNoteTabId(item.note_id)===fallback)
+    if(fallback!==SCRATCHPAD_TAB_ID&&!note)return
+    onRememberNote(project.id,fallback,note?.title)
   },[allProjects,scopedItems,project?.id,projectItems,selectedResourceId,selectedTabId,scratchpadEnabled])
 
   // Selecting a drawer sub-tab keeps the panel visible. Moving a note to a workspace tab

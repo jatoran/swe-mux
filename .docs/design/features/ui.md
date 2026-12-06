@@ -2979,6 +2979,13 @@ The app-wide answer to "what is this", and the recovery path for the tour.
   Moving a note between hosts is still an unmount and a remount, which is lossless because the
   save queue outlives both: the arriving editor adopts any text the daemon has not acknowledged
   (`pendingText`) instead of the copy it was just served.
+  Mounted while hidden also means the body acts while another tab is showing, so nothing it does
+  on its own may select a drawer tab.
+  Its one self-started act, resolving a missing or stale remembered note once its collection
+  loads, goes through `onRememberNote`, which only records the Project's drawer note.
+  It used to go through the open callbacks, which select Notes: on a fresh browser the load landed
+  about 100 ms after any hand-off that opened the drawer, and took it from Resume later's Schedule
+  draft or a template's fields in Actions to the Scratchpad (`notes-tab-fallback.spec.ts`).
 - On mobile, an insert normally closes the drawer, since it covers the terminal the text was for.
   When the text landed in the note the panel is hosting, it stays open and returns to the note
   instead — closing would hide the result that was just asked for. Desktop does not move at all,
