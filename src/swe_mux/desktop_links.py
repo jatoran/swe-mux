@@ -1,6 +1,7 @@
 """Session links: an `http(s)` link to a session that lands in the desktop app when it can.
 
-Agents send links of the form ``https://<host>/?session=<id>``. Telegram buttons accept only
+Agents send links of the form ``https://<host>/app/?session=<id>`` (``/app/`` is the installed
+phone app's scope, `app_page.py`; an older ``/?session=`` link redirects there). Telegram buttons accept only
 http(s), so the link stays a web URL, and the hand-off to the Windows desktop app happens from
 the page that link opens. Three processes take part, and this module is the vocabulary they
 share; nothing here imports the shell's toolkit or the daemon's runtime.
