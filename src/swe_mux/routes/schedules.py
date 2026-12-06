@@ -20,7 +20,14 @@ from ..http_support import json_response
 from ..schedule_authoring import ScheduleAuthoringService
 from ..schedule_store import APPROVAL_PENDING, ScheduleStore
 from ..scheduler import ScheduleService, spec_from_row
-from ..schedules import fires_per_day, first_occurrence, next_occurrence, parse_spec
+from ..schedules import (
+    fires_per_day,
+    first_occurrence,
+    next_occurrence,
+    parse_action,
+    parse_spec,
+    parse_trigger,
+)
 from ..session_resume import resolve_latest_run
 from ..ui_messages import ui_message
 from .support import _human_sender_kind, _observations_project
@@ -326,23 +333,37 @@ async def list_schedule_runs(request: web.Request) -> web.Response:
 
 
 async def preview_schedule(request: web.Request) -> web.Response:
-    """Answer "when would this fire" for an unsaved definition.
+    """Answer "when would this trigger fire" for an unsaved definition.
 
     The editor calls this on every trigger change. A cron expression is the one
     field in this feature whose meaning cannot be read off its own text, and a
-    surface that shows the next three fire times is the difference between
-    writing one confidently and finding out at 3 a.m.
+    surface that shows the next fire times is the difference between writing one
+    confidently and finding out at 3 a.m.
+
+    It reads the trigger and the action and nothing else (`parse_trigger`, the same
+    validation Save runs on those fields). The editor re-asks only when one of those
+    changes, so a field outside them - a name or a prompt still blank while the
+    trigger is being written - must not be able to fail the answer: the error would
+    stand under the trigger until the trigger itself was edited.
     """
-    spec = parse_spec(await request.json())
+    body = await request.json()
     now = time.time()
+    action = parse_action(body)
+    trigger = parse_trigger(body, action=action, now=now)
     fires: list[float] = []
     cursor = now
     for _ in range(5):
-        following = next_occurrence(spec, cursor)
+        following = next_occurrence(trigger, cursor)
         if following is None:
             break
         fires.append(following)
         cursor = following
+    log.debug(
+        "schedule_preview trigger=%s action=%s fires=%d",
+        trigger.trigger_kind,
+        action,
+        len(fires),
+    )
     return json_response({"next_fires": fires, "now": now})
 
 

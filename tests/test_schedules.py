@@ -16,11 +16,14 @@ from swe_mux.scheduler import MISSED_GRACE_SECONDS, ScheduleService, spec_from_r
 from swe_mux.schedules import (
     ScheduleError,
     ScheduleSpec,
+    Trigger,
     first_occurrence,
     next_occurrence,
     occurrence_key,
+    parse_action,
     parse_cron,
     parse_spec,
+    parse_trigger,
     resolve_wall,
 )
 
@@ -181,6 +184,70 @@ def test_parse_spec_rejects_an_unknown_timezone_and_too_many_follow_ups() -> Non
     with pytest.raises(ScheduleError) as many:
         parse_spec(base_body(follow_ups=[f"m{index}" for index in range(21)]))
     assert many.value.code == "invalid_follow_ups"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "code"),
+    [
+        ({"trigger_kind": "weekly"}, "invalid_trigger"),
+        ({"cron": ""}, "invalid_field"),
+        ({"cron": "0 3 * *"}, "invalid_cron"),
+        ({"cron": "0 24 * * *"}, "invalid_cron"),
+        ({"timezone": "Mars/Olympus"}, "invalid_timezone"),
+        ({"trigger_kind": "interval", "interval_seconds": "hourly"}, "invalid_interval"),
+        ({"trigger_kind": "interval", "interval_seconds": 30}, "invalid_interval"),
+        ({"trigger_kind": "interval", "interval_seconds": 91 * 86_400}, "invalid_interval"),
+        ({"trigger_kind": "once", "run_at": "tomorrow"}, "invalid_run_at"),
+        ({"trigger_kind": "once", "run_at": 366 * 86_400.0}, "invalid_run_at"),
+    ],
+)
+def test_save_and_the_preview_refuse_exactly_the_same_triggers(
+    overrides: dict[str, Any], code: str
+) -> None:
+    """One validator for a trigger, so the editor's preview never contradicts Save."""
+    body = base_body(**overrides)
+    with pytest.raises(ScheduleError) as preview:
+        parse_trigger(body, action="spawn", now=0.0)
+    with pytest.raises(ScheduleError) as save:
+        parse_spec(body, now=0.0)
+    assert preview.value.code == save.value.code == code
+    assert preview.value.fields == save.value.fields
+    assert str(preview.value) == str(save.value)
+
+
+def test_the_trigger_ignores_every_field_it_does_not_read() -> None:
+    """A blank name or prompt, or a spawn-only field, is Save's business and not the preview's."""
+    body = base_body(label="", prompt="", backend="shell", daily_run_cap=-1, timezone=NY)
+    trigger = parse_trigger(body, action="spawn", now=0.0)
+    assert trigger == Trigger(trigger_kind="cron", cron="0 3 * * *", timezone=NY)
+    with pytest.raises(ScheduleError):
+        parse_spec(body, now=0.0)
+    # And what Save stores is exactly what the preview evaluated.
+    spec = parse_spec(base_body(timezone=NY), now=0.0)
+    assert (spec.trigger_kind, spec.cron, spec.interval_seconds, spec.run_at, spec.timezone) == (
+        trigger.trigger_kind,
+        trigger.cron,
+        trigger.interval_seconds,
+        trigger.run_at,
+        trigger.timezone,
+    )
+    assert next_occurrence(trigger, 0.0) == next_occurrence(spec, 0.0)
+
+
+def test_a_resume_parks_a_once_three_weeks_ahead_and_a_spawn_a_year() -> None:
+    body = base_body(trigger_kind="once", run_at=30 * 86_400.0)
+    assert parse_trigger(body, action="spawn", now=0.0).run_at == 30 * 86_400.0
+    with pytest.raises(ScheduleError) as resume:
+        parse_trigger(body, action="resume", now=0.0)
+    assert resume.value.code == "invalid_run_at"
+    assert "21-day" in str(resume.value)
+
+
+def test_an_unknown_action_is_refused_before_the_trigger_is_read() -> None:
+    with pytest.raises(ScheduleError) as exc:
+        parse_action({"action": "delete"})
+    assert exc.value.code == "invalid_action"
+    assert parse_action({}) == "spawn"
 
 
 def test_interval_waits_a_full_interval_rather_than_firing_on_save() -> None:

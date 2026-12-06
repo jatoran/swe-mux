@@ -574,7 +574,9 @@ function ScheduleEditor({ draft, onDraft, profiles, busy, error, projectName, on
 
   // The preview is the whole reason a cron field is usable. Debounced because it
   // runs while the expression is still half-typed, and a half-typed expression is
-  // the normal state of the field.
+  // the normal state of the field. The deps are exactly what the daemon's preview
+  // reads - the trigger, plus the action for a resume's shorter `once` horizon - so
+  // an error it shows is always about the current trigger and clears when that does.
   useEffect(() => {
     let cancelled = false
     const timer = setTimeout(async () => {
@@ -590,7 +592,7 @@ function ScheduleEditor({ draft, onDraft, profiles, busy, error, projectName, on
       }
     }, 250)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [draft.trigger_kind, draft.cron, draft.interval_minutes, draft.run_at_local, draft.timezone])
+  }, [draft.action, draft.trigger_kind, draft.cron, draft.interval_minutes, draft.run_at_local, draft.timezone])
 
   const profilesForBackend = profiles.filter(profile => (profile.backend || 'shell') === draft.backend)
 

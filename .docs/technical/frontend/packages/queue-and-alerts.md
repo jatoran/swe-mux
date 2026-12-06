@@ -107,6 +107,7 @@ Three things the surface never does:
 
 - It never computes a fire time.
   Cron plus timezone plus DST has one implementation, in the daemon, and the editor previews through `POST /api/schedules/preview`.
+  The preview effect's dependencies are exactly the fields the daemon's preview reads - the trigger and `action` - so an error it shows always belongs to the current trigger.
 - It never recomputes whether a cut point is legal.
   The daemon has read the transcript; a browser copy would drift and arm a fork that fails nightly.
 - It never renders a schedule that cannot fire as if it can.

@@ -55,6 +55,9 @@ The tab is the narrowest column in the app, so a folded row is two lines and eve
   It removes the run history with the schedule and cannot be undone, so the first press only asks, and folding the row drops the question.
 - **The editor** leads with what, when and which agent, and folds the rest (timezone, end date, session name, overlap, catch-up, daily cap, follow-up messages) under More options.
   The fold counts the options that are set (`schedules.advancedOptionsSet`) and opens by itself when any is, because an option that is set and out of sight is how a schedule surprises its author.
+- **The trigger's preview** under the trigger field shows the next fire times, or the trigger's own error, from `POST /api/schedules/preview`.
+  It is re-asked only when the trigger or the action changes, and the daemon reads only those (`schedules.parse_trigger`), so a blank name or prompt never fails it and an error it shows clears when the trigger is fixed.
+  An error in any other field is Save's to report.
 - **There is no refresh button.**
   The tab re-reads every 30 seconds and whenever a `schedule_changed` or `schedule_fired` event arrives.
 - **The tab's rail button badges how many schedules the active Project has active** (`drawerTabBadge`, `frontend/src/drawerTabs.ts`), on the drawer's tab strips and the collapsed desktop launcher alike.
@@ -86,6 +89,10 @@ The **opt-in** is portable and is inert on its own: a clone inherits permission 
 - `interval`: every N seconds, from 5 minutes to 90 days, anchored on the previous fire.
   A new interval schedule waits a full interval rather than firing on save, because pressing Save is not a request to start an agent this second.
 - `once`: one absolute instant, within a one-year horizon. It disables itself after firing.
+
+A trigger has one validator, `parse_trigger`, which reads `trigger_kind`, `timezone`, the one field that kind uses, and the action - because a resume's `once` horizon is 21 days rather than a year ("End dates").
+`parse_spec` validates a definition's trigger through it, and the editor's preview calls it alone, so the preview and Save refuse exactly the same triggers with the same code.
+`Trigger` and `ScheduleSpec` both satisfy `TriggerFields`, which is all that `next_occurrence`, `first_occurrence` and `fires_per_day` read.
 
 A cron schedule means a **local wall-clock** time, which is not a fixed number of seconds from the last one.
 Every candidate is therefore built as local wall time and converted to an instant at the last moment, through one small abstraction with two implementations: a named IANA zone, or this host's own local time.
@@ -345,7 +352,7 @@ How the message is armed follows the receiver-side consent rule (`agent-messagin
 - It does not end the session it started or reopened. Scheduled agent runs are interactive panes, because `completion_mode: one_shot` is shell-only, so each schedule's overlap policy is the bound rather than an automatic teardown.
 - It does not cap live scheduled sessions across the install, or limit an agent's schedule beyond what a person's is limited to ("What bounds live sessions", "Limits that were removed").
 - It does not let an agent schedule outside its target Project's grant. A model may write a schedule only through `mux.request_schedule`, under `schedule_grant`; there is no other agent path to a schedule that the daemon recognises.
-- It does not compute a fire time in the browser. The editor previews through `POST /api/schedules/preview` so that what a user is shown before saving comes from the code that will fire it.
+- It does not compute a fire time in the browser. The editor previews through `POST /api/schedules/preview` so that what a user is shown before saving comes from the code that will fire it, validated by the same `parse_trigger` Save uses.
 - It does not run a repository-provided command. A schedule seeds an agent prompt; executing repository content stays behind Project Action trust.
 - It does not fork a conversation to get around a refusal. A conversation somebody else is holding is skipped, because forking would silently produce a *second* conversation where the author asked to return to one. Forking is a target kind the author chooses, never a fallback.
 - It does not arm its own messages. A `rule`-authored prompt obeys the auto-delivery gate like every other one.

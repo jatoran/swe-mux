@@ -298,6 +298,101 @@ async def test_preview_answers_the_next_fire_times(app_and_spawns) -> None:  # t
         assert payload["next_fires"][0] > payload["now"]
 
 
+async def test_preview_answers_while_the_name_and_prompt_are_still_blank(  # type: ignore[no-untyped-def]
+    app_and_spawns,
+) -> None:
+    """A new schedule's editor previews before anything but the trigger is written.
+
+    The editor re-asks only when the trigger changes, so a field outside it that failed
+    the preview would leave "label is required" standing under the cron field however
+    much of the name was then typed.
+    """
+    app, _ = app_and_spawns
+    unfinished = definition(label="", prompt="", backend="", timezone="UTC")
+    async with TestClient(TestServer(app)) as client:
+        preview = await client.post("/api/schedules/preview", json=unfinished)
+        assert preview.status == 200
+        payload = await preview.json()
+        assert len(payload["next_fires"]) == 5
+        assert payload["next_fires"][1] - payload["next_fires"][0] == 86_400
+        # Save still holds the whole definition to account; the preview is only
+        # narrower about what it answers, never about what makes a trigger legal.
+        saved = await client.post("/api/projects/p1/schedules", json=unfinished)
+        assert saved.status == 400
+        assert (await saved.json())["fields"] == {"label": "is required"}
+
+
+@pytest.mark.parametrize(
+    ("trigger", "code", "fields"),
+    [
+        ({"cron": "0 3 * *"}, "invalid_cron", {"cron": "five fields required"}),
+        ({"timezone": "Mars/Olympus"}, "invalid_timezone", None),
+        (
+            {"trigger_kind": "interval", "interval_seconds": 60},
+            "invalid_interval",
+            {"interval_seconds": "outside the allowed range"},
+        ),
+        (
+            {"trigger_kind": "once", "run_at": time.time() + 400 * 86_400},
+            "invalid_run_at",
+            {"run_at": "too far in the future"},
+        ),
+    ],
+    ids=["cron", "timezone", "interval", "once_horizon"],
+)
+async def test_preview_refuses_a_bad_trigger_with_the_code_save_uses(  # type: ignore[no-untyped-def]
+    app_and_spawns, trigger: dict[str, Any], code: str, fields: dict[str, str] | None
+) -> None:
+    app, _ = app_and_spawns
+    async with TestClient(TestServer(app)) as client:
+        # A blank name alongside the bad trigger: the trigger is what the preview reports.
+        preview = await client.post(
+            "/api/schedules/preview", json=definition(label="", **trigger)
+        )
+        assert preview.status == 400
+        refused = await preview.json()
+        assert refused["code"] == code
+        if fields is not None:
+            assert refused["fields"] == fields
+        saved = await client.post("/api/projects/p1/schedules", json=definition(**trigger))
+        assert saved.status == 400
+        assert (await saved.json())["code"] == code
+
+
+async def test_preview_applies_a_resumes_shorter_once_horizon(app_and_spawns) -> None:  # type: ignore[no-untyped-def]
+    """A `once` resume may be parked 21 days ahead, a spawn a year; the preview knows which."""
+    app, _ = app_and_spawns
+    in_a_month = time.time() + 30 * 86_400
+    async with TestClient(TestServer(app)) as client:
+        spawn = await client.post(
+            "/api/schedules/preview",
+            json={"trigger_kind": "once", "run_at": in_a_month, "label": "", "prompt": ""},
+        )
+        assert spawn.status == 200
+        assert (await spawn.json())["next_fires"] == [in_a_month]
+        # No target yet either: what a resume reopens is not part of when it fires.
+        resume = await client.post(
+            "/api/schedules/preview",
+            json={"action": "resume", "trigger_kind": "once", "run_at": in_a_month},
+        )
+        assert resume.status == 400
+        refused = await resume.json()
+        assert refused["code"] == "invalid_run_at"
+        assert "21-day" in refused["error"]
+
+
+async def test_preview_of_a_once_already_past_never_fires(app_and_spawns) -> None:  # type: ignore[no-untyped-def]
+    app, _ = app_and_spawns
+    async with TestClient(TestServer(app)) as client:
+        payload = await (
+            await client.post(
+                "/api/schedules/preview",
+                json={"trigger_kind": "once", "run_at": time.time() - 3_600},
+            )
+        ).json()
+        assert payload["next_fires"] == []
+
+
 async def test_unknown_schedule_is_a_404(app_and_spawns) -> None:  # type: ignore[no-untyped-def]
     app, _ = app_and_spawns
     async with TestClient(TestServer(app)) as client:

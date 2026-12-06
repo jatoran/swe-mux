@@ -375,6 +375,50 @@ def next_cron_fire(expression: CronExpression, after: float, wall: _Wall) -> flo
     return None
 
 
+# -------------------------------------------------------------- the trigger
+
+
+class TriggerFields(Protocol):
+    """The five fields that decide when a schedule fires, and nothing else.
+
+    `Trigger` and `ScheduleSpec` both carry them, which is what lets the fire-time
+    arithmetic (`next_occurrence`, `first_occurrence`, `fires_per_day`) answer for an
+    unsaved trigger exactly as it answers for a stored schedule.
+    """
+
+    @property
+    def trigger_kind(self) -> TriggerKind: ...
+
+    @property
+    def cron(self) -> str: ...
+
+    @property
+    def interval_seconds(self) -> float | None: ...
+
+    @property
+    def run_at(self) -> float | None: ...
+
+    @property
+    def timezone(self) -> str: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Trigger:
+    """A validated trigger on its own: what the editor's preview evaluates.
+
+    Produced by `parse_trigger`, which `parse_spec` also validates a trigger through,
+    so a preview and a Save cannot disagree about whether a trigger is legal - and a
+    field the trigger never reads (a name or a prompt still being typed, a backend)
+    cannot fail a preview of when it fires.
+    """
+
+    trigger_kind: TriggerKind = "cron"
+    cron: str = ""
+    interval_seconds: float | None = None
+    run_at: float | None = None
+    timezone: str = ""
+
+
 # ----------------------------------------------------------------- the spec
 
 
@@ -632,12 +676,33 @@ def _parse_target(body: dict[str, Any], *, resuming: bool) -> _Target:
     )
 
 
-def parse_spec(body: dict[str, Any], *, now: float | None = None) -> ScheduleSpec:
-    """Validate a request body into a `ScheduleSpec`.
+def parse_action(body: dict[str, Any]) -> ScheduleAction:
+    """Validate which of the two things a schedule does; ``spawn`` when absent."""
+    action = str(body.get("action") or "spawn").strip()
+    if action not in SCHEDULE_ACTIONS:
+        raise ScheduleError(
+            "invalid_action",
+            f"action must be one of {', '.join(SCHEDULE_ACTIONS)}",
+            fields={"action": "unknown action"},
+        )
+    return action  # type: ignore[return-value]
 
-    Every bound is enforced here rather than at the store, so the HTTP surface,
-    the run-now path, and any future CLI share one definition of a legal
-    schedule.
+
+def parse_trigger(
+    body: dict[str, Any], *, action: ScheduleAction, now: float | None = None
+) -> Trigger:
+    """Validate the part of a definition that decides when it fires.
+
+    Reads ``trigger_kind``, ``timezone`` and the one field that kind uses (``cron``,
+    ``interval_seconds`` or ``run_at``), and nothing else. `parse_spec` validates a
+    trigger through this function, and the editor's preview calls it on its own, so
+    the two share one definition of a legal trigger: a trigger Save would refuse is
+    refused by the preview with the same code, and a definition whose name or prompt is
+    still blank still previews.
+
+    ``action`` is the one input from outside the trigger, because it decides how far
+    ahead a ``once`` may be parked: a resume gets `MAX_RESUME_ONCE_HORIZON_SECONDS`, a
+    spawn `MAX_ONCE_HORIZON_SECONDS`.
     """
     moment = time.time() if now is None else now
     kind = str(body.get("trigger_kind") or "cron").strip()
@@ -647,62 +712,9 @@ def parse_spec(body: dict[str, Any], *, now: float | None = None) -> ScheduleSpe
             f"trigger_kind must be one of {', '.join(TRIGGER_KINDS)}",
             fields={"trigger_kind": "unknown trigger"},
         )
-    action = str(body.get("action") or "spawn").strip()
-    if action not in SCHEDULE_ACTIONS:
-        raise ScheduleError(
-            "invalid_action",
-            f"action must be one of {', '.join(SCHEDULE_ACTIONS)}",
-            fields={"action": "unknown action"},
-        )
-    resuming = action == "resume"
-    overlap = str(body.get("overlap") or "skip").strip()
-    if overlap not in OVERLAP_POLICIES:
-        raise ScheduleError(
-            "invalid_overlap",
-            "overlap must be skip or allow",
-            fields={"overlap": "must be skip or allow"},
-        )
-    if resuming and overlap != "skip":
-        # Not ignored quietly: a CLI opens a conversation once and answers a second
-        # opener by exiting, so "start another session" is not a policy a resume can
-        # have. Saying so at write time beats a nightly `conversation_live` skip the
-        # author reads as a bug in the schedule.
-        raise ScheduleError(
-            "invalid_overlap",
-            "a conversation can only be open once, so a resume always skips an "
-            "overlapping run",
-            fields={"overlap": "must be skip for a resume"},
-        )
     timezone = _text(body.get("timezone"), "timezone", 64, required=False)
     resolve_wall(timezone)
-    backend = _text(body.get("backend"), "backend", 40, required=False)
-    if backend and not is_agent_harness(backend):
-        raise ScheduleError(
-            "invalid_backend",
-            "a scheduled run starts an agent; backend must be a registered harness",
-            fields={"backend": "must be a registered agent harness"},
-        )
-    target = _parse_target(body, resuming=resuming)
-    if resuming:
-        # Refused rather than ignored. A resume runs the harness the conversation
-        # belongs to, in the Project root the conversation resolves from, with
-        # `--resume <id>` as its argv; a backend, a launch profile or a working
-        # directory here is a second answer to a question the history row and the
-        # adapter already settle, and accepting one silently would make the editor
-        # offer control it does not have.
-        for name, value in (
-            ("backend", backend),
-            ("profile_id", body.get("profile_id")),
-            ("cwd", body.get("cwd")),
-            ("model", body.get("model")),
-        ):
-            if str(value or "").strip():
-                raise ScheduleError(
-                    f"invalid_{name}",
-                    "a resume reopens a conversation whose harness, arguments and "
-                    "working directory the history row already fixes",
-                    fields={name: "cannot be set on a resume"},
-                )
+    resuming = action == "resume"
     cron = ""
     interval: float | None = None
     run_at: float | None = None
@@ -746,6 +758,73 @@ def parse_spec(body: dict[str, Any], *, now: float | None = None) -> ScheduleSpe
                 ),
                 fields={"run_at": "too far in the future"},
             )
+    return Trigger(
+        trigger_kind=kind,  # type: ignore[arg-type]
+        cron=cron,
+        interval_seconds=interval,
+        run_at=run_at,
+        timezone=timezone,
+    )
+
+
+def parse_spec(body: dict[str, Any], *, now: float | None = None) -> ScheduleSpec:
+    """Validate a request body into a `ScheduleSpec`.
+
+    Every bound is enforced here rather than at the store, so the HTTP surface,
+    the run-now path, and any future CLI share one definition of a legal
+    schedule. The trigger is validated by `parse_trigger`, which the editor's
+    preview also calls, so the two cannot disagree about a trigger.
+    """
+    moment = time.time() if now is None else now
+    action = parse_action(body)
+    trigger = parse_trigger(body, action=action, now=moment)
+    resuming = action == "resume"
+    overlap = str(body.get("overlap") or "skip").strip()
+    if overlap not in OVERLAP_POLICIES:
+        raise ScheduleError(
+            "invalid_overlap",
+            "overlap must be skip or allow",
+            fields={"overlap": "must be skip or allow"},
+        )
+    if resuming and overlap != "skip":
+        # Not ignored quietly: a CLI opens a conversation once and answers a second
+        # opener by exiting, so "start another session" is not a policy a resume can
+        # have. Saying so at write time beats a nightly `conversation_live` skip the
+        # author reads as a bug in the schedule.
+        raise ScheduleError(
+            "invalid_overlap",
+            "a conversation can only be open once, so a resume always skips an "
+            "overlapping run",
+            fields={"overlap": "must be skip for a resume"},
+        )
+    backend = _text(body.get("backend"), "backend", 40, required=False)
+    if backend and not is_agent_harness(backend):
+        raise ScheduleError(
+            "invalid_backend",
+            "a scheduled run starts an agent; backend must be a registered harness",
+            fields={"backend": "must be a registered agent harness"},
+        )
+    target = _parse_target(body, resuming=resuming)
+    if resuming:
+        # Refused rather than ignored. A resume runs the harness the conversation
+        # belongs to, in the Project root the conversation resolves from, with
+        # `--resume <id>` as its argv; a backend, a launch profile or a working
+        # directory here is a second answer to a question the history row and the
+        # adapter already settle, and accepting one silently would make the editor
+        # offer control it does not have.
+        for name, value in (
+            ("backend", backend),
+            ("profile_id", body.get("profile_id")),
+            ("cwd", body.get("cwd")),
+            ("model", body.get("model")),
+        ):
+            if str(value or "").strip():
+                raise ScheduleError(
+                    f"invalid_{name}",
+                    "a resume reopens a conversation whose harness, arguments and "
+                    "working directory the history row already fixes",
+                    fields={name: "cannot be set on a resume"},
+                )
     cap = body.get("daily_run_cap", 0) or 0
     if not isinstance(cap, int) or isinstance(cap, bool) or cap < 0 or cap > 500:
         raise ScheduleError(
@@ -769,15 +848,15 @@ def parse_spec(body: dict[str, Any], *, now: float | None = None) -> ScheduleSpe
             "when_live only applies to a resume; a spawn always opens a new conversation",
             fields={"when_live": "only applies to a resume"},
         )
-    expires_at = _parse_expiry(body.get("expires_at"), moment=moment, run_at=run_at)
+    expires_at = _parse_expiry(body.get("expires_at"), moment=moment, run_at=trigger.run_at)
     return ScheduleSpec(
         label=_text(body.get("label"), "label", MAX_LABEL_CHARS),
         prompt=_text(body.get("prompt"), "prompt", MAX_PROMPT_CHARS),
-        trigger_kind=kind,  # type: ignore[arg-type]
-        cron=cron,
-        interval_seconds=interval,
-        run_at=run_at,
-        timezone=timezone,
+        trigger_kind=trigger.trigger_kind,
+        cron=trigger.cron,
+        interval_seconds=trigger.interval_seconds,
+        run_at=trigger.run_at,
+        timezone=trigger.timezone,
         catch_up=bool(body.get("catch_up")),
         overlap=overlap,  # type: ignore[arg-type]
         backend=backend,
@@ -788,7 +867,7 @@ def parse_spec(body: dict[str, Any], *, now: float | None = None) -> ScheduleSpe
         ),
         daily_run_cap=int(cap),
         follow_ups=parse_follow_ups(body.get("follow_ups")),
-        action=action,  # type: ignore[arg-type]
+        action=action,
         target_run_id=target.run_id,
         target_kind=target.kind,
         target_cut_message_id=target.cut_message_id,
@@ -837,7 +916,7 @@ def _parse_expiry(raw: Any, *, moment: float, run_at: float | None) -> float | N
     return value
 
 
-def fires_per_day(spec: ScheduleSpec, *, now: float) -> int:
+def fires_per_day(spec: TriggerFields, *, now: float) -> int:
     """The most times this trigger fires inside any rolling 24 hours.
 
     Measured, not estimated: the cron case walks the real occurrences the scheduler
@@ -929,7 +1008,7 @@ def agent_schedule_verdict(level: str, *, opted_in: bool) -> AgentScheduleVerdic
     )
 
 
-def next_occurrence(spec: ScheduleSpec, after: float) -> float | None:
+def next_occurrence(spec: TriggerFields, after: float) -> float | None:
     """The next instant this schedule should fire, strictly after `after`.
 
     Returns ``None`` when there is no next instant: a ``once`` schedule whose
@@ -946,7 +1025,7 @@ def next_occurrence(spec: ScheduleSpec, after: float) -> float | None:
     return next_cron_fire(parse_cron(spec.cron), after, resolve_wall(spec.timezone))
 
 
-def first_occurrence(spec: ScheduleSpec, *, now: float) -> float | None:
+def first_occurrence(spec: TriggerFields, *, now: float) -> float | None:
     """The first fire for a newly written schedule.
 
     An ``interval`` schedule waits a full interval rather than firing on save:
