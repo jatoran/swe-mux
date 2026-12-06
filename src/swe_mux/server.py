@@ -545,10 +545,17 @@ async def error_middleware(request: web.Request, handler: Handler) -> web.Stream
         return json_response({"error": ui_message("server.5b8c08901d")}, 500)
 
 
+# Files whose name never changes while their content does, so a browser must ask every time.
+# The document names content-addressed assets and carries the UI build identity, so a stale
+# copy boots an old UI after a redeploy. The manifest is what Android reads to mint the
+# installed app, and without a policy it was heuristically cached: on 2026-12-06 a phone
+# reinstalled the app 4 minutes after the scope moved to `/app/` without fetching it at all,
+# and minted the old root scope from its cache.
+_REVALIDATED_PATHS = frozenset({APP_PATH, "/manifest.webmanifest", "/sw.js"})
+
+
 def _apply_static_cache_headers(response: web.StreamResponse, request: web.Request) -> None:
-    if request.path == APP_PATH:
-        # The document names content-addressed assets and carries the UI build identity.
-        # Revalidate it on every open/reload so a post-redeploy browser cannot boot stale HTML.
+    if request.path in _REVALIDATED_PATHS:
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
     elif request.path.startswith("/assets/"):
         response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")

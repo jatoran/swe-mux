@@ -63,6 +63,14 @@ def test_static_cache_policy_revalidates_html_and_immutably_caches_assets() -> N
     )
     assert document.headers["Cache-Control"] == "no-cache, must-revalidate"
 
+    # Android mints the installed app from the manifest, so a cached one installs a stale scope.
+    for path in ("/manifest.webmanifest", "/sw.js"):
+        fixed_name = web.Response()
+        server._apply_static_cache_headers(  # type: ignore[arg-type]
+            fixed_name, SimpleNamespace(path=path)
+        )
+        assert fixed_name.headers["Cache-Control"] == "no-cache, must-revalidate", path
+
     asset = web.Response()
     server._apply_static_cache_headers(  # type: ignore[arg-type]
         asset, SimpleNamespace(path="/assets/index-content.js")
