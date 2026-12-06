@@ -107,6 +107,9 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 - **Resume later and a prompt template's fields now stay open in the side panel.**
   In a browser that had never opened Notes for the Project, choosing Resume later, or picking a prompt template with fields from Prompts, opened the side panel on the right tab and then switched it to the Scratchpad a moment later, so the schedule draft or the fields to fill were hidden.
   The panel now stays where it was sent.
+- **Clicking a `localhost` link to a dev server now previews the server, even when it listens only on IPv6.**
+  Vite on Windows, among others, serves `localhost` on `::1` alone, and the preview always looked on `127.0.0.1`, so the link opened a blank page.
+  The preview now opens on whichever loopback address the server actually answers on.
 - **All projects in the Schedule tab now stays selected.**
   Choosing it snapped straight back to the current Project, so schedules in other Projects could not be listed together.
 - **Long-pressing on a phone can no longer press a menu row by itself.**

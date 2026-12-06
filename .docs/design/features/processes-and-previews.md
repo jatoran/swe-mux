@@ -439,7 +439,8 @@ and differs where § Static document previews says it does.
 
 - Registrations identify one endpoint within a canonical Project and record the live session
   that actually owns its listener. The URL must use literal
-  `127.0.0.1` or `::1`, contain no credentials (a query or fragment belongs to the page,
+  `127.0.0.1` or `::1`, or `localhost`, which is resolved to one of them before anything is
+  matched, recorded or dialed; it must contain no credentials (a query or fragment belongs to the page,
   `entry`, and never reaches the proxied origin), and either match the host
   and port of a listener owned by some session in that Project or carry explicit user approval.
   Clicking a URL printed by another session therefore attributes the Preview to the listener
@@ -480,9 +481,17 @@ and differs where § Static document previews says it does.
   With `scope: "/"` until 2026-12-06, External's `window.open` was captured back into a second, chrome-less copy of swe-mux with no address bar and no way to reach the browser.
   A preview on another port of the same host would not have escaped, because the filter ignores ports; only a path outside the scope or another host does.
 - Clicking a loopback HTTP(S) URL rendered in a terminal registers/activates it as an integrated
-  Preview with explicit user approval. `localhost`, `0.0.0.0`, and wildcard IPv6 links normalize
+  Preview with explicit user approval. `0.0.0.0` and wildcard IPv6 links normalize
   to literal loopback; non-loopback links retain ordinary external-browser behavior. Reopening
   the same Project endpoint reuses its registration.
+- **`localhost` is a name for either loopback family, and the daemon resolves it** (`PreviewRegistry.register`, `LOCALHOST_PREVIEW_HOSTS`).
+  The browser sends the name unchanged, because only the daemon knows which address the server is bound on.
+  Resolution order:
+  1. A listener in the Project on that port, at `127.0.0.1` or `::1`, attributes the Preview to its session; a server bound on both resolves to `127.0.0.1`.
+  2. With no such listener and explicit approval, the first of `127.0.0.1` then `::1` to accept a TCP connection, for a server swe-mux does not own (WSL, Docker, started elsewhere).
+  3. Otherwise `127.0.0.1`.
+  - A literal `127.0.0.1` or `::1` link names one address and is never moved to the other family.
+  - The failure this prevents: Vite on Windows binds `localhost` as `::1` only, so a link rewritten to `127.0.0.1` in the browser registered a Preview of an address nothing listened on, and the pane opened blank.
 - **Both link kinds route there.** Plain-text URLs are matched by the web-links addon; an
   OSC 8 hyperlink carries its destination out of band and renders as a label, so xterm's
   `linkHandler` resolves through the same handler. Without it a server announced only as a

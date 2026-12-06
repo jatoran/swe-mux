@@ -104,6 +104,15 @@ LISTENER_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 # exits, a new one binds) invalidates it immediately regardless.
 PORT_CONFLICT_RECHECK_SECONDS = 15.0
 PORT_CONFLICT_CONNECT_TIMEOUT_SECONDS = 0.5
+# `localhost` is a name, not an address, and it names both loopback families: a
+# browser handed `http://localhost:5173/` tries ::1 and 127.0.0.1 and uses whichever
+# answers. A preview dials one literal address, so a link naming `localhost` is
+# resolved to the one actually serving that port, in this order of preference. The
+# order breaks a tie (a server bound on both) and is the answer when nothing is found,
+# which is what every `localhost` link resolved to before (2026-12-06): Vite on
+# Windows binds `localhost` as ::1 only, so its printed link became a preview of
+# 127.0.0.1, where nothing listens, and opened blank.
+LOCALHOST_PREVIEW_HOSTS = ("127.0.0.1", "::1")
 # A listener's command line as a port conflict reports it. Enough to recognise a
 # server by its program and arguments without shipping a whole environment dump.
 PORT_CONFLICT_COMMAND_CHARS = 400
@@ -197,6 +206,20 @@ def _server_side_pid(host: str, port: int, client_port: int) -> int | None:
         ):
             return int(row.pid)
     return None
+
+
+async def loopback_accepts(host: str, port: int) -> bool:
+    """Whether ``host:port`` accepts a TCP connection. Nothing is sent."""
+    try:
+        _, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port), PORT_CONFLICT_CONNECT_TIMEOUT_SECONDS
+        )
+    except (OSError, TimeoutError):
+        return False
+    writer.close()
+    with suppress(OSError, ConnectionError):
+        await writer.wait_closed()
+    return True
 
 
 async def probe_listener_answerer(host: str, port: int) -> int | None:
@@ -2922,6 +2945,7 @@ class PreviewRegistry:
         store: PreviewStore | None = None,
         reserved_ports: Callable[[], Collection[int]] | None = None,
         pages: PreviewPages | None = None,
+        accepts: Callable[[str, int], Awaitable[bool]] | None = None,
     ) -> None:
         self.inspector = inspector
         self.sessions = sessions
@@ -2932,6 +2956,9 @@ class PreviewRegistry:
         self.pages = pages or PreviewPages()
         self._listener_seen: dict[str, float] = {}
         self._preview_probe = preview_probe or probe_browser_preview
+        # Which loopback address answers a `localhost` link no session's listener
+        # explains; injectable because a test host may have no IPv6 loopback.
+        self._accepts = accepts or loopback_accepts
         self._preview_probe_state: dict[str, tuple[str, int, float]] = {}
         # preview id -> (listening pids, answering pid) last logged as a shared port,
         # so the warning fires when a conflict appears or changes rather than per poll.
@@ -3480,7 +3507,10 @@ class PreviewRegistry:
         host = parsed.hostname or ""
         if parsed.scheme not in {"http", "https"}:
             raise ValueError(ui_message("processes.33448ef69e"))
-        if host not in PREVIEW_LOOPBACK_HOSTS:
+        # `localhost` is accepted here and nowhere further in: it is resolved below
+        # to one literal loopback address before anything is matched, recorded or
+        # dialed. See LOCALHOST_PREVIEW_HOSTS.
+        if host not in PREVIEW_LOOPBACK_HOSTS and host != "localhost":
             raise ValueError(ui_message("processes.7d92599cf8"))
         if parsed.username or parsed.password:
             raise ValueError(ui_message("processes.39b46288ce"))
@@ -3517,9 +3547,6 @@ class PreviewRegistry:
             raise PreviewDestinationReserved(
                 f"{host}:{port} is swe-mux itself, not a development server"
             )
-        # The origin is the proxy base and the path is only where the pane opens;
-        # see `PreviewRegistration.entry` for what folding the two together broke.
-        normalized_url = _origin_url(parsed.scheme, host, port)
         # A path below the root always names a page. A bare root names one only when
         # the caller says the URL is a link the user followed: selecting a server in
         # Processes sends its root too, and that must not undo the page they opened.
@@ -3531,6 +3558,8 @@ class PreviewRegistry:
         # Force one coherent process sample, then attribute this endpoint across the
         # whole Project. A frontend terminal often prints its backend URL; the URL
         # still belongs to the backend session, not whichever terminal was clicked.
+        named_host = host
+        candidates = LOCALHOST_PREVIEW_HOSTS if host == "localhost" else (host,)
         owner = None
         owner_command = ""
         project_sessions = [
@@ -3541,23 +3570,44 @@ class PreviewRegistry:
         project_sessions.sort(key=lambda candidate: candidate.record.id != session.record.id)
         for index, candidate in enumerate(project_sessions):
             snapshot = await self.inspector.snapshot(candidate.record.id, force=index == 0)
-            listening = next(
-                (
-                    process
-                    for process in snapshot["processes"]
-                    for listener in process["listeners"]
-                    if listener["port"] == port
-                    and listener.get("host") == host
-                    and listener.get("loopback") is True
-                ),
-                None,
-            )
-            if listening is not None:
+            bound: dict[str, dict[str, Any]] = {}
+            for process in snapshot["processes"]:
+                for listener in process["listeners"]:
+                    if (
+                        listener["port"] == port
+                        and listener.get("loopback") is True
+                        and listener.get("host") in candidates
+                    ):
+                        bound.setdefault(str(listener["host"]), process)
+            chosen = next((address for address in candidates if address in bound), None)
+            if chosen is not None:
                 owner = candidate
-                owner_command = str(listening.get("command") or "")
+                owner_command = str(bound[chosen].get("command") or "")
+                host = chosen
                 break
         if owner is None and not approved:
             raise ValueError(ui_message("processes.7a2477fdc4"))
+        if named_host == "localhost":
+            resolved_by = "listener"
+            if owner is None:
+                # Nothing this Project owns explains the port (a server in WSL, in
+                # Docker, or started outside swe-mux), so ask the port itself.
+                resolved_by = "default"
+                host = candidates[0]
+                for address in candidates:
+                    if await self._accepts(address, port):
+                        host, resolved_by = address, "connect"
+                        break
+            log.info(
+                "preview localhost resolved session_id=%s port=%d host=%s via=%s",
+                session.record.id,
+                port,
+                host,
+                resolved_by,
+            )
+        # The origin is the proxy base and the path is only where the pane opens;
+        # see `PreviewRegistration.entry` for what folding the two together broke.
+        normalized_url = _origin_url(parsed.scheme, host, port)
         if owner is not None:
             return self._record_detected(
                 owner,

@@ -156,7 +156,10 @@ async def test_preview_registration_requires_loopback_and_session_listener() -> 
     with pytest.raises(ValueError, match="loopback"):
         await registry.register("session-a", "https://example.com/")
     with pytest.raises(ValueError, match="literal loopback"):
-        await registry.register("session-a", "http://localhost:4321/")
+        await registry.register("session-a", "http://devbox:4321/")
+    # `localhost` is the one name allowed, resolved to the address its listener is on
+    # (see test_preview_localhost.py), so it is the same preview, not a second one.
+    assert await registry.register("session-a", "http://localhost:4321/") is item
     with pytest.raises(ValueError, match="credentials"):
         await registry.register("session-a", "http://user:pass@127.0.0.1:4321/")
     # A query is part of the page the link names, never of the proxied origin.

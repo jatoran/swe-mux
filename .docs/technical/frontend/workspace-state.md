@@ -391,7 +391,7 @@ handler stayed API-free.
 - `frontend/test/renderer/terminal-webgl.spec.ts`: browser-level WebGL hidden-pane stability and
   DOM same-grid renderer-dimension repair; the latter proves `fit()` leaves a stale half-size
   surface untouched and `reflowVisibleTerminalRenderer` restores it.
-- `frontend/test/previewLinks.test.ts`: loopback-only terminal link normalization.
+- `frontend/test/previewLinks.test.ts`: loopback-only terminal link normalization; `localhost` stays a name for the daemon to resolve.
 - `frontend/test/sessionKills.test.ts`: tombstone filtering and TTL expiry, 404-means-removed, and
   every branch of the post-kill focus choice (unfocused kill, recency over layout order, the
   vacated pane outranking a more recent session elsewhere, a dead entry in the stack being
