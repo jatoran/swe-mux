@@ -28,7 +28,7 @@ test('the tab opens with no field, and + is the way in', async ({ page }) => {
   // Nothing to type into until something is asked for: the permanent composer is gone.
   await expect(page.locator('.queue-pane textarea')).toHaveCount(0)
   await expect(page.locator('.queue-new')).toBeVisible()
-  await expect(page.locator('.queue-empty-note')).toContainText('nothing is ever delivered on a timer')
+  await expect(page.locator('.queue-empty-note')).toContainText('while auto is on')
 
   await page.locator('.queue-new').click()
   const field = page.locator('.queue-edit-field')

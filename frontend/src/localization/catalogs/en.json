@@ -3881,7 +3881,7 @@
   "QueuePane.9d27c6fbd8": "Recorded. Auto-delivery is paused and the proving period restarted.",
   "QueuePane.9e8dd48d9f": "idle {value1} min",
   "QueuePane.a254c3daa3": "mid-turn",
-  "QueuePane.a269959dae": "Nothing queued. A message saves as you type and waits for your explicit “Send now” — nothing is ever delivered on a timer.",
+  "QueuePane.a269959dae": "Nothing queued. A message saves as you type. “Send now” delivers it; an armed message is delivered by swe-mux once the agent is idle, while auto is on.",
   "QueuePane.a2d0c4fa53": "Queued message text",
   "QueuePane.a624284888": "Stop asking for mid-turn delivery; wait for the agent to be idle",
   "QueuePane.a74defd9b5": "Ask for this message to land in a turn that is already running, when the readiness tracker says it is safe. Off, it waits for the agent to be idle like every message before the mode existed.",
