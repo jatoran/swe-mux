@@ -88,7 +88,7 @@ def test_the_link_forms_round_trip() -> None:
     assert parse_session_link(session_link_url(link)) == link
     assert parse_session_link(session_link_url(SessionLink(SESSION))) == SessionLink(SESSION)
     assert page_url("http://127.0.0.1:8765/", link) == (
-        f"http://127.0.0.1:8765/?session={SESSION}&handoff={HANDOFF}"
+        f"http://127.0.0.1:8765/app/?session={SESSION}&handoff={HANDOFF}"
     )
 
 

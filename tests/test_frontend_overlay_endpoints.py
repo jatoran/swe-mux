@@ -68,6 +68,43 @@ async def _client(app) -> TestClient:
 
 
 @pytest.mark.asyncio
+async def test_the_app_page_lives_under_its_own_prefix_and_the_root_redirects_there(
+    tmp_path: Path,
+) -> None:
+    """The installed app's manifest scope stops at `/app/`, short of `/preview/`.
+
+    Everything that still names `/` - bookmarks, QR codes, the tray - must land on
+    the page with its query intact, and the page must still revalidate on every
+    open so a redeploy never boots stale HTML.
+    """
+    data = tmp_path / "data"
+    data.mkdir()
+    _tree(tmp_path / "bundled", index=BUNDLED_INDEX, asset="// bundled asset\n")
+    client = await _client(create_app(_config(tmp_path)))
+    try:
+        for path, expected in (
+            ("/", "/app/"),
+            ("/?session=s1&project=p1", "/app/?session=s1&project=p1"),
+            ("/app", "/app/"),
+        ):
+            response = await client.get(path, allow_redirects=False)
+            assert response.status == 302, path
+            assert response.headers["Location"] == expected, path
+        page = await client.get("/app/")
+        assert page.status == 200
+        assert page.headers["Cache-Control"] == "no-cache, must-revalidate"
+        manifest = json.loads(
+            (Path(__file__).parents[1] / "frontend/public/manifest.webmanifest").read_text(
+                encoding="utf-8"
+            )
+        )
+        # `id` is unchanged so an installed copy stays the same app.
+        assert (manifest["id"], manifest["start_url"], manifest["scope"]) == ("/", "/app/", "/app/")
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_a_daemon_serves_the_overlay_over_http_not_just_in_its_app_key(
     tmp_path: Path,
 ) -> None:
@@ -447,9 +484,9 @@ async def test_an_overlay_built_against_other_endpoints_is_not_served(tmp_path: 
     )
     # Installed past the store's own gate, which would refuse it for the same
     # reason: the question here is what a *daemon* does on finding one.
-    OverlayStore(
-        data, backend_version=__version__, api_digest="99" * 32
-    ).install_from_directory(source)
+    OverlayStore(data, backend_version=__version__, api_digest="99" * 32).install_from_directory(
+        source
+    )
 
     client = await _client(create_app(_config(tmp_path)))
     try:

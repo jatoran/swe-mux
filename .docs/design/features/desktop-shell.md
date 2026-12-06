@@ -167,7 +167,7 @@ Three independent layers now hold, each covering what the others cannot:
     A probe the shell's own UI thread never dispatched is reported once and not acted on, because terminating the renderer cannot fix the shell's own thread.
     A tick later than `SUSPEND_GAP_SECONDS` (20s) is host sleep, not a hang, and restarts the measurement.
   A hung renderer is terminated (`terminate_renderers`, the browser process's `--type=renderer` children), because a navigation would queue behind the very script that never yields.
-  The window is then navigated to `/?mux_recovered=<reason>` (`renderer_exited`, `renderer_hung`, `renderer_unresponsive`, or `operator_reload`), when the exit event arrives or after `EXIT_EVENT_WAIT_SECONDS` (5s) without one.
+  The window is then navigated to `/app/?mux_recovered=<reason>` (`renderer_exited`, `renderer_hung`, `renderer_unresponsive`, or `operator_reload`), when the exit event arrives or after `EXIT_EVENT_WAIT_SECONDS` (5s) without one.
   Automatic recovery is budgeted to `MAX_RECOVERIES` (3) inside `RECOVERY_WINDOW_SECONDS` (600s); past that it stops, raises one native warning, and leaves WebView2's error page and its Refresh button in place, because a page that fails even in safe mode is not something another reload fixes.
 - **Safe mode in the page.**
   `?mux_recovered` makes the frontend hold every Preview behind a "Load preview" placeholder and show a banner naming the reason (`processes-and-previews.md` § Preview contract), so the reload cannot restore the document that caused it.
@@ -177,7 +177,8 @@ Three independent layers now hold, each covering what the others cannot:
 
 ## Session links
 
-A session link is `https://<host>/?session=<id>`, the form agents send (Telegram buttons accept only http(s), so it stays a web URL).
+A session link is `https://<host>/app/?session=<id>`, the form agents send (Telegram buttons accept only http(s), so it stays a web URL).
+It names `/app/`, not `/`, because that is the installed app's manifest scope (`app_page.py`): on Android only an in-scope link opens in the installed app, and an older `/?session=<id>` link opens in the browser instead, where `/` redirects to the page with the query kept.
 Opening one lands on that session, as the visible tab of its pane: in the installed PWA, in a browser, and on Windows in the desktop app when it is installed.
 When the session no longer exists, the page falls back to its ordinary startup view and nothing is handed anywhere.
 
@@ -201,7 +202,7 @@ browser tab ── POST /api/desktop/link-handoffs ──▶ daemon: same machin
      │  attempt + swe-mux://open?session=&handoff=
      ├── location.assign(swe-mux://...) ──▶ Windows ──▶ swe-mux.exe --open-link <url>
      │                                                    ├─ running: mailbox + activation event
-     │                                                    └─ cold: window opens at /?session=&handoff=
+     │                                                    └─ cold: window opens at /app/?session=&handoff=
      │                                       desktop page ── POST .../{handoff}/opened ──▶ daemon
      └── polls GET .../{handoff} ── opened ──▶ window.close()
 ```
@@ -223,7 +224,7 @@ browser tab ── POST /api/desktop/link-handoffs ──▶ daemon: same machin
 - **The running window takes the link without reloading.**
   `deliver_link` posts `delivery_script` with `ExecuteScriptAsync` on the UI thread (not `evaluate_js`, for the reasons § WebView2 permissions gives) and waits at most 5 s for it to run, so a wedged UI thread cannot take the activation loop with it.
   The script calls `window.__swemuxOpenSessionLink`, installed in `main.tsx` before the first render; a document without it (WebView2's error page, `about:blank`) navigates to the link's page URL instead, and so does the shell itself when there is no WebView2 control to script.
-- **A cold launch opens the window at `/?session=<id>&handoff=<id>`**, and `load_when_healthy` loads the same URL for a daemon that was slow to answer.
+- **A cold launch opens the window at `/app/?session=<id>&handoff=<id>`**, and `load_when_healthy` loads the same URL for a daemon that was slow to answer.
   The page strips the single-use `handoff` from the address bar before rendering, applies the link like any other, and reports the hand-off whether or not the session exists - either way the desktop window has it.
 - **Hand-offs live in memory only** (`LinkHandoffRegistry`, 600 s, 64 entries): a daemon restart forgets them, and the tab treats an unknown hand-off as one that never opened.
 

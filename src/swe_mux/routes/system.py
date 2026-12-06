@@ -19,6 +19,7 @@ from aiohttp import web
 from .. import (
     app_keys as keys,
 )
+from ..app_page import APP_PATH
 from ..bundle_locks import (
     REDEPLOY_LOCK_NAME,
     bundle_lock_holders,
@@ -80,6 +81,21 @@ log = logging.getLogger(__name__)
 # loopback and a tailnet write; short enough that it is noise against a swap and
 # a cold PyInstaller start.
 REDEPLOY_STOPPING_DRAIN_SECONDS = 0.35
+
+
+async def app_redirect(request: web.Request) -> web.StreamResponse:
+    """Send `/` (and `/app`) to the app's page, keeping the query.
+
+    The app lives under `APP_PATH` so the installed app's manifest scope stops
+    short of `/preview/` (`app_page.py`). Every older address - a bookmark, a QR
+    code, the desktop shell's link, a typed `127.0.0.1:8765` - still names `/`.
+    A 302 rather than a permanent redirect: a browser caches a 301 or 308 for good,
+    which would make moving the page again a cache problem on every device.
+    """
+    target = APP_PATH
+    if request.query_string:
+        target = f"{target}?{request.query_string}"
+    raise web.HTTPFound(target)
 
 
 async def index(request: web.Request) -> web.StreamResponse:
@@ -962,7 +978,9 @@ async def wsl_bridge_firewall_repair(request: web.Request) -> web.Response:
 
 
 ROUTES: tuple[web.RouteDef, ...] = (
-    web.get("/", index),
+    web.get(APP_PATH, index),
+    web.get("/", app_redirect),
+    web.get(APP_PATH.rstrip("/"), app_redirect),
     web.get("/manifest.webmanifest", manifest),
     web.get("/sw.js", service_worker),
     web.get("/api/health", health),

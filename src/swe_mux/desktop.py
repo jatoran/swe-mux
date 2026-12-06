@@ -19,6 +19,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, TextIO
 
+from .app_page import app_url
 from .config import Config, load_config
 from .daemon_recovery import PROBE_TIMEOUT_SECONDS, DaemonRecovery, recovery_lock
 from .desktop_links import (
@@ -423,7 +424,7 @@ class DesktopRuntime:
         # A cold launch from a `swe-mux://` link opens straight onto the linked session; the
         # page reads it from its own URL exactly as it reads a web link.
         self.initial_link = initial_link
-        self.start_url = page_url(self.url, initial_link) if initial_link else self.url
+        self.start_url = page_url(self.url, initial_link) if initial_link else app_url(self.url)
         self.child: subprocess.Popen[bytes] | None = None
         self.window: Any = None
         self.icon: Any = None
@@ -682,7 +683,7 @@ class DesktopRuntime:
         recorder.resized(width, height)
 
     def open_external(self, *_: object) -> None:
-        webbrowser.open(self.url, new=2)
+        webbrowser.open(app_url(self.url), new=2)
 
     def reload_window(self, *_: object) -> None:
         if self.window is None or self.exiting:

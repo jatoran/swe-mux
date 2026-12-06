@@ -44,6 +44,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .app_page import app_url
 from .desktop_webview import (
     CONTROL_POLL_SECONDS,
     CONTROL_WAIT_SECONDS,
@@ -97,7 +98,7 @@ def webview_browser_arguments(existing: str | None) -> str:
 
 
 def recovery_url(origin: str, reason: str) -> str:
-    return f"{origin.rstrip('/')}/?{RECOVERY_QUERY_PARAM}={reason}"
+    return app_url(origin, {RECOVERY_QUERY_PARAM: reason})
 
 
 @dataclass

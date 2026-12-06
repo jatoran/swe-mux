@@ -39,6 +39,7 @@ from .agent_authority import authority_resolver
 from .agent_context import AgentContextService
 from .agent_messaging import AgentMessagingService
 from .agent_worktree_context import session_occupies_worktree
+from .app_page import APP_PATH
 from .assistant import (
     AssistantError,
     AssistantService,
@@ -297,7 +298,9 @@ SLOW_STARTUP_SECONDS = 20.0
 # so a browser opened during a start renders the app shell and can show that
 # answer, rather than failing to load at all; they read nothing but
 # `frontend_dir`, which `create_app` sets before any listener binds.
-STARTUP_OPEN_PATHS = frozenset({"/api/health", "/", "/manifest.webmanifest", "/sw.js"})
+STARTUP_OPEN_PATHS = frozenset(
+    {"/api/health", "/", APP_PATH, APP_PATH.rstrip("/"), "/manifest.webmanifest", "/sw.js"}
+)
 STARTUP_OPEN_PREFIXES = ("/assets/", "/icons/", "/notification-sounds/")
 # How long a client is asked to wait before probing again while the runtime is
 # still building. Long enough not to be a poll storm from a page full of panes,
@@ -542,7 +545,7 @@ async def error_middleware(request: web.Request, handler: Handler) -> web.Stream
 
 
 def _apply_static_cache_headers(response: web.StreamResponse, request: web.Request) -> None:
-    if request.path == "/":
+    if request.path == APP_PATH:
         # The document names content-addressed assets and carries the UI build identity.
         # Revalidate it on every open/reload so a post-redeploy browser cannot boot stale HTML.
         response.headers["Cache-Control"] = "no-cache, must-revalidate"

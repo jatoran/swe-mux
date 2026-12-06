@@ -140,7 +140,7 @@ def test_a_crashed_page_is_reloaded_with_previews_paused() -> None:
     built.handle_process_failed("RenderProcessExited", "reason=Crashed")
 
     assert core.navigations == [recovery_url(ORIGIN, "renderer_exited")]
-    assert core.navigations[0].endswith("/?mux_recovered=renderer_exited")
+    assert core.navigations[0].endswith("/app/?mux_recovered=renderer_exited")
     assert terminated == []
 
 

@@ -20,6 +20,7 @@ from swe_mux.http_origin_policy import (
     browser_origin_matches_request,
     is_tailscale_ip,
 )
+from swe_mux.http_support import PREVIEW_CSP, PREVIEW_SANDBOX_TOKENS
 from swe_mux.preview_transport import (
     PREVIEW_HTTP_CONCURRENCY,
     PREVIEW_WS_CONCURRENCY,
@@ -30,7 +31,6 @@ from swe_mux.preview_transport import (
 )
 from swe_mux.processes import PreviewRegistration
 from swe_mux.routes.agent_ingress import HOOK_RATE_LIMIT, hook_ingress
-from swe_mux.http_support import PREVIEW_CSP, PREVIEW_SANDBOX_TOKENS
 from swe_mux.server import error_middleware, security_middleware
 from swe_mux.tailscale import (
     _funnel_urls,

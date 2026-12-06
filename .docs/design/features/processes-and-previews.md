@@ -473,6 +473,11 @@ and differs where § Static document previews says it does.
 - A preview is a real recursive-layout leaf; opening it does not replace or terminate its
   source terminal. The leaf supports refresh, mobile/tablet/fit viewport presets, copy,
   external open, mobile full-screen, and ownership/source status.
+- **External opens a real browser tab, including from the installed Android app.**
+  The app's own page lives at `/app/` and the manifest's `scope` is `/app/` (`app_page.py`), so `/preview/<id>/` is outside the installed app.
+  Android turns an installed PWA into a WebAPK whose link filter is the scope's path prefix on the app's host, with no port in it.
+  With `scope: "/"` until 2026-12-06, External's `window.open` was captured back into a second, chrome-less copy of swe-mux with no address bar and no way to reach the browser.
+  A preview on another port of the same host would not have escaped, because the filter ignores ports; only a path outside the scope or another host does.
 - Clicking a loopback HTTP(S) URL rendered in a terminal registers/activates it as an integrated
   Preview with explicit user approval. `localhost`, `0.0.0.0`, and wildcard IPv6 links normalize
   to literal loopback; non-loopback links retain ordinary external-browser behavior. Reopening

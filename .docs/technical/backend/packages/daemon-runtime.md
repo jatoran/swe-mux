@@ -436,6 +436,16 @@ Without those three the entry-point choice would be a net loss, since invisible 
 
 **Not:** PTYs, HTTP composition, or Project and session state.
 
+### `app_page.py`
+
+Where the web app's own document lives on the daemon's origin: `APP_PATH` (`/app/`) and `app_url(origin, query)`.
+The installed app's manifest claims exactly that prefix, so a Preview (`/preview/<id>/`) falls outside it and the pane's External button opens a real browser tab on Android rather than a second, chrome-less copy of the app (`../../../design/features/processes-and-previews.md`).
+`/` and `/app` answer with a 302 to the page, keeping the query.
+Every URL swe-mux builds for the page - the desktop shell's start and link pages, renderer recovery, the tray's "open in browser", push notification clicks - goes through it.
+Stdlib only, because the desktop shell imports it before any daemon runtime exists.
+
+**Not:** the preview routes, or the manifest itself (`frontend/public/manifest.webmanifest`, whose `start_url` and `scope` must equal `APP_PATH`; `test_frontend_overlay_endpoints.py` asserts it).
+
 ### `desktop_links.py`
 
 Session links into the desktop app, as one vocabulary shared by the shell and the daemon (`../../../design/features/desktop-shell.md` § Session links).
@@ -474,7 +484,7 @@ The two WebView2 access rules every shell module shares: `await_webview_control`
 
 Keeps the desktop window usable when its page's renderer crashes or hangs.
 `configure_webview_isolation` adds `--enable-features=IsolateSandboxedIframes` to the shell's `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` before `webview.start()`, so a sandboxed Preview iframe never shares the app's renderer.
-`RendererGuard` subscribes to `CoreWebView2.ProcessFailed` and runs an `ExecuteScriptAsync` heartbeat; a crashed, hung, or persistently unresponsive renderer is terminated and the window navigated to `/?mux_recovered=<reason>`, within a recovery budget.
+`RendererGuard` subscribes to `CoreWebView2.ProcessFailed` and runs an `ExecuteScriptAsync` heartbeat; a crashed, hung, or persistently unresponsive renderer is terminated and the window navigated to `/app/?mux_recovered=<reason>`, within a recovery budget.
 `safe_reload` is the tray's "Reload window (previews paused)".
 The decision logic (`handle_process_failed`, `heartbeat_tick`, `RecoveryBudget`) takes an injectable clock and terminator and is tested without WebView2.
 Contracts: `../../../design/features/desktop-shell.md` § Renderer isolation and recovery.

@@ -1,7 +1,7 @@
 import { t } from './localization/index.ts'
 // Safe mode after the desktop page crashed or hung (`swe_mux/desktop_renderer.py`).
 //
-// The desktop shell reloads a crashed or hung page at `/?mux_recovered=<reason>`. The
+// The desktop shell reloads a crashed or hung page at `/app/?mux_recovered=<reason>`. The
 // Project's tab layout lives on the daemon and is shared by every device, so without
 // this the reload would restore the very Preview tab that froze the page and freeze
 // it again - which is how the desktop app stayed stuck on 2026-09-24 while the phone

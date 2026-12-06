@@ -61,6 +61,7 @@ from cryptography.hazmat.primitives import serialization
 from py_vapid import Vapid01
 from pywebpush import WebPushException, webpush
 
+from .app_page import APP_PATH
 from .background_tasks import background
 from .device_presence import DevicePresenceStore
 from .event_bus import EventBus
@@ -1014,7 +1015,7 @@ class PushSender:
                     "body": note["body"],
                     "type": note["category"],
                     "tag": note["category"],
-                    "url": "/",
+                    "url": APP_PATH,
                 },
                 resolve_ui_locale(self._language()),
             )

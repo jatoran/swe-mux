@@ -41,6 +41,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+from .app_page import app_url
+
 LINK_SCHEME = "swe-mux"
 #: The one action the scheme carries: ``swe-mux://open?session=<id>&handoff=<id>``.
 LINK_ACTION = "open"
@@ -136,7 +138,7 @@ def page_url(origin: str, link: SessionLink) -> str:
     query = {"session": link.session_id}
     if link.handoff:
         query["handoff"] = link.handoff
-    return f"{origin.rstrip('/')}/?{urlencode(query)}"
+    return app_url(origin, query)
 
 
 def delivery_script(link: SessionLink, origin: str) -> str:

@@ -3065,7 +3065,7 @@ Sandboxed Preview fetch/XHR/WebSocket traffic to another registered Project serv
 A loopback destination on one of swe-mux's own ports (the daemon's, the PTY supervisor's, the desktop shell's WebView2 debugging port) is refused with `409 {"error", "code": "preview_destination_reserved"}`, unless its path is `/preview/{id}/…` naming an existing registration, which is returned instead.
 The browser answers that code by opening the clicked link in a new window.
 
-The desktop shell reloads a crashed or hung page at `/?mux_recovered=<reason>`; the frontend strips the parameter before rendering and holds every Preview leaf until the operator loads it (`features/desktop-shell.md` § Renderer isolation and recovery).
+The desktop shell reloads a crashed or hung page at `/app/?mux_recovered=<reason>`; the frontend strips the parameter before rendering and holds every Preview leaf until the operator loads it (`features/desktop-shell.md` § Renderer isolation and recovery).
 `<reason>` is reduced to `[a-z_]` and an empty result reads as `manual`.
 
 ## Provider accounts and usage

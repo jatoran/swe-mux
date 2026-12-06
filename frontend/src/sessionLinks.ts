@@ -1,4 +1,4 @@
-// Session links: `https://<host>/?session=<id>`, sent by agents (Telegram, notifications), must
+// Session links: `https://<host>/app/?session=<id>`, sent by agents (Telegram, notifications), must
 // land on that exact session - and on Windows, in the desktop app when it is installed.
 //
 // Three ways a link reaches this page, one inbox for all of them:
@@ -11,7 +11,7 @@
 // - **The desktop shell.** A `swe-mux://` link handed to the running window arrives through
 //   `window.__swemuxOpenSessionLink` (`swe_mux/desktop_links.py`), installed here before the
 //   app renders so a link that arrives during startup is queued rather than lost.
-// - **A desktop cold start**, which opens the window at `/?session=<id>&handoff=<id>`: the URL
+// - **A desktop cold start**, which opens the window at `/app/?session=<id>&handoff=<id>`: the URL
 //   case again, plus a hand-off id to report back on.
 //
 // The inbox is drained by `App.tsx` once focus has hydrated and the session list has loaded,
