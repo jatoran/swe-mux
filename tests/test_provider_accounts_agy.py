@@ -7,7 +7,9 @@ without one - as every other test builds it - never looks.
 
 from __future__ import annotations
 
+import copy
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MethodType, SimpleNamespace
 from typing import Any, get_args
@@ -29,6 +31,30 @@ from swe_mux.provider_accounts import (
 from tests.test_agy_quota import MEASURED_SUMMARY
 
 PLAN = {"cloudaicompanionProject": "aicode-consumers", "paidTier": {"name": "Google AI Pro"}}
+
+
+def current_summary(now: float | None = None) -> dict[str, Any]:
+    """`MEASURED_SUMMARY` as if Google had answered it just now.
+
+    Its reset times are the absolute instants measured on 2026-11-21, and a held
+    reading drops every window whose reset has passed - so once those dates went by,
+    the tests here that ask what a stale reading keeps of the windows that have *not*
+    reset had nothing left to keep, and failed on the calendar rather than the code.
+    Every instant moves by the same amount, which keeps the measured layout (both
+    5 h windows inside a week of the weekly ones, in the same order); the earliest
+    lands an hour from now.
+    """
+    summary = copy.deepcopy(MEASURED_SUMMARY)
+    buckets = [bucket for group in summary["groups"] for bucket in group["buckets"]]
+    instants = [
+        datetime.fromisoformat(bucket["resetTime"].replace("Z", "+00:00")).timestamp()
+        for bucket in buckets
+    ]
+    shift = (time.time() if now is None else now) + 3600 - min(instants)
+    for bucket, instant in zip(buckets, instants, strict=True):
+        moved = datetime.fromtimestamp(instant + shift, tz=UTC)
+        bucket["resetTime"] = moved.isoformat().replace("+00:00", "Z")
+    return summary
 
 
 class Login:
@@ -60,7 +86,7 @@ class Google:
 
     def __init__(self) -> None:
         self.requests: list[tuple[str, dict[str, str], dict[str, Any] | None]] = []
-        self.summary: tuple[int, dict[str, Any]] = (200, MEASURED_SUMMARY)
+        self.summary: tuple[int, dict[str, Any]] = (200, current_summary())
         self.plan: tuple[int, dict[str, Any]] = (200, PLAN)
 
     def install(self, manager: ProviderAccountManager) -> None:
