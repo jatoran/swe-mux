@@ -56,9 +56,10 @@ async def test_health_exposes_the_served_ui_identity(tmp_path: Path) -> None:
 
 
 def test_static_cache_policy_revalidates_html_and_immutably_caches_assets() -> None:
+    # The document lives at `/app/` (`app_page.py`); `/` only redirects there.
     document = web.Response()
     server._apply_static_cache_headers(  # type: ignore[arg-type]
-        document, SimpleNamespace(path="/")
+        document, SimpleNamespace(path="/app/")
     )
     assert document.headers["Cache-Control"] == "no-cache, must-revalidate"
 
