@@ -19,7 +19,11 @@
          applying another transformation corrupts the selected theme and terminal colours. -->
     <meta name="darkreader-lock" />
     <meta name="theme-color" content="#0b0d10" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- The query names the manifest's scope so a browser holding the pre-2026-12-06 copy
+         (scope "/", cached with no policy) cannot reuse it: Android mints the installed app
+         from this file. The daemon now serves it no-cache, so change the query only if the
+         scope moves again. -->
+    <link rel="manifest" href="/manifest.webmanifest?scope=app" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
