@@ -15,6 +15,8 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-06
+
 ### Added
 
 - **Antigravity CLI (`agy`) is now a fully supported agent.**
@@ -1305,7 +1307,8 @@ macOS is implemented and typechecked but has never been executed.
   resolved dependency closure that runs in the test suite, and a payload check over the built
   desktop bundle. No GPL or AGPL code ships; the two LGPL libraries ship as replaceable source.
 
-[Unreleased]: https://github.com/jatoran/swe-mux/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/jatoran/swe-mux/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.3
 [0.4.2]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.2
 [0.4.1]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.1
 [0.4.0]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.0
