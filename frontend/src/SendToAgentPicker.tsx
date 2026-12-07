@@ -1,5 +1,5 @@
 import { catalogRevision, rich, t, locale as uiLocale } from './localization/index.ts'
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { Dropdown } from './Dropdown'
 import { projectDropdownOptions } from './projectOptions'
@@ -62,6 +62,7 @@ type Props = {
 
 export function SendToAgentPicker({ request, projects, sessions, onClose, onSend }: Props) {
   const panel = useRef<HTMLElement>(null)
+  const targetList = useRef<HTMLDivElement>(null)
   const rowConfig = useSessionRowConfig()
   const [projectId, setProjectId] = useState(request.projectId)
   const [message, setMessage] = useState(request.message)
@@ -87,6 +88,14 @@ export function SendToAgentPicker({ request, projects, sessions, onClose, onSend
   useEffect(() => {
     setTarget(current => retargetForProject(current, agents, project))
   }, [projectId, agents, project])
+
+  // The chosen row is what says who receives this, so it is kept whole in view. After the
+  // render, not in the change handler: choosing a live session adds the Press Enter option
+  // under the list, which shrinks the list in that same render, and a row scrolled into view
+  // before it was left half hidden by it.
+  useLayoutEffect(() => {
+    targetList.current?.querySelector<HTMLElement>('.send-agent-option.active')?.scrollIntoView({ block: 'nearest' })
+  }, [target])
 
   const chosenId = sessionIdFromTargetKey(target)
   const chosen = chosenId ? agents.find(item => item.id === chosenId) || null : null
@@ -179,12 +188,7 @@ export function SendToAgentPicker({ request, projects, sessions, onClose, onSend
         value={value}
         checked={target === value}
         disabled={busy}
-        onChange={event => {
-          setTarget(value)
-          // Focus scrolls only the radio into view, which can leave the chosen row's name
-          // clipped at the edge of the list; the whole row is what says who receives this.
-          event.currentTarget.closest('label')?.scrollIntoView({ block: 'nearest' })
-        }}
+        onChange={() => setTarget(value)}
       />
       <span class="send-agent-option-body">
         <strong>
@@ -224,7 +228,7 @@ export function SendToAgentPicker({ request, projects, sessions, onClose, onSend
               filterPlaceholder={t("SendToAgentPicker.2e0060c45e")}
               options={projectDropdownOptions(projects, item => ({ value: item.id, label: item.name, detail: item.root }))}
             /> })}</label>
-          <div class="send-agent-targets" role="radiogroup" aria-label={t("SendToAgentPicker.10b0a3e6d9")}>
+          <div ref={targetList} class="send-agent-targets" role="radiogroup" aria-label={t("SendToAgentPicker.10b0a3e6d9")}>
             {promptDeliveryHarnesses().map(harness=>option(newTargetKey(harness.name), null, t("SendToAgentPicker.3afe7e430c", { value1: harness.display_name }), t("SendToAgentPicker.47961913ea")))}
             {agents.map(session =>
               option(

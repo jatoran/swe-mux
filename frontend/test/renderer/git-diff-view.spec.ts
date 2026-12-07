@@ -34,25 +34,23 @@ test('the agent picker a review opens is the one that takes the click',async({pa
   await expect(page.locator('.git-review-modal')).toBeVisible()
 })
 
-test('choosing a target that sits half out of the picker list brings the whole row into view',async({page})=>{
-  await page.setViewportSize({width:1400,height:900})
+test('a live session chosen at the edge of the picker list stays whole in view',async({page})=>{
+  // Choosing a live session adds the Press Enter option under the list, which shrinks the
+  // list in the same render; a row brought into view before that render was left half hidden.
+  await page.setViewportSize({width:1400,height:720})
   await page.goto('/git-diff-harness.html')
   await page.locator('#open-modal').click()
   await page.locator('.git-review-modal').getByRole('button',{name:'Send to agent…'}).click()
   const list=page.locator('.send-agent-targets')
-  const last=list.locator('.send-agent-option').last()
-  // Scroll so the last row's radio is inside the list and the rest of the row is not.
-  await list.evaluate(node=>{
-    const rows=node.querySelectorAll('.send-agent-option')
-    const row=rows[rows.length-1].getBoundingClientRect()
-    node.scrollTop+=row.top-(node.getBoundingClientRect().bottom-12)
-  })
-  const box=async()=>({list:(await list.boundingBox())!,row:(await last.boundingBox())!})
-  const before=await box()
-  expect(before.row.y+before.row.height).toBeGreaterThan(before.list.y+before.list.height)
-  await last.locator('input[type=radio]').click({force:true})
-  await expect(last).toHaveClass(/active/)
-  await expect.poll(async()=>{const after=await box();return after.row.y+after.row.height<=after.list.y+after.list.height+1}).toBe(true)
+  const row=list.locator('.send-agent-option').filter({hasText:'pace-fix'})
+  await row.evaluate(node=>node.scrollIntoView({block:'end'}))
+  await row.locator('input[type=radio]').click()
+  await expect(row).toHaveClass(/active/)
+  await expect(page.locator('.send-agent-submit')).toBeVisible()
+  await expect.poll(async()=>{
+    const listBox=(await list.boundingBox())!,rowBox=(await row.boundingBox())!
+    return rowBox.y>=listBox.y-1&&rowBox.y+rowBox.height<=listBox.y+listBox.height+1
+  }).toBe(true)
 })
 
 test('review modal adapts, preserves manual split, traps focus, and fills mobile',async({page})=>{
