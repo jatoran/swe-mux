@@ -260,6 +260,27 @@ def register_link_protocol(
 # -- the second launch's mailbox ------------------------------------------------
 
 
+_link_stamp_lock = threading.Lock()
+_last_link_stamp_us = 0
+
+
+def _link_stamp_us(stamp: float) -> int:
+    """Microseconds for an inbox file name, strictly increasing within this process.
+
+    The name is the drain order, and a wall clock is coarser than two posts: at Windows'
+    default timer resolution (15.625 ms, what a CI runner has) two links posted in one tick
+    got the same stamp, so their order fell to the random suffix and the second link could
+    be delivered first (CI, 2026-12-07). Bumping past the last name keeps posting order
+    within a process whatever the clock's resolution; across processes the order is the
+    clock's, which is all anyone can know.
+    """
+    global _last_link_stamp_us
+    with _link_stamp_lock:
+        value = max(int(stamp * 1_000_000), _last_link_stamp_us + 1)
+        _last_link_stamp_us = value
+        return value
+
+
 def post_link(data_dir: Path, link: SessionLink, *, now: float | None = None) -> Path:
     """Leave `link` for the running shell; it is picked up on the activation signal.
 
@@ -269,7 +290,7 @@ def post_link(data_dir: Path, link: SessionLink, *, now: float | None = None) ->
     inbox = data_dir / LINK_INBOX_DIR
     inbox.mkdir(parents=True, exist_ok=True)
     stamp = time.time() if now is None else now
-    name = f"{int(stamp * 1_000_000):020d}-{secrets.token_hex(4)}"
+    name = f"{_link_stamp_us(stamp):020d}-{secrets.token_hex(4)}"
     body = json.dumps({"session_id": link.session_id, "handoff": link.handoff, "posted_at": stamp})
     temporary = inbox / f"{name}.tmp"
     temporary.write_text(body, encoding="utf-8")

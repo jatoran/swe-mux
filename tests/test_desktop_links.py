@@ -21,6 +21,7 @@ from swe_mux.config import Config
 from swe_mux.desktop import DesktopRuntime, _run_desktop_shell
 from swe_mux.desktop_links import (
     LINK_INBOX_DIR,
+    LINK_INBOX_MAX_ENTRIES,
     PROTOCOL_COMMAND_KEY,
     LinkHandoff,
     LinkHandoffRegistry,
@@ -454,6 +455,19 @@ def fake_window(loaded: list[str]) -> Any:
     # A form whose handle exists and needs no marshalling, so `on_ui_thread` runs inline.
     native = SimpleNamespace(IsHandleCreated=True, InvokeRequired=False)
     return SimpleNamespace(native=native, load_url=loaded.append)
+
+
+def test_links_posted_in_one_clock_tick_drain_in_posting_order(tmp_path: Path) -> None:
+    """A clock coarser than two posts must not reorder them.
+
+    At Windows' default timer resolution two posts in one tick shared a stamp, and the
+    random suffix decided their order: the second link was delivered first on CI.
+    """
+    count = LINK_INBOX_MAX_ENTRIES
+    for index in range(count):
+        post_link(tmp_path, SessionLink(f"s{index}"), now=1000.0)
+    drained = drain_links(tmp_path, now=1000.0)
+    assert [link.session_id for link in drained.links] == [f"s{index}" for index in range(count)]
 
 
 def test_a_running_window_takes_the_link_without_reloading(

@@ -221,6 +221,7 @@ browser tab ── POST /api/desktop/link-handoffs ──▶ daemon: same machin
   A tab a script may not close (one with history behind it) shows "Opened in the swe-mux desktop app" instead.
 - **A second launch hands the link over through a mailbox**, `<data_dir>/desktop-links/`, one atomically renamed JSON file per link, written before the existing activation event is set.
   The running shell drains it oldest first on activation; entries older than 120 s, malformed, or past 16 are dropped and counted in `lifecycle.log`, so a window that recovers minutes later does not jump to a stale link.
+  The file name is the drain order: a microsecond stamp that is strictly increasing within one process (`_link_stamp_us`), because a wall clock at Windows' default 15.625 ms resolution stamps two posts in one tick alike and would leave their order to the random suffix.
 - **The running window takes the link without reloading.**
   `deliver_link` posts `delivery_script` with `ExecuteScriptAsync` on the UI thread (not `evaluate_js`, for the reasons § WebView2 permissions gives) and waits at most 5 s for it to run, so a wedged UI thread cannot take the activation loop with it.
   The script calls `window.__swemuxOpenSessionLink`, installed in `main.tsx` before the first render; a document without it (WebView2's error page, `about:blank`) navigates to the link's page URL instead, and so does the shell itself when there is no WebView2 control to script.
