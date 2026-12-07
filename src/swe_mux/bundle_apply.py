@@ -100,7 +100,7 @@ from .bundle_metadata import BundleMetadata
 from .bundle_stage import StageResult, stage_bundle
 from .bundle_swap import hold_bundle_swap
 from .gateway_discovery import STOP_NONE, live_identity, stop_gateway
-from .spawn_contract import scrub_claude_session_markers
+from .spawn_contract import scrub_session_markers
 from .subprocess_flags import popen_outside_job
 from .supervisor import discovery_path
 from .ui_messages import ui_message
@@ -1117,7 +1117,7 @@ def launch_app(config: Any, layout: Layout, *, hidden: bool) -> subprocess.Popen
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         cwd=str(config.data_dir),
-        env=scrub_claude_session_markers(os.environ),
+        env=scrub_session_markers(os.environ),
         creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
     )
 

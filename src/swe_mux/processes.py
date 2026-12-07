@@ -69,6 +69,11 @@ NO_OUTPUT_SECONDS = 300.0
 # the two genuinely per-tick attributes are re-read. Identity safety is preserved by
 # other means -- see _sample_handle and _owned_live.
 MAX_HANDLE_CACHE = 4096
+# How many unread loopback listeners one pass may read the environment of. Each read
+# constructs a handle (the cost above) plus one remote-PEB read, and its verdict is
+# kept for the process's life, so the bound matters only on a daemon's first pass over
+# a host full of listeners: the rest are read on the passes after it.
+MAX_INHERITED_READS_PER_PASS = 16
 # `swe-mux.exe -m swe_mux.<module>` is a helper an agent session spawned inside its
 # own tree -- hook_client runs on every PreToolUse/PostToolUse. It shares the app's
 # image with the shell and the daemon and must stay session-owned, so the image test
@@ -322,7 +327,8 @@ class OwnedProcess:
         return (
             self.exited_at is None
             and self.attribution_version >= PROCESS_ATTRIBUTION_VERSION
-            and self.attribution_source in {"session_root", "parent_walk", "job_membership"}
+            and self.attribution_source
+            in {"session_root", "parent_walk", "job_membership", "inherited_environment"}
             and self.evidence_state in {"active", "escaped", "suspected_orphan"}
         )
 
@@ -479,6 +485,11 @@ class ProcessInspector:
         self._priority_lowered_total = 0
         self._priority_denied: set[int] = set()
         self._priority_last_pass = 0
+        # pid -> (parent pid when read, creation time, inherited MUX_SESSION_ID or
+        # None) for every loopback listener outside the session trees, read once per
+        # process life (`_collect_inherited`). Rebuilt each pass from the pids still
+        # listening, so it is bounded by the host's listeners.
+        self._inherited: dict[int, tuple[int | None, float, str | None]] = {}
         # Which process is "the daemon" to the pass. Its own pid in the daemon; the
         # daemon's pid when this instance runs in the worker process (`process_service`).
         self.daemon_pid_override: int | None = None
@@ -1785,6 +1796,12 @@ class ProcessInspector:
             handle_entry = self._handles.get(key[0])
             if handle_entry is not None and not self._is_own_image(key[0]):
                 self._enforce_priority(handle_entry[0], key[0], winner.executable)
+        claimed_pids = {pid for pid, _ in claims}
+        for item in self._collect_inherited(conn_map, claimed_pids, infrastructure):
+            key = (item.pid, item.started_at or 0.0)
+            session_seen.add(key)
+            self.owned[key] = item
+            result.append(item)
         attributed_pids = {item.pid for item in result}
         self._daemon_resources = self._collect_daemon_resources(
             attributed_pids, daemon_seen, conn_map, candidates=daemon_candidates
@@ -2217,88 +2234,16 @@ class ProcessInspector:
         result: list[OwnedProcess] = []
         for process in processes:
             pid = int(process.pid)
-            observed_at = time.time()
-            # Only cpu_times and memory_info actually move between passes. Name and
-            # command line are fixed for the life of a process, so they come from the
-            # identity cache instead of a per-tick remote-PEB read.
-            executable, command, identity_hash = self._identity(process, pid)
-            try:
-                with process.oneshot():
-                    started_at = float(process.create_time())
-                    cpu_times = process.cpu_times()
-                    memory = int(process.memory_info().rss)
-                parent_pid = self._parents.get(pid)
-                if parent_pid is None:
-                    parent_pid = int(process.ppid())
-                sample_key = (pid, started_at)
-                sampled_at = time.monotonic()
-                total_cpu = float(cpu_times.user + cpu_times.system)
-                previous = self._cpu_samples.get(sample_key)
-                cpu = (
-                    max(0.0, (total_cpu - previous[1]) / (sampled_at - previous[0]) * 100)
-                    if previous and sampled_at > previous[0]
-                    else 0.0
-                )
-                self._cpu_samples[sample_key] = (sampled_at, total_cpu)
-                listeners, connections = self._network_from(pid, conn_map)
-            except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
-                self._forget(pid)
-                continue
-            conditions: list[str] = []
-            if cpu >= 90:
-                conditions.append("high_cpu")
-            if memory >= HIGH_MEMORY_BYTES:
-                conditions.append("high_memory")
-            if listeners and time.time() - session.record.last_activity_ts >= NO_OUTPUT_SECONDS:
-                conditions.append("no_pty_output")
-            existing = self.owned.get((pid, started_at))
-            attribution_source = (
+            source = (
                 "session_root"
                 if pid == session.record.pid
                 else "job_membership"
                 if pid in job_only_pids
                 else "parent_walk"
             )
-            observed = OwnedProcess(
-                pid,
-                parent_pid,
-                session.record.id,
-                executable,
-                command,
-                started_at,
-                None,
-                round(cpu, 1),
-                memory,
-                listeners,
-                conditions,
-                connections,
-                project_id=session.record.project_id,
-                agent_run_id=session.record.agent_run_id,
-                identity_id=process_identity(session.record.id, pid, started_at),
-                command_hash=identity_hash,
-                job_assignment=session.record.process_job_assignment,
-                first_seen=existing.first_seen if existing else observed_at,
-                last_seen=observed_at,
-                last_verified_at=observed_at,
-                startup_revalidated=existing.startup_revalidated if existing else False,
-                attribution_version=PROCESS_ATTRIBUTION_VERSION,
-                attribution_source=attribution_source,
-                last_attributed_at=observed_at,
-                last_job_confirmed_at=(
-                    observed_at
-                    if attribution_source == "job_membership"
-                    else existing.last_job_confirmed_at
-                    if existing
-                    else None
-                ),
-            )
-            if pid in job_only_pids:
-                # Same state and confidence as a walked descendant -- the process
-                # is live and provably this session's -- but the reason names the
-                # evidence, so an operator seeing a parentless row in the tree can
-                # tell "detached, job-owned" from "lineage not sampled".
-                observed.evidence_reason = "live_job_object_member"
-            result.append(observed)
+            observed = self._observe_owned(process, session, conn_map, attribution_source=source)
+            if observed is not None:
+                result.append(observed)
         by_pid = {item.pid: item for item in result}
         for item in result:
             lineage: list[dict[str, Any]] = []
@@ -2311,6 +2256,245 @@ class ProcessInspector:
                 parent = ancestor.parent_pid
             item.parent_lineage = lineage
         return result
+
+    def _collect_inherited(
+        self,
+        conn_map: dict[int, list[Any]],
+        claimed_pids: set[int],
+        infrastructure: set[tuple[int, float]],
+    ) -> list[OwnedProcess]:
+        """Loopback servers outside every session tree, owned by the session they inherited.
+
+        A server an agent starts to outlive one tool call is routinely detached: its
+        launching shell exits, Windows keeps the dead pid as its parent, and it was
+        never in the session's job, so neither the walk nor job membership reaches
+        it. Claude Code's background shells do this since 2.1.337, as Codex's
+        one-shot shell always did (measured 2026-12-06: a Vite server Claude started
+        got no row, no route and no Preview, and outlived its session). What the
+        server keeps is the environment it was started with, which carries the
+        `MUX_SESSION_ID` every session is spawned with (`session.py`) - a signal that
+        survives any process topology. The operator chose it over an
+        agent-declared registration (engineering roadmap Q66).
+
+        Narrow on purpose. Only a process holding a loopback listener is read, only
+        one no session's walk or job claimed (an ambiguous claim is not settled
+        here), never swe-mux's own processes, and only for a live session whose root
+        started before it, so an identity cannot be credited to a session that could
+        not have passed it on. A row built here ages like any other once its session
+        ends (`_revalidate_unseen`), which is what shows a server that outlived its
+        session. Nothing here lowers a priority, unlike the walk: the variable is
+        inherited at any distance - a long-lived app launched from a pane carries it
+        too - and a row is a weaker act than a priority change.
+        """
+        if psutil is None or not hasattr(psutil, "Process"):
+            return []
+        listening = getattr(psutil, "CONN_LISTEN", "LISTEN")
+        own_pid = os.getpid()
+        verdicts: dict[int, tuple[int | None, float, str | None]] = {}
+        result: list[OwnedProcess] = []
+        reads = 0
+        for pid, connections in conn_map.items():
+            if pid <= 0 or pid == own_pid or pid in claimed_pids:
+                continue
+            if not any(
+                connection.status == listening
+                and connection.laddr
+                and listener_record(str(connection.laddr.ip), int(connection.laddr.port))[
+                    "loopback"
+                ]
+                for connection in connections
+            ):
+                continue
+            parent = self._parents.get(pid)
+            verdict = self._inherited.get(pid)
+            if verdict is None or (parent is not None and parent != verdict[0]):
+                if reads >= MAX_INHERITED_READS_PER_PASS:
+                    continue
+                reads += 1
+                verdict = self._read_inherited(pid, parent, infrastructure)
+                if verdict is None:
+                    continue
+            verdicts[pid] = verdict
+            _parent, created, session_id = verdict
+            if session_id is None or self._is_infrastructure((pid, created), infrastructure):
+                continue
+            session = self.sessions.sessions.get(session_id)
+            if session is None or session.record.state in {"exited", "crashed"}:
+                continue
+            record = session.record
+            root_started = getattr(record, "root_started_at", None)
+            if root_started is not None and created + _CREATE_TIME_TOLERANCE_SECONDS < float(
+                root_started
+            ):
+                self._diagnose_once(
+                    "inherited_identity_predates_session",
+                    (pid, created, session_id),
+                    pid=pid,
+                    creation_time=created,
+                    session_id=session_id,
+                    session_root_started_at=root_started,
+                )
+                continue
+            handle = self._handle(pid)
+            if handle is None:
+                continue
+            observed = self._observe_owned(
+                handle, session, conn_map, attribution_source="inherited_environment"
+            )
+            if observed is None:
+                continue
+            if abs(float(observed.started_at or 0.0) - created) > _CREATE_TIME_TOLERANCE_SECONDS:
+                # The pid was recycled since it was read; read it again next pass.
+                verdicts.pop(pid, None)
+                continue
+            previous = self.owned.get((pid, created))
+            if previous is None or previous.attribution_source != "inherited_environment":
+                log.info(
+                    "process attributed by inherited session identity pid=%d "
+                    "creation_time=%.3f session_id=%s executable=%s listeners=%s",
+                    pid,
+                    created,
+                    session_id,
+                    observed.executable,
+                    ",".join(f"{item['host']}:{item['port']}" for item in observed.listeners),
+                )
+            result.append(observed)
+        self._inherited = verdicts
+        return result
+
+    def _read_inherited(
+        self, pid: int, parent: int | None, infrastructure: set[tuple[int, float]]
+    ) -> tuple[int | None, float, str | None] | None:
+        """``(parent, creation time, inherited session id)`` for one listener, read once.
+
+        ``None`` when the process is gone, so nothing is remembered for it. A process
+        whose environment cannot be read (another user's, a protected one) or that
+        is swe-mux's own is remembered with no identity, so it is never read again.
+        """
+        if process_exited(pid):
+            return None
+        try:
+            handle = psutil.Process(pid)
+            created = float(handle.create_time())
+        except psutil.NoSuchProcess:
+            return None
+        except (psutil.AccessDenied, OSError):
+            return (parent, 0.0, None)
+        if self._is_infrastructure((pid, created), infrastructure):
+            return (parent, created, None)
+        try:
+            environment = handle.environ()
+        except psutil.NoSuchProcess:
+            return None
+        except (psutil.AccessDenied, OSError):
+            log.debug("inherited identity unreadable pid=%d", pid)
+            return (parent, created, None)
+        session_id = str(environment.get("MUX_SESSION_ID") or "").strip() or None
+        log.debug("inherited identity read pid=%d session_id=%s", pid, session_id or "-")
+        if session_id is not None and len(self._handles) < MAX_HANDLE_CACHE:
+            # The handle is already built; the attribution that follows reuses it.
+            captured = parent if parent is not None else int(handle.ppid())
+            self._handles[pid] = (handle, captured)
+        return (parent, created, session_id)
+
+    def _observe_owned(
+        self,
+        process: Any,
+        session: Session,
+        conn_map: dict[int, list[Any]],
+        *,
+        attribution_source: str,
+    ) -> OwnedProcess | None:
+        """One sampled reading of a process this pass attributes to ``session``.
+
+        Every attribution source builds its row here, so a walked descendant, a job
+        member and a server attributed by its inherited identity are sampled, aged
+        and persisted identically; only the evidence they carry differs. ``None``
+        when the process vanished or refused the read mid-sample.
+        """
+        pid = int(process.pid)
+        observed_at = time.time()
+        # Only cpu_times and memory_info actually move between passes. Name and
+        # command line are fixed for the life of a process, so they come from the
+        # identity cache instead of a per-tick remote-PEB read.
+        executable, command, identity_hash = self._identity(process, pid)
+        try:
+            with process.oneshot():
+                started_at = float(process.create_time())
+                cpu_times = process.cpu_times()
+                memory = int(process.memory_info().rss)
+            parent_pid = self._parents.get(pid)
+            if parent_pid is None:
+                parent_pid = int(process.ppid())
+            sample_key = (pid, started_at)
+            sampled_at = time.monotonic()
+            total_cpu = float(cpu_times.user + cpu_times.system)
+            previous = self._cpu_samples.get(sample_key)
+            cpu = (
+                max(0.0, (total_cpu - previous[1]) / (sampled_at - previous[0]) * 100)
+                if previous and sampled_at > previous[0]
+                else 0.0
+            )
+            self._cpu_samples[sample_key] = (sampled_at, total_cpu)
+            listeners, connections = self._network_from(pid, conn_map)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            self._forget(pid)
+            return None
+        conditions: list[str] = []
+        if cpu >= 90:
+            conditions.append("high_cpu")
+        if memory >= HIGH_MEMORY_BYTES:
+            conditions.append("high_memory")
+        if listeners and time.time() - session.record.last_activity_ts >= NO_OUTPUT_SECONDS:
+            conditions.append("no_pty_output")
+        existing = self.owned.get((pid, started_at))
+        observed = OwnedProcess(
+            pid,
+            parent_pid,
+            session.record.id,
+            executable,
+            command,
+            started_at,
+            None,
+            round(cpu, 1),
+            memory,
+            listeners,
+            conditions,
+            connections,
+            project_id=session.record.project_id,
+            agent_run_id=session.record.agent_run_id,
+            identity_id=process_identity(session.record.id, pid, started_at),
+            command_hash=identity_hash,
+            job_assignment=session.record.process_job_assignment,
+            first_seen=existing.first_seen if existing else observed_at,
+            last_seen=observed_at,
+            last_verified_at=observed_at,
+            startup_revalidated=existing.startup_revalidated if existing else False,
+            attribution_version=PROCESS_ATTRIBUTION_VERSION,
+            attribution_source=attribution_source,
+            last_attributed_at=observed_at,
+            last_job_confirmed_at=(
+                observed_at
+                if attribution_source == "job_membership"
+                else existing.last_job_confirmed_at
+                if existing
+                else None
+            ),
+        )
+        if attribution_source == "job_membership":
+            # Same state and confidence as a walked descendant -- the process
+            # is live and provably this session's -- but the reason names the
+            # evidence, so an operator seeing a parentless row in the tree can
+            # tell "detached, job-owned" from "lineage not sampled".
+            observed.evidence_reason = "live_job_object_member"
+        elif attribution_source == "inherited_environment":
+            # Outside every session tree and job, owned by what it inherited
+            # (`_collect_inherited`). Medium: the variable is the session's own
+            # stamp, but it is inherited at any distance and read from the
+            # process rather than from the OS's own bookkeeping.
+            observed.evidence_reason = "inherited_session_environment"
+            observed.confidence = "medium"
+        return observed
 
     def _network_for(self, process: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         if psutil is None:

@@ -51,7 +51,7 @@ from .daemon_recovery import process_state, update_daemon
 from .framed_ipc import PeerClosed, RemoteError
 from .gateway_discovery import identity, send_quit, usable
 from .lifecycle import ledger
-from .spawn_contract import scrub_claude_session_markers
+from .spawn_contract import scrub_session_markers
 from .subprocess_flags import background_creation_flags, popen_outside_job
 from .terminal_core.protocol import GATEWAY_PROTOCOL_VERSION
 from .terminal_core.remote import RemoteHub
@@ -757,7 +757,7 @@ class GatewayHost:
             switch_interval_ms=self.switch_interval_ms,
             subscribe=DEFAULT_SUBSCRIBE_POLICY,
         )
-        environment = scrub_claude_session_markers(os.environ)
+        environment = scrub_session_markers(os.environ)
         for name in WITHHELD_ENVIRONMENT:
             environment.pop(name, None)
         self.data_dir.mkdir(parents=True, exist_ok=True)

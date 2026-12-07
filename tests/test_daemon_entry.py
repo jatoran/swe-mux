@@ -196,3 +196,45 @@ def test_a_probe_that_raises_never_stops_a_daemon_starting(
     monkeypatch.setattr(install_location, "detect_install_location", _boom)
     daemon_main._print_path_hint(Config(data_dir=tmp_path, host="127.0.0.1"))
     assert capsys.readouterr().out == ""
+
+
+
+def test_a_daemon_sheds_the_session_identity_it_was_launched_with(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The daemon is never a session, so nothing it starts may inherit one.
+
+    A daemon redeployed from inside a session kept that session's id, hook URL and
+    hook secret for life and handed them to every process it started outside a
+    session, which then claimed to be that session.
+    """
+    # A stand-in, not the worker's own environment: this run was itself launched
+    # from a session, and shedding the real one would outlive the test.
+    environment = {
+        "MUX_SESSION_ID": "s-1",
+        "MUX_HOOK_SECRET": "hunter2",
+        "CLAUDECODE": "1",
+        "MUX_DATA_DIR": "kept",
+    }
+    monkeypatch.setattr(daemon_main.os, "environ", environment)
+
+    with caplog.at_level(logging.INFO, logger=daemon_main.__name__):
+        daemon_main._shed_inherited_session_identity()
+
+    assert environment == {"MUX_DATA_DIR": "kept"}
+    assert "inherited_session_id=s-1" in caplog.text
+    # Keys are named in the log, never their values.
+    assert "hunter2" not in caplog.text
+
+
+def test_a_clean_daemon_logs_nothing_about_identity(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    environment = {"MUX_DATA_DIR": "kept", "PATH": "x"}
+    monkeypatch.setattr(daemon_main.os, "environ", environment)
+
+    with caplog.at_level(logging.INFO, logger=daemon_main.__name__):
+        daemon_main._shed_inherited_session_identity()
+
+    assert environment == {"MUX_DATA_DIR": "kept", "PATH": "x"}
+    assert "inherited session identity" not in caplog.text

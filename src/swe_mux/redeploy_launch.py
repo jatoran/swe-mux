@@ -39,7 +39,7 @@ from pathlib import Path
 
 from .bundle_locks import REDEPLOY_LOCK_NAME, live_redeploy_lock_pid, write_redeploy_lock
 from .config import Config
-from .spawn_contract import scrub_claude_session_markers
+from .spawn_contract import scrub_session_markers
 from .subprocess_flags import background_creation_flags, popen_outside_job
 
 log = logging.getLogger(__name__)
@@ -233,7 +233,7 @@ def _spawn_detached(
                 stdout=log_file,
                 stderr=subprocess.STDOUT,
                 cwd=str(cwd),
-                env=scrub_claude_session_markers(os.environ),
+                env=scrub_session_markers(os.environ),
                 creationflags=background_creation_flags()
                 | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
             )

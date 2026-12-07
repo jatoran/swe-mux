@@ -512,11 +512,11 @@ class DesktopRuntime:
 
     def _spawn_daemon(self) -> None:
         assert self.config.config_path is not None
-        from .spawn_contract import scrub_claude_session_markers
+        from .spawn_contract import scrub_session_markers
 
         # Scrubbed so a shell launched from inside an agent session cannot pass
         # parent-Claude child-session markers down to every terminal.
-        environment = scrub_claude_session_markers(os.environ)
+        environment = scrub_session_markers(os.environ)
         environment[CONTROL_TOKEN_ENV] = self.token
         # The shell adds sandboxed-iframe isolation for its own WebView2 only; the
         # daemon, and every terminal it spawns, gets the operator's value back.

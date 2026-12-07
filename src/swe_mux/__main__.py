@@ -24,6 +24,7 @@ from .logsetup import enable_crash_tracebacks, setup_daemon_logging
 from .proactor_accept import resilient_event_loop
 from .process_reaper import process_in_job
 from .server import create_app, wait_runtime_ready
+from .spawn_contract import shed_inherited_session_identity
 from .tailscale import enable_mobile_voice_serve, listener_hosts, reconcile_gateway_serve
 from .timer_resolution import raise_timer_resolution
 
@@ -401,6 +402,25 @@ def _warn_if_inside_job(config: Config) -> None:
     ledger(config.data_dir, f"daemon pid {os.getpid()}: {message}")
 
 
+def _shed_inherited_session_identity() -> None:
+    """Drop a session identity this daemon inherited from whatever launched it.
+
+    The daemon is never a session, but the designed redeploy flow launches it from
+    inside one, and it used to keep that session's `MUX_SESSION_ID`, hook URL and
+    hook secret for life and hand them to every process it started outside a
+    session. Removed before anything is spawned, so no child inherits it; the
+    sessions themselves get their own identity at spawn regardless.
+    """
+    inherited = os.environ.get("MUX_SESSION_ID") or None
+    removed = shed_inherited_session_identity(os.environ)
+    if removed:
+        logging.getLogger(__name__).info(
+            "daemon shed an inherited session identity inherited_session_id=%s keys=%s",
+            inherited or "-",
+            ",".join(sorted(removed)),
+        )
+
+
 def _print_path_hint(config: Config) -> None:
     """Tell a first-time user where their commands are, when they are unreachable.
 
@@ -490,6 +510,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     # After the period is raised, because the GIL's wait is a timed wait it governs.
     apply_gil_switch_interval(config.gil_switch_interval_ms)
     _warn_if_inside_job(config)
+    _shed_inherited_session_identity()
     _print_path_hint(config)
     if args.relaunch_wait:
         wait_for_port_free(config.host, config.port)

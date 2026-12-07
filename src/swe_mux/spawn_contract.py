@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -57,6 +57,34 @@ CLAUDE_SESSION_MARKERS = frozenset(
     }
 )
 
+# swe-mux's own per-session identity: every key `SessionManager` writes into one
+# session's environment (`session.py`, the spawn's `env_extra`). Each session gets
+# its own values, so an inherited copy names only the session the process was
+# (re)launched from - the designed redeploy flow - and is false for anything else.
+# A daemon that kept it passed that one session's id, hook URL and hook secret to
+# every process it started outside a session (measured 2026-12-06: the frozen app,
+# redeployed from a session, carried that session's id in all four of its
+# processes), and the attribution of a detached server by its inherited id
+# (`processes.py`) would then name a session that never started it.
+# Configuration such as `MUX_DATA_DIR`, `MUX_SECRET_STORE` or `MUX_SHIM_DIR` is
+# not identity and passes through. `tests/test_spawn_contract.py` holds this set
+# to the keys `session.py` actually writes.
+MUX_SESSION_IDENTITY_ENV = frozenset(
+    {
+        "MUX_SESSION_ID",
+        "MUX_HOOK_URL",
+        "MUX_PROMOTE_URL",
+        "MUX_DEMOTE_URL",
+        "MUX_SHIM_URL",
+        "MUX_HOOK_SECRET",
+        "MUX_RUNTIME_URL",
+        "MUX_MCP_URL",
+        "MUX_MCP_TOKEN",
+        "MUX_SURFACES",
+        "MUX_HOOK_SPOOL",
+    }
+)
+
 
 def infer_agent_executable_backend(
     executable: str | None, arguments: Sequence[str] | None
@@ -73,13 +101,36 @@ def infer_agent_executable_backend(
     return name if is_backend(name) else None
 
 
-def scrub_claude_session_markers(environment: Mapping[str, str]) -> dict[str, str]:
-    """Drop parent-Claude session markers so terminals get a clean lineage."""
+def scrub_session_markers(environment: Mapping[str, str]) -> dict[str, str]:
+    """Drop the launching session's identity so a child gets a clean lineage.
+
+    Both halves: the parent Claude's markers (`CLAUDE_SESSION_MARKERS`) and
+    swe-mux's own per-session keys (`MUX_SESSION_IDENTITY_ENV`). A session's spawn
+    then writes its own identity over this base, and a process started outside any
+    session carries none.
+    """
     return {
         key: value
         for key, value in environment.items()
         if key.upper() not in CLAUDE_SESSION_MARKERS
+        and key.upper() not in MUX_SESSION_IDENTITY_ENV
     }
+
+
+def shed_inherited_session_identity(environment: MutableMapping[str, str]) -> list[str]:
+    """Remove an inherited session identity from ``environment`` in place.
+
+    For the daemon's own `os.environ` at startup: the daemon is never a session, so
+    nothing it starts may inherit one. Returns the keys removed, for the log.
+    """
+    removed = [
+        key
+        for key in list(environment)
+        if key.upper() in CLAUDE_SESSION_MARKERS or key.upper() in MUX_SESSION_IDENTITY_ENV
+    ]
+    for key in removed:
+        environment.pop(key, None)
+    return removed
 
 
 # The terminal on the far side of swe-mux's retained-byte WebSocket is always the
@@ -176,7 +227,7 @@ def session_terminal_env(backend: str) -> dict[str, str]:
 def base_session_env(environment: Mapping[str, str], backend: str) -> dict[str, str]:
     """The scrubbed daemon environment a session of ``backend`` inherits.
 
-    Always drops parent-Claude session markers (:func:`scrub_claude_session_markers`) and
+    Always drops the launching session's identity (:func:`scrub_session_markers`) and
     inherited forced-colour flags. The latter are session policy rather than ambient user
     configuration: agent panes add the known values back through
     :func:`session_terminal_env`, while shells must keep pipe output free of forced ANSI.
@@ -192,7 +243,7 @@ def base_session_env(environment: Mapping[str, str], backend: str) -> dict[str, 
     """
     base = {
         key: value
-        for key, value in scrub_claude_session_markers(environment).items()
+        for key, value in scrub_session_markers(environment).items()
         if key.upper() not in {"FORCE_COLOR", "CLICOLOR_FORCE"}
     }
     if is_agent_harness(backend):

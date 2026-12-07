@@ -10,7 +10,7 @@ Periodic psutil work in this area is the daemon's largest measured cost centre; 
 ## `processes.py`
 
 - Normalized whole-system CPU sampling.
-- Creation-causal descendant inspection and actions, and versioned parent-walk and Job provenance.
+- Creation-causal descendant inspection and actions, and versioned parent-walk, Job and inherited-identity provenance (`_collect_inherited` reads `MUX_SESSION_ID` from an unclaimed loopback listener, once per process life and at most `MAX_INHERITED_READS_PER_PASS` per pass).
 - Infrastructure reservation and ownership-conflict quarantine.
 - Project-wide loopback registration, discovery, listener attribution, and route maps.
 - Static document registration (`register_static`) and its derived route id (`static_preview_id`).

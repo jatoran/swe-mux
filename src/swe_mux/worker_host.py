@@ -50,7 +50,7 @@ from .framed_ipc import (
     new_token,
 )
 from .process_reaper import ProcessReaper, create_reaper
-from .spawn_contract import scrub_claude_session_markers
+from .spawn_contract import scrub_session_markers
 from .subprocess_flags import background_creation_flags
 from .ui_messages import ui_message
 from .worker import WORKER_PROTOCOL, WORKER_ROLE
@@ -465,7 +465,7 @@ class WorkerHost:
             switch_interval_ms=self.switch_interval_ms,
             daemon_pid=os.getpid(),
         )
-        environment = scrub_claude_session_markers(os.environ)
+        environment = scrub_session_markers(os.environ)
         for name in WITHHELD_ENVIRONMENT:
             environment.pop(name, None)
         self.data_dir.mkdir(parents=True, exist_ok=True)

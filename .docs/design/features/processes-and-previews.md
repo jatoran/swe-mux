@@ -38,6 +38,8 @@
   **This is not known to fix the Codex case — see § Detached servers: what is and is not
   known.** It is retained because it is correct for whatever it does catch and costs
   nothing when it catches nothing, not because it was shown to solve the reported bug.
+  The server it missed is attributed by a third source, the `MUX_SESSION_ID` it inherited
+  (same section).
   Membership is a *stronger* claim than the parent chain, not a fallback: a process enters
   a job only by being spawned inside one, and Windows drops a pid the instant it exits, so
   a recycled pid cannot appear by coincidence. Job members are consequently not re-filtered
@@ -63,7 +65,7 @@
   by PID/parent PID; processes whose parent is outside the owned snapshot remain visible as
   roots. A no-output or high-resource label is diagnostic only; swe-mux never claims a
   server is hung or auto-kills it.
-- Stable provenance records `attribution_version`, `attribution_source` (`session_root`, `parent_walk`, or `job_membership`), `last_attributed_at`, and `last_job_confirmed_at` independently of mutable evidence state/reason.
+- Stable provenance records `attribution_version`, `attribution_source` (`session_root`, `parent_walk`, `job_membership`, or `inherited_environment`), `last_attributed_at`, and `last_job_confirmed_at` independently of mutable evidence state/reason.
   Process actions and server presentation require current-version ownership.
   swe-mux's own processes are reserved from session ownership, and equal-strength claims from multiple sessions are quarantined rather than assigned arbitrarily.
 - **"swe-mux's own" is an identity, not a descent.** Reservation used to mean "a descendant
@@ -247,66 +249,64 @@
 
 ## Detached servers: what is and is not known
 
-Investigated 2026-08-03, after a Codex session in a Project served a live dev server that
-never appeared in the sidebar. **Status: root cause confirmed, mitigation shipped but
-unverified against the real case, and further process forensics deliberately stopped.**
-Read this before spending time on the problem again.
+A server an agent starts to outlive one tool call is routinely **detached**: its launching shell exits, Windows neither re-parents the orphan nor clears the dead pid from its ppid field, and the server is unreachable from the session root.
+No listener under the session means no Process candidate, no implicit Preview route and no sidebar row.
+It happens under both agent CLIs.
 
-### Confirmed by measurement
+- Codex (measured 2026-08-03): its shell tool runs one-shot, so a server is started with PowerShell `Start-Process` from a `pwsh -NonInteractive -EncodedCommand` call that exits about a second later.
+- Claude Code 2.1.337 (measured 2026-12-06 in the recording studio): its background shells now detach too.
+  A Vite server Claude started had a dead parent and was not in the session's job, so it got no row, no route and no Preview, and it outlived its session.
+  Until that version Claude's Bash tool kept a `bash.exe` alive as the parent for the command's whole life, which is why this used to be a Codex-only symptom.
 
-- The agent started the server with PowerShell `Start-Process` from a one-shot
-  `pwsh -NonInteractive -EncodedCommand` tool call. That shell exits ~1 s later.
-- Windows neither re-parents the orphan nor clears the dead pid: the server's ppid still
-  named a pid that returned `NoSuchProcess`. Two such servers existed, both unreachable.
-- Consequence: `_tree_handles` reported 6 processes and **zero listeners** for a session
-  that was demonstrably serving HTTP.
-  No listener means no Process candidate and no implicit Preview route.
-- Claude never hits this because its Bash tool keeps a `bash.exe` alive as the parent for
-  the command's whole life, background commands included, so the server stays a genuine
-  descendant. This is a difference between the two CLIs' shell tools, not a gap in swe-mux's
-  Codex support.
-- There is a race, not a guarantee: reconcile runs every 5 s and the launching shell lives
-  ~1 s, so a pass can occasionally catch the server while its parent is alive and then
-  retain it as `escaped`/`suspected_orphan`. Several stale `http.server` records in the
-  fleet were captured exactly that way. It essentially never wins.
+### Attribution by inherited identity
+
+What a detached server keeps is the environment it was started with, and every session is spawned with its own `MUX_SESSION_ID` (`session.py`).
+That signal survives any process topology, so it is the third attribution source, after the walk and job membership (`ProcessInspector._collect_inherited`, the operator's decision of 2026-12-06, engineering roadmap Q66).
+
+- **What is read.** Only a process holding a loopback listener that no session's walk or job claimed this pass.
+  An ambiguous claim stays quarantined rather than being settled by the environment.
+- **What is never read.** swe-mux's own processes (`_is_infrastructure`), and anything whose environment cannot be read (another user's, a protected one), which is remembered as no claim.
+- **When it counts.** Only for a live session whose root started before the process (`root_started_at`), so an identity cannot be credited to a session that could not have passed it on.
+  An unknown id - another daemon's session, or one this daemon forgot - is no claim.
+- **What it yields.** An ordinary owned row with `attribution_source = "inherited_environment"`, `evidence_reason = "inherited_session_environment"` and `confidence = "medium"`, and it is server-eligible.
+  Medium, because the variable is inherited at any distance and read from the process rather than from the OS's own bookkeeping.
+- **What it does not do.** It never lowers a process's priority, unlike the walk: a long-lived app launched from a pane carries the variable too, and a row is a weaker act than a priority change.
+- **After the session ends.** No new row is created for an ended session; a row it already built ages through `_revalidate_unseen` like any other (`escaped`, then `suspected_orphan`), which is how a server that outlived its session stays visible.
+- **Cost.** One handle and one environment read per process life, keyed by pid and invalidated by a changed parent (the same pid-reuse signal `_handle` uses) or a changed creation time.
+  At most `MAX_INHERITED_READS_PER_PASS` (16) unread listeners are read per pass, so a first pass over a host full of listeners spreads its reads over the passes after it.
+
+**The identity is trustworthy only because swe-mux stops passing its own on.**
+The daemon is launched from inside a session by the designed redeploy flow, and it used to keep that session's `MUX_SESSION_ID`, hook URL and hook secret for life (measured 2026-12-06: all four processes of the frozen app carried the redeploying session's id).
+Everything it started outside a session then claimed to be that session.
+Two rules close it:
+
+- Every process swe-mux launches outside a session (the desktop shell, the daemon, the worker, the terminal gateway, a redeploy's relaunch) is started from `spawn_contract.scrub_session_markers`, which drops Claude's markers and swe-mux's own `MUX_SESSION_IDENTITY_ENV`.
+- The daemon removes any inherited identity from its own environment at startup (`__main__._shed_inherited_session_identity`, logged with the id it shed), so a daemon started by hand from a pane is clean too.
+
+`MUX_SESSION_IDENTITY_ENV` is held to exactly the `MUX_*` keys a session's spawn writes by `tests/test_spawn_contract.py`; configuration such as `MUX_DATA_DIR` passes through.
+
+### Job membership: confirmed and not established
+
 - The supervisor `job_pids` RPC works end to end and returns real membership.
-- `bash.exe` descendants of a session's `claude.exe` **are** in that session's job, so job
-  capture is functioning in general.
+- `bash.exe` descendants of a session's `claude.exe` **are** in that session's job, so job capture works in general.
+- There is a race, not a guarantee: reconcile runs every 5 s and a launching shell lives about 1 s, so a pass occasionally catches a server while its parent is alive and retains it as `escaped`/`suspected_orphan`.
+  It essentially never wins, and inherited identity is what closes the gap now.
 
-### Not established
+**Not established: whether a `Start-Process` child lands in the supervisor's nested per-session job.**
+An isolated bench (one self-created `BREAKAWAY_OK | KILL_ON_JOB_CLOSE` job, root → pwsh → `Start-Process` grandchild) showed the grandchild *was* in the job and died on job close.
+That did not reproduce against a live session, because nothing spawned from Claude Code's Bash tool is in the session job (sandboxed, unsandboxed, or a plain `subprocess.Popen` child), so there was no foothold inside the job to launch from.
+Testing it properly needs a real Codex session performing a real detached launch, with `job_pids` sampled against the resulting pid.
 
-**Whether a `Start-Process` child lands in the supervisor's nested per-session job.** An
-isolated bench (one self-created `BREAKAWAY_OK | KILL_ON_JOB_CLOSE` job, root → pwsh →
-`Start-Process` grandchild) showed the grandchild *was* in the job and died on job close.
-That result did not reproduce against a live session, and the reason is a limitation of the
-test rig rather than evidence either way: **nothing spawned from Claude Code's Bash tool is
-in the session job** — not a sandboxed process, not one with the sandbox disabled, not even
-a plain `subprocess.Popen` child. There was no foothold inside the job to launch from, so
-the end-to-end test could never be made faithful from an agent session.
+### Declaring a server by hand
 
-Testing this properly needs a real Codex session performing a real detached launch, with
-`job_pids` sampled against the resulting pid. Do not re-derive the above first.
-
-### The durable answer is a convention, not more forensics
-
-Process topology is the wrong layer to fight. Codex's shell tool *must* return, so "keep the
-server in the process tree" argues with the tool's design, and Windows job semantics under a
-nested-job ConPTY arrangement proved not worth the measurement cost. Have the agent **declare
-the server** instead — one call, independent of process topology, deterministic:
+An agent or a person can still register a server directly, through the same `approved` path a terminal link click uses:
 
 ```
 POST /api/previews {"session_id": "<sid>", "url": "http://127.0.0.1:<port>/", "approved": true}
 ```
 
-This is the same `approved` path a terminal link click already uses, so it needs no new
-surface, and it was confirmed to work on the reported server on the first attempt. The
-cheap form is a line in the Project's `AGENTS.md`/`CLAUDE.md` telling agents to register a
-server after starting it. The fuller form is a `register_preview` MCP tool beside `notify`
-and `request_spawn` — deferred, because it widens a write surface `mux-mcp.md` keeps
-deliberately narrow, and the convention should be shown to be forgotten before paying for it.
-
-Until either exists, the manual escape hatch is the modal inspector's add-preview-by-URL,
-which takes the same `approved` path.
+The modal inspector's add-preview-by-URL takes that path.
+An agent-declared convention (a line in `CLAUDE.md`, or a `register_preview` MCP tool) was the alternative to inherited identity and was not chosen: it depends on every agent remembering it, while the environment does not depend on the agent at all.
 
 ## Sampling cost
 

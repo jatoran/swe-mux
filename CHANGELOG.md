@@ -22,6 +22,14 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   Without auto-delivery it waits in the Queue, ready to send.
   The Queue now names the schedule a message came from instead of calling it an observer.
 
+### Fixed
+
+- **A dev server an agent started in the background shows up again.**
+  Claude Code's background shells, like Codex's, now leave a server they start with no live parent, so it had no sidebar row, no route and no Preview.
+  swe-mux now recognises a loopback server by the session it was started from, and keeps showing it after that session ends.
+- **swe-mux no longer passes one session's identity to the programs it starts.**
+  An app updated or redeployed from inside a session kept that session's id and hook secret and handed them to everything it launched outside a session.
+
 ## [0.4.3] - 2026-12-06
 
 ### Added

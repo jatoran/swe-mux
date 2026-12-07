@@ -226,7 +226,7 @@ Not the queue's delivery bytes either: `prompt_queue.delivery_payload` builds th
 
 ## `spawn_contract.py`
 
-Spawn field validation: bounded env, cwd containment, Claude marker scrubbing, and model resolution against the harness registry (`resolve_spawn_model`, `apply_spawn_model`).
+Spawn field validation: bounded env, cwd containment, launching-session identity scrubbing (`scrub_session_markers` over Claude's markers and `MUX_SESSION_IDENTITY_ENV`; `shed_inherited_session_identity` for the daemon's own environment at startup), and model resolution against the harness registry (`resolve_spawn_model`, `apply_spawn_model`).
 
 **Not:** Project ownership, since the caller supplies the root, or which backend a request resolves to.
 

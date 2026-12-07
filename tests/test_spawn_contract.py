@@ -7,13 +7,15 @@ import pytest
 from swe_mux.spawn_contract import (
     MAX_SPAWN_ENV,
     MAX_SPAWN_MODEL_CHARS,
+    MUX_SESSION_IDENTITY_ENV,
     SpawnRequest,
     apply_spawn_model,
     base_session_env,
     resolve_contained_cwd,
     resolve_listed_cwd,
     resolve_spawn_model,
-    scrub_claude_session_markers,
+    scrub_session_markers,
+    shed_inherited_session_identity,
 )
 
 
@@ -96,7 +98,7 @@ def test_scrub_drops_parent_claude_markers_but_keeps_user_configuration() -> Non
         "ANTHROPIC_API_KEY": "secret",
         "PATH": r"C:\Windows",
     }
-    scrubbed = scrub_claude_session_markers(environment)
+    scrubbed = scrub_session_markers(environment)
     assert "CLAUDECODE" not in scrubbed
     assert "claude_code_child_session" not in scrubbed
     assert "CLAUDE_CODE_ENTRYPOINT" not in scrubbed
@@ -109,6 +111,46 @@ def test_scrub_drops_parent_claude_markers_but_keeps_user_configuration() -> Non
     assert scrubbed["CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING"] == "1"
     assert scrubbed["ANTHROPIC_API_KEY"] == "secret"
     assert scrubbed["PATH"] == r"C:\Windows"
+
+
+def test_scrub_drops_the_launching_sessions_mux_identity_but_keeps_configuration() -> None:
+    """A daemon redeployed from a session kept that session's id, URL and secret.
+
+    Measured 2026-12-06 on the frozen app: all four of its processes carried the
+    redeploying session's `MUX_SESSION_ID`, so everything it started outside a
+    session claimed to be that session.
+    """
+    environment = {
+        "MUX_SESSION_ID": "s-1",
+        "mux_hook_secret": "secret",  # Windows env is case-insensitive
+        "MUX_HOOK_URL": "http://127.0.0.1:8765/api/sessions/s-1/hook",
+        "MUX_MCP_TOKEN": "token",
+        "MUX_SURFACES": "mcp,cli",
+        "MUX_HOOK_SPOOL": r"C:\spool",
+        "MUX_DATA_DIR": r"C:\data",
+        "MUX_SECRET_STORE": "file",
+        "MUX_SHIM_DIR": r"C:\shims",
+        "PATH": r"C:\Windows",
+    }
+    scrubbed = scrub_session_markers(environment)
+    assert sorted(scrubbed) == ["MUX_DATA_DIR", "MUX_SECRET_STORE", "MUX_SHIM_DIR", "PATH"]
+
+    shed = dict(environment)
+    removed = shed_inherited_session_identity(shed)
+    assert shed == scrubbed
+    assert sorted(removed) == sorted(set(environment) - set(scrubbed))
+
+
+def test_the_identity_set_is_exactly_what_a_session_spawn_writes() -> None:
+    """A key added to a session's environment and not here would be inherited again."""
+    import re
+
+    from swe_mux import session
+
+    source = Path(session.__file__).read_text(encoding="utf-8")
+    block = source[source.index("        env_extra = {") : source.index("        pty_started_at =")]
+    written = set(re.findall(r'"(MUX_[A-Z_]+)"', block))
+    assert written == set(MUX_SESSION_IDENTITY_ENV)
 
 
 def test_base_session_env_drops_no_color_for_agents_but_keeps_it_for_shells() -> None:

@@ -25,7 +25,7 @@ export type ProcessItem = {
   evidence_reason?: string; confidence?: 'high' | 'medium' | 'low'
   first_seen?: number; last_seen?: number; last_verified_at?: number; exit_evidence?: string
   startup_revalidated?: boolean; attribution_version?: number
-  attribution_source?: 'session_root' | 'parent_walk' | 'job_membership' | 'legacy' | 'unknown'
+  attribution_source?: 'session_root' | 'parent_walk' | 'job_membership' | 'inherited_environment' | 'legacy' | 'unknown'
   last_attributed_at?: number; last_job_confirmed_at?: number; server_eligible?: boolean
 }
 
