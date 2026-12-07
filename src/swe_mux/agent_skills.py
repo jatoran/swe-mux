@@ -21,27 +21,40 @@ What this cannot see, stated here because the gap is invisible from the output:
 - An inventory describes **the disk now**, not what a running CLI loaded at
   startup. `added_after_start` marks entries newer than the session's agent run,
   so a skill the live process cannot possibly know about is legible as such.
+- **Claude's account-synced skills are read for the signed-in account only.**
+  The store under `skills/synced/` keeps one bucket per account the CLI has
+  been signed in as, and the CLI reads exactly one: the account its global
+  config (`oauthAccount`) names. What can still withhold the whole store -
+  managed policy, a `--settings` file, the organization's server-side switch -
+  is not on disk, so it is not seen here.
 
 Roots are verified against Claude Code 2.1.220 and Codex 0.145 (skills 0.146):
 Codex reads repo skills from both `.codex/skills` and `.agents/skills` under its
 cwd, and does *not* read `.claude/skills`. Claude surfaces `commands/*.md` in the
-same list as skills, which is why command roots are scanned here too.
+same list as skills, which is why command roots are scanned here too. The synced
+store's layout and the bucket rule are verified against Claude Code 2.1.337.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
 import time
 import tomllib
+import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, assert_never
+from typing import Any, Literal, assert_never
 
 from .adapters.claude import claude_data_home
 from .adapters.codex import codex_data_home
 from .harness import Backend, descriptor, is_agent_harness
 from .ui_messages import ui_message
+
+logger = logging.getLogger(__name__)
 
 # Enough to cover any real frontmatter block without reading a whole skill body.
 FRONTMATTER_BYTES = 16 * 1024
@@ -57,6 +70,24 @@ CACHE_TTL_SECONDS = 10.0
 
 _KEY = re.compile(r"[A-Za-z0-9_.-]+\Z")
 _SCOPE_RANK = {"project": 0, "user": 1, "plugin": 2, "system": 3}
+
+# Claude Code's account-skills sync store (verified against Claude Code 2.1.337).
+# `<skills root>/synced/` is not a skill and the CLI never loads it as one: it is a
+# store holding one bucket per account the CLI has been signed in as, named
+# `<organizationUuid>_<accountUuid>` in lowercase, each announced by an empty
+# `.bucket-<bucket>` marker file beside it. The CLI reads only the signed-in
+# account's bucket and names every skill in it `anthropic-skills:<directory>`; the
+# bare `/<directory>` is an alias it withdraws whenever another command claims that
+# name, so the namespaced form is the one that always works.
+CLAUDE_SYNC_ROOT = "synced"
+CLAUDE_SYNCED_NAMESPACE = "anthropic-skills"
+CLAUDE_SYNCED_ORIGIN = "account-synced skills"
+_SYNC_BUCKET_MARKER = ".bucket-"
+# The account half of a bucket whose token was injected without an account id.
+_SYNC_UNBOUND_ACCOUNT = "unbound"
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z", re.IGNORECASE)
+# Format characters the CLI strips before it compares a directory name to `synced`.
+_NAME_INVISIBLES = re.compile("[‌-‏‪-‮⁪-⁯﻿]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,12 +273,27 @@ def _codex_agent_meta(directory: Path) -> dict[str, str]:
         return {}
 
 
+def _is_claude_sync_root(name: str) -> bool:
+    """Whether a skills-root entry is Claude's sync store rather than a skill.
+
+    Folded the way the CLI folds a name before making the same comparison:
+    trailing dots and spaces dropped, invisible format characters removed, NFD,
+    then upper- and lower-cased, so `Synced` on a case-insensitive volume is the
+    store as well.
+    """
+    stripped = _NAME_INVISIBLES.sub("", name.rstrip(". ")).replace("ẞ", "\xdf")
+    return unicodedata.normalize("NFD", stripped).upper().lower() == CLAUDE_SYNC_ROOT
+
+
 def _scan_skill_root(
     directory: Path,
     scope: str,
     origin: str,
     vendor: str,
     errors: list[dict[str, str]],
+    *,
+    skip_sync_root: bool = False,
+    namespace: str | None = None,
 ) -> list[DiscoveredSkill]:
     """List one skills directory.
 
@@ -258,6 +304,12 @@ def _scan_skill_root(
     the **frontmatter** name (verified by probing both CLIs with a skill whose
     two names differ). Getting this backwards produces a button that types a
     command the agent does not have.
+
+    `skip_sync_root` is set for a Claude skills root, whose `synced` entry is the
+    account-skills store and not a skill missing its manifest. `namespace` is
+    set for a synced bucket: the CLI calls those skills `<namespace>:<directory>`
+    and never writes a directory whose name holds a `:`, so such an entry is not
+    one of its skills.
     """
     # Declared on the descriptor, because the browser needs the same answer: pi
     # prompt templates and opencode commands are typed as `/<name>`, Codex keeps
@@ -277,6 +329,10 @@ def _scan_skill_root(
         # root (`skills/.system`), which is scanned separately as its own scope.
         if entry.name.startswith(".") or not entry.is_dir():
             continue
+        if skip_sync_root and _is_claude_sync_root(entry.name):
+            continue
+        if namespace is not None and ":" in entry.name:
+            continue
         manifest = entry / "SKILL.md"
         if not manifest.is_file():
             errors.append({"path": str(entry), "message": ui_message("agent_skills.bc51232416")})
@@ -294,6 +350,8 @@ def _scan_skill_root(
             continue
         meta = parse_frontmatter(head)
         name = entry.name if vendor == "claude" else (meta.get("name") or entry.name)
+        if namespace is not None:
+            name = f"{namespace}:{name}"
         description = meta.get("description") or _body_summary(head)
         if not description:
             errors.append({"path": str(manifest), "message": ui_message("agent_skills.e15943a57e")})
@@ -463,6 +521,144 @@ def _codex_plugin_roots(codex_home: Path) -> tuple[list[tuple[Path, str]], list[
     )
 
 
+_SyncedOutcome = Literal["no_store", "sync_off", "no_account", "unmarked", "listed"]
+
+
+@dataclass(frozen=True, slots=True)
+class _SyncedStore:
+    """What Claude's account-skills store resolved to for one scan.
+
+    `bucket` is set only when the CLI would read it: a store exists, sync is not
+    switched off, the signed-in account resolves, and its marker is present.
+    `buckets` counts every account's bucket on disk, for the log line.
+    """
+
+    outcome: _SyncedOutcome
+    buckets: int = 0
+    bucket: Path | None = None
+
+
+def _uuid(value: object) -> str | None:
+    """`value` lowercased when it is UUID-shaped, the check the CLI applies to both halves."""
+    return value.lower() if isinstance(value, str) and _UUID.match(value) else None
+
+
+def _is_sync_bucket_name(name: str) -> bool:
+    organization, _, account = name.partition("_")
+    return (
+        _uuid(organization) is not None
+        and "_" not in account
+        and (account == _SYNC_UNBOUND_ACCOUNT or _uuid(account) is not None)
+    )
+
+
+def _claude_global_config(claude_home: Path) -> Path:
+    """The file holding the CLI's `oauthAccount`, for the config dir `claude_home`.
+
+    The CLI keeps it in `$CLAUDE_CONFIG_DIR/.claude.json` when that variable is set
+    and in `~/.claude.json`, beside the default `~/.claude`, otherwise; a non-empty
+    legacy `<config dir>/.config.json` wins over either, as it does in the CLI.
+    """
+    legacy = claude_home / ".config.json"
+    try:
+        if legacy.is_file() and legacy.stat().st_size > 0:
+            return legacy
+    except OSError:
+        pass
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        return claude_home / ".claude.json"
+    return claude_home.parent / ".claude.json"
+
+
+def _claude_sync_bucket(config: Mapping[str, Any], environ: Mapping[str, str]) -> str | None:
+    """The bucket name the signed-in CLI reads, or None when it reads none.
+
+    The CLI's own resolution: the organization is `CLAUDE_CODE_ORGANIZATION_UUID`
+    when that is set and `oauthAccount.organizationUuid` otherwise. The account is
+    `oauthAccount.accountUuid` for a stored login; for a token injected through the
+    environment it is `CLAUDE_CODE_ACCOUNT_UUID`, or `unbound` without one. A half
+    that is not UUID-shaped means no bucket, as it does there.
+    """
+    block = config.get("oauthAccount")
+    profile: Mapping[str, Any] = block if isinstance(block, dict) else {}
+    organization = _uuid(
+        environ["CLAUDE_CODE_ORGANIZATION_UUID"]
+        if "CLAUDE_CODE_ORGANIZATION_UUID" in environ
+        else profile.get("organizationUuid")
+    )
+    if organization is None:
+        return None
+    if environ.get("CLAUDE_CODE_OAUTH_TOKEN") or environ.get(
+        "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"
+    ):
+        account = _uuid(environ.get("CLAUDE_CODE_ACCOUNT_UUID")) or _SYNC_UNBOUND_ACCOUNT
+    else:
+        stored = _uuid(profile.get("accountUuid"))
+        if stored is None:
+            return None
+        account = stored
+    return f"{organization}_{account}"
+
+
+def _claude_skills_sync_off(claude_home: Path, cwd: Path) -> bool:
+    """`syncClaudeAiSkills: false` in the user or the local settings vetoes the store.
+
+    Those are the two layers the CLI consults that a disk read can see; managed
+    policy, a `--settings` file and the organization's server-side switch can veto
+    it as well, and none of them is visible here.
+    """
+    return any(
+        _read_json(path).get("syncClaudeAiSkills") is False
+        for path in (claude_home / "settings.json", cwd / ".claude" / "settings.local.json")
+    )
+
+
+def _claude_synced_store(claude_home: Path, cwd: Path) -> _SyncedStore:
+    """Resolve which account bucket, if any, the CLI reads under `skills/synced/`.
+
+    Conservative wherever the CLI's own answer cannot be reproduced: no signed-in
+    account or no marker means no bucket, so the inventory never lists another
+    account's skills, and an unresolved store is never an error - every account
+    the CLI has seen leaves a bucket behind, and a fresh home gets an empty store.
+    """
+    root = claude_home / "skills" / CLAUDE_SYNC_ROOT
+    try:
+        buckets = sum(
+            1 for entry in root.iterdir() if entry.is_dir() and _is_sync_bucket_name(entry.name)
+        )
+    except OSError:
+        return _SyncedStore("no_store")
+    if _claude_skills_sync_off(claude_home, cwd):
+        return _SyncedStore("sync_off", buckets)
+    bucket = _claude_sync_bucket(_read_json(_claude_global_config(claude_home)), os.environ)
+    if bucket is None:
+        return _SyncedStore("no_account", buckets)
+    if not (root / f"{_SYNC_BUCKET_MARKER}{bucket}").is_file():
+        return _SyncedStore("unmarked", buckets)
+    return _SyncedStore("listed", buckets, root / bucket)
+
+
+def _log_synced_store(claude_home: Path, store: _SyncedStore, listed: int) -> None:
+    """One line per scan that met a store; never the bucket, which names the account.
+
+    INFO when buckets exist and none was listed, because that is the line someone
+    reading "my synced skills are missing" needs; DEBUG for the ordinary outcomes.
+    """
+    if store.outcome == "no_store":
+        return
+    quiet = store.outcome == "listed" or store.buckets == 0
+    logger.log(
+        logging.DEBUG if quiet else logging.INFO,
+        "claude synced skills store scanned",
+        extra={
+            "synced_root": str(claude_home / "skills" / CLAUDE_SYNC_ROOT),
+            "outcome": store.outcome,
+            "buckets": store.buckets,
+            "synced_skills": listed,
+        },
+    )
+
+
 def _claude_inventory(cwd: Path, claude_home: Path, now: float) -> SkillInventory:
     inventory = SkillInventory(
         backend="claude", cwd=str(cwd), generated_at=now, builtin_skills_hidden=True
@@ -482,9 +678,36 @@ def _claude_inventory(cwd: Path, claude_home: Path, now: float) -> SkillInventor
         if exists and kind == "command":
             found = _scan_command_root(directory, scope, origin, inventory.errors)
         elif exists:
-            found = _scan_skill_root(directory, scope, origin, "claude", inventory.errors)
+            found = _scan_skill_root(
+                directory,
+                scope,
+                origin,
+                "claude",
+                inventory.errors,
+                skip_sync_root=scope != "plugin",
+            )
         inventory.roots.append(SkillRoot(str(directory), scope, kind, origin, exists, len(found)))
         inventory.skills.extend(found)
+    store = _claude_synced_store(claude_home, cwd)
+    synced: list[DiscoveredSkill] = []
+    if store.bucket is not None:
+        exists = store.bucket.is_dir()
+        if exists:
+            synced = _scan_skill_root(
+                store.bucket,
+                "user",
+                CLAUDE_SYNCED_ORIGIN,
+                "claude",
+                inventory.errors,
+                namespace=CLAUDE_SYNCED_NAMESPACE,
+            )
+        inventory.roots.append(
+            SkillRoot(
+                str(store.bucket), "user", "skill", CLAUDE_SYNCED_ORIGIN, exists, len(synced)
+            )
+        )
+        inventory.skills.extend(synced)
+    _log_synced_store(claude_home, store, len(synced))
     return inventory
 
 
@@ -527,37 +750,48 @@ def _omp_inventory(cwd: Path, omp_home: Path, now: float) -> SkillInventory:
     """Mirror OMP's authored-skill providers without invoking its TUI."""
     inventory = SkillInventory(backend="omp", cwd=str(cwd), generated_at=now)
     user_home = Path.home()
-    plan: list[tuple[Path, str, str]] = []
+    # The flag marks Claude's own roots, whose `synced` entry is Claude's
+    # account-skills store: not a skill, and not one OMP loads either.
+    plan: list[tuple[Path, str, str, bool]] = []
     for ancestor in _project_ancestors(cwd):
         plan.extend(
             (
-                (ancestor / ".omp" / "skills", "project", "OMP project skills"),
-                (ancestor / ".claude" / "skills", "project", "Claude project skills"),
-                (ancestor / ".agent" / "skills", "project", "Agent Skills project root"),
-                (ancestor / ".agents" / "skills", "project", "Agent Skills project root"),
+                (ancestor / ".omp" / "skills", "project", "OMP project skills", False),
+                (ancestor / ".claude" / "skills", "project", "Claude project skills", True),
+                (ancestor / ".agent" / "skills", "project", "Agent Skills project root", False),
+                (ancestor / ".agents" / "skills", "project", "Agent Skills project root", False),
             )
         )
     plan.extend(
         (
-            (cwd / ".codex" / "skills", "project", "Codex project skills"),
-            (cwd / ".github" / "skills", "project", "GitHub Copilot project skills"),
-            (omp_home / "skills", "user", "OMP user skills"),
-            (user_home / ".claude" / "skills", "user", "Claude user skills"),
-            (user_home / ".codex" / "skills", "user", "Codex user skills"),
-            (user_home / ".agent" / "skills", "user", "Agent Skills user root"),
-            (user_home / ".agents" / "skills", "user", "Agent Skills user root"),
-            (omp_home / "managed-skills", "system", "OMP managed skills"),
+            (cwd / ".codex" / "skills", "project", "Codex project skills", False),
+            (cwd / ".github" / "skills", "project", "GitHub Copilot project skills", False),
+            (omp_home / "skills", "user", "OMP user skills", False),
+            (user_home / ".claude" / "skills", "user", "Claude user skills", True),
+            (user_home / ".codex" / "skills", "user", "Codex user skills", False),
+            (user_home / ".agent" / "skills", "user", "Agent Skills user root", False),
+            (user_home / ".agents" / "skills", "user", "Agent Skills user root", False),
+            (omp_home / "managed-skills", "system", "OMP managed skills", False),
         )
     )
     seen: set[str] = set()
-    for directory, scope, origin in plan:
+    for directory, scope, origin, claude_root in plan:
         identity = str(directory.resolve(strict=False)).casefold()
         if identity in seen:
             continue
         seen.add(identity)
         exists = directory.is_dir()
         found = (
-            _scan_skill_root(directory, scope, origin, "omp", inventory.errors) if exists else []
+            _scan_skill_root(
+                directory,
+                scope,
+                origin,
+                "omp",
+                inventory.errors,
+                skip_sync_root=claude_root,
+            )
+            if exists
+            else []
         )
         inventory.roots.append(
             SkillRoot(str(directory), scope, "skill", origin, exists, len(found))

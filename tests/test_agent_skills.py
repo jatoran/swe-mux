@@ -424,3 +424,233 @@ def test_cache_is_keyed_by_cwd(tmp_path: Path) -> None:
 def test_shell_sessions_have_no_skills_to_discover(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         discover_skills("shell", tmp_path)
+
+
+# Claude Code's account-skills sync store (verified against Claude Code 2.1.337):
+# `skills/synced/` holds one `<organizationUuid>_<accountUuid>` bucket per account
+# the CLI has been signed in as, each with an empty `.bucket-<bucket>` marker beside
+# it, and the CLI reads only the signed-in account's bucket. Fake ids only: this
+# repository is public, and nothing here may carry a real account's.
+ORG = "0000aaaa-0000-4000-8000-000000000001"
+ACCOUNT = "0000bbbb-0000-4000-8000-000000000002"
+OTHER_ACCOUNT = "0000cccc-0000-4000-8000-000000000003"
+SYNC_ENV = (
+    "CLAUDE_CONFIG_DIR",
+    "CLAUDE_CODE_ORGANIZATION_UUID",
+    "CLAUDE_CODE_ACCOUNT_UUID",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+)
+
+
+@pytest.fixture
+def sync_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """Clear every variable that moves the bucket, so the host's own cannot leak in."""
+    for name in SYNC_ENV:
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def write_bucket(
+    home: Path, bucket: str, skills: list[str], *, marked: bool = True
+) -> Path:
+    store = home / "skills" / "synced"
+    directory = store / bucket
+    directory.mkdir(parents=True)
+    # The CLI's own bookkeeping sits beside the skills; neither is a skill.
+    (directory / ".last-complete-round").write_text("round cli\n", encoding="utf-8")
+    (directory / "manifest.json").write_text(
+        json.dumps({"skills": [{"skillId": name, "name": name} for name in skills]}),
+        encoding="utf-8",
+    )
+    for name in skills:
+        write_skill(directory, name)
+    if marked:
+        (store / f".bucket-{bucket}").write_text("", encoding="utf-8")
+    return directory
+
+
+def write_signed_in(path: Path, organization: str = ORG, account: str = ACCOUNT) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "oauthAccount": {
+                    "accountUuid": account,
+                    "organizationUuid": organization,
+                    "emailAddress": "someone@example.invalid",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def synced(payload: dict) -> list[str]:
+    return [
+        skill["name"]
+        for skill in payload["skills"]
+        if skill["origin"] == "account-synced skills"
+    ]
+
+
+def test_sync_store_is_not_an_unreadable_skill_and_lists_the_signed_in_bucket(
+    tmp_path: Path, sync_env: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / ".claude"
+    cwd = tmp_path / "repo"
+    cwd.mkdir()
+    write_skill(home / "skills", "handoff")
+    write_bucket(home, f"{ORG}_{ACCOUNT}", ["docx", "pdf"])
+    write_bucket(home, f"{ORG}_{OTHER_ACCOUNT}", ["someone-elses"])
+    # Uppercase in the profile on purpose: the CLI lowercases both halves of a name.
+    write_signed_in(tmp_path / ".claude.json", ORG.upper(), ACCOUNT.upper())
+
+    payload = discover_skills("claude", cwd, claude_home=home)
+
+    # The regression: `synced` was read as a skill directory with no SKILL.md.
+    assert payload["errors"] == []
+    assert names(payload, "user") == ["anthropic-skills:docx", "anthropic-skills:pdf", "handoff"]
+    assert synced(payload) == ["anthropic-skills:docx", "anthropic-skills:pdf"]
+    # The namespaced form is the one the CLI always answers to; the bare alias is
+    # withdrawn whenever another command claims the name.
+    invocations = {skill["name"]: skill["invocation"] for skill in payload["skills"]}
+    assert invocations["anthropic-skills:docx"] == "/anthropic-skills:docx"
+    assert invocations["handoff"] == "/handoff"
+    assert "someone-elses" not in " ".join(names(payload))
+    roots = [root for root in payload["roots"] if root["origin"] == "account-synced skills"]
+    assert len(roots) == 1
+    assert roots[0]["count"] == 2 and roots[0]["exists"] is True
+
+
+def test_a_fresh_empty_sync_store_reports_nothing(
+    tmp_path: Path, sync_env: pytest.MonkeyPatch
+) -> None:
+    """The case a brand-new home produces: the CLI creates `skills/synced/` empty."""
+    home = tmp_path / ".claude"
+    cwd = tmp_path / "repo"
+    cwd.mkdir()
+    (home / "skills" / "synced").mkdir(parents=True)
+    write_skill(home / "skills", "handoff")
+
+    payload = discover_skills("claude", cwd, claude_home=home)
+
+    assert payload["errors"] == []
+    assert names(payload) == ["handoff"]
+    assert len(payload["roots"]) == 4
+
+
+@pytest.mark.parametrize("case", ["signed_out", "unmarked", "user_opt_out", "local_opt_out"])
+def test_synced_skills_are_withheld_unless_the_cli_would_read_them(
+    tmp_path: Path, sync_env: pytest.MonkeyPatch, case: str
+) -> None:
+    """Every way the CLI reads no bucket lists none and reports nothing as broken.
+
+    Conservative on purpose: listing a bucket the CLI does not read would offer
+    another account's skills as commands this session has.
+    """
+    home = tmp_path / ".claude"
+    cwd = tmp_path / "repo"
+    cwd.mkdir()
+    write_bucket(home, f"{ORG}_{ACCOUNT}", ["docx"], marked=case != "unmarked")
+    if case != "signed_out":
+        write_signed_in(tmp_path / ".claude.json")
+    if case == "user_opt_out":
+        (home / "settings.json").write_text(
+            json.dumps({"syncClaudeAiSkills": False}), encoding="utf-8"
+        )
+    if case == "local_opt_out":
+        (cwd / ".claude").mkdir()
+        (cwd / ".claude" / "settings.local.json").write_text(
+            json.dumps({"syncClaudeAiSkills": False}), encoding="utf-8"
+        )
+
+    payload = discover_skills("claude", cwd, claude_home=home)
+
+    assert payload["skills"] == []
+    assert payload["errors"] == []
+    assert all(root["origin"] != "account-synced skills" for root in payload["roots"])
+
+
+def test_config_dir_and_injected_token_move_the_bucket_the_way_the_cli_does(
+    tmp_path: Path, sync_env: pytest.MonkeyPatch
+) -> None:
+    """`$CLAUDE_CONFIG_DIR` relocates `.claude.json`; an injected token reads env ids.
+
+    With a token in the environment the account comes from `CLAUDE_CODE_ACCOUNT_UUID`,
+    or is `unbound` without one, and the organization variable overrides the profile.
+    """
+    home = tmp_path / "isolated"
+    cwd = tmp_path / "repo"
+    cwd.mkdir()
+    write_bucket(home, f"{ORG}_{ACCOUNT}", ["stored-login"])
+    write_bucket(home, f"{ORG}_unbound", ["injected-token"])
+    sync_env.setenv("CLAUDE_CONFIG_DIR", str(home))
+    # Beside the config dir is where the CLI looks only when the variable is unset.
+    write_signed_in(tmp_path / ".claude.json", account=OTHER_ACCOUNT)
+    write_signed_in(home / ".claude.json")
+
+    assert synced(discover_skills("claude", cwd, claude_home=home)) == [
+        "anthropic-skills:stored-login"
+    ]
+
+    clear_cache()
+    sync_env.setenv("CLAUDE_CODE_OAUTH_TOKEN", "token-from-the-environment")
+    sync_env.setenv("CLAUDE_CODE_ORGANIZATION_UUID", ORG.upper())
+    (home / ".claude.json").write_text("{}", encoding="utf-8")
+
+    assert synced(discover_skills("claude", cwd, claude_home=home)) == [
+        "anthropic-skills:injected-token"
+    ]
+
+
+def test_sync_root_is_matched_the_way_the_cli_folds_names(
+    tmp_path: Path, sync_env: pytest.MonkeyPatch
+) -> None:
+    """`Synced` in any Claude skills root is the store, for Claude and for OMP alike.
+
+    Other harnesses' roots keep reporting a manifest-less directory, because there
+    a directory with that name is only a broken skill.
+    """
+    user_home = tmp_path / "home"
+    claude_home = user_home / ".claude"
+    cwd = user_home / "repo"
+    (cwd / ".git").mkdir(parents=True)
+    sync_env.setattr(Path, "home", classmethod(lambda cls: user_home))
+    (claude_home / "skills" / "synced").mkdir(parents=True)
+    (cwd / ".claude" / "skills" / "Synced").mkdir(parents=True)
+    write_skill(cwd / ".claude" / "skills", "verify")
+    (cwd / ".agents" / "skills" / "synced").mkdir(parents=True)
+
+    claude = discover_skills("claude", cwd, claude_home=claude_home)
+    omp = discover_skills("omp", cwd, omp_home=user_home / ".omp" / "agent")
+
+    assert claude["errors"] == []
+    assert names(claude) == ["verify"]
+    assert [Path(error["path"]).parent.parent.name for error in omp["errors"]] == [".agents"]
+    assert names(omp) == ["verify"]
+
+
+def test_the_scan_logs_its_outcome_and_never_the_account(
+    tmp_path: Path, sync_env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    home = tmp_path / ".claude"
+    cwd = tmp_path / "repo"
+    cwd.mkdir()
+    write_bucket(home, f"{ORG}_{ACCOUNT}", ["docx", "pdf"])
+    write_bucket(home, f"{ORG}_{OTHER_ACCOUNT}", ["xlsx"])
+
+    with caplog.at_level("DEBUG", logger="swe_mux.agent_skills"):
+        discover_skills("claude", cwd, claude_home=home)
+        write_signed_in(tmp_path / ".claude.json")
+        discover_skills("claude", cwd, claude_home=home, refresh=True)
+
+    records = [r for r in caplog.records if r.message == "claude synced skills store scanned"]
+    assert [(r.levelname, r.outcome, r.buckets, r.synced_skills) for r in records] == [
+        # Buckets on disk and none listed is the line a missing-skills report needs.
+        ("INFO", "no_account", 2, 0),
+        ("DEBUG", "listed", 2, 2),
+    ]
+    logged = " ".join(f"{r.getMessage()} {r.__dict__}" for r in records).lower()
+    for identifier in (ORG, ACCOUNT, OTHER_ACCOUNT, "someone@example.invalid"):
+        assert identifier not in logged

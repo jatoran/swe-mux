@@ -33,6 +33,9 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   swe-mux now recognises a loopback server by the session it was started from, and keeps showing it after that session ends.
 - **swe-mux no longer passes one session's identity to the programs it starts.**
   An app updated or redeployed from inside a session kept that session's id and hook secret and handed them to everything it launched outside a session.
+- **The Agent tab no longer reports Claude Code's synced skills as unreadable, and lists them.**
+  Every Claude session showed "1 skill entries could not be read" wherever Claude Code syncs skills from your claude.ai account, because the folder it keeps them in was taken for a broken skill.
+  Those skills now appear under Skills and commands, as `/anthropic-skills:<name>`, for the account Claude Code is signed in as and no other.
 
 ## [0.4.3] - 2026-12-06
 

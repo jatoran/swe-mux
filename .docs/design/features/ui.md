@@ -2527,6 +2527,7 @@ The app-wide answer to "what is this", and the recovery path for the tour.
   **Claude's built-in skills are compiled into the CLI binary** and cannot be enumerated from disk (`/skills` is a TUI-only command), so the tab discloses that in place rather than implying `/review` and `/security-review` do not exist.
   **A skill newer than the running agent process is flagged `new`**: it is on disk, the CLI read its skills at startup, and typing the invocation will not work until the agent is relaunched.
   **Codex's explicit-only skills** (`policy.allow_implicit_invocation: false` in `agents/openai.yaml`) are flagged `explicit`: real and invocable by name, but the model never reaches for one itself.
+  **Claude's account-synced skills** are listed only from the signed-in account's bucket, under the Global group with origin `account-synced skills`, and insert `/anthropic-skills:<name>` because the bare name is an alias the CLI withdraws on any collision (`agent-environment.md`, section "Account-synced Claude skills").
   Disabled plugins, unreadable entries, and truncation are named in the same footer note; nothing is dropped silently.
 - Skills are scoped per session, not per Project, because the CLI resolves repo skills from its
   **live cwd** — a session sitting in a worktree sees a different set than one in the primary

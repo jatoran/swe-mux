@@ -1936,7 +1936,7 @@ interface SkillInventory {
   skills: Array<{
     name: string; description: string; path: string
     scope: SkillScope                 // 'project' | 'user' | 'plugin' | 'system'
-    origin: string                    // 'user skills', 'plugin: dev-browser', …
+    origin: string                    // 'user skills', 'plugin: dev-browser', 'account-synced skills', …
     kind: 'skill' | 'command'         // Claude surfaces commands/*.md in the same list
     invocation: string                // '/name' on Claude, '$name' on Codex
     mtime: number
@@ -1958,6 +1958,13 @@ scanned (a CLI update moving one) is otherwise indistinguishable from an empty o
 inventory is deliberately not exhaustive in one direction and says so: Claude's built-in skills
 are compiled into the CLI and cannot be enumerated from disk, which `builtin_skills_hidden`
 declares rather than implying they do not exist.
+
+Claude's account-synced skills arrive as `scope: 'user'`, `origin: 'account-synced skills'`,
+named and invoked `/anthropic-skills:<directory>`, and add one root - the signed-in account's
+bucket - only when the CLI would read it.
+That root is the one exception to reporting every root: the other buckets in the same store
+belong to other accounts, so they are neither roots nor errors.
+`features/agent-environment.md`, section "Account-synced Claude skills", has the resolution rule.
 
 `GET /sessions/{id}/agent-environment` returns the passive Agent Environment inventory described in `features/agent-environment.md`.
 It is session-scoped, uses the live trusted cwd, returns `409` for a shell, and accepts only the optional `refresh=1` cache bypass.

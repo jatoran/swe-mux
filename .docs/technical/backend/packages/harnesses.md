@@ -89,6 +89,7 @@ A refusal is logged at WARNING, once per distinct `(command, reason, rejected pa
 ## `agent_skills.py`
 
 Read-only discovery of the CLIs' own skills: per-vendor roots (user, repo, plugin, bundled), `SKILL.md` frontmatter, Claude command files, the Codex `agents/openai.yaml` policy, plugin enable-gating, shadowing, and a 10 s cache.
+Claude's account-synced skills come from the one bucket of `skills/synced/` the signed-in CLI reads (`_claude_synced_store`); the store itself is skipped in every Claude skills root (`_is_claude_sync_root`), and the resolution rule is in `design/features/agent-environment.md`, section "Account-synced Claude skills".
 
 **Not:** writing or installing skills, speaking Codex's app-server protocol, or enumerating Claude's compiled-in built-ins, which is impossible from disk.
 

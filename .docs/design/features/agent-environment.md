@@ -89,6 +89,43 @@ MCP endpoints omit credentials and query strings.
 Stdio entries expose only the executable basename.
 Policy values are limited to known non-secret keys and structured collections are summarized by count.
 
+## Account-synced Claude skills
+
+Claude Code keeps the skills it syncs from the signed-in claude.ai account under `<config dir>/skills/synced/`.
+That directory is a store, not a skill, and the CLI never loads it as one:
+
+```
+skills/synced/
+  .bucket-<orgUuid>_<accountUuid>      empty marker, one per bucket the CLI wrote
+  <orgUuid>_<accountUuid>/             one bucket per account the CLI was signed in as
+    .last-complete-round               sync bookkeeping
+    manifest.json                      the synced list, attribution only
+    <skill>/SKILL.md                   an ordinary skill directory
+```
+
+Rules mirrored from Claude Code 2.1.337, each of which `src/swe_mux/agent_skills.py` reproduces:
+
+- `synced` under any Claude skills root, project or user, is the store; the name is folded the way the CLI folds it, so `Synced` matches too.
+  It is never a skill and never a "directory has no SKILL.md" diagnostic, which is what every Claude session showed on a host with synced skills, or on a fresh home where the CLI creates the store empty.
+  OMP's scan of the Claude roots skips it for the same reason.
+- The CLI reads exactly one bucket.
+  Its name is `<organization>_<account>`, lowercased: the organization is `CLAUDE_CODE_ORGANIZATION_UUID` when set and `oauthAccount.organizationUuid` otherwise.
+  The account is `oauthAccount.accountUuid` for a stored login, or `CLAUDE_CODE_ACCOUNT_UUID` (else `unbound`) for a token injected through `CLAUDE_CODE_OAUTH_TOKEN` or its file-descriptor variable.
+  `oauthAccount` is read from `$CLAUDE_CONFIG_DIR/.claude.json` when that variable is set, `~/.claude.json` otherwise, and a non-empty legacy `<config dir>/.config.json` wins over both.
+- The bucket is read only when its `.bucket-<bucket>` marker exists and `syncClaudeAiSkills` is not `false` in the user or the local settings.
+- A synced skill is named and invoked `/anthropic-skills:<directory>`.
+  The CLI also offers the bare `/<directory>`, but withdraws it whenever any other command claims that name, so the namespaced form is the one that always works and the one the inventory types.
+
+Synced skills are reported as `scope: user`, `origin: account-synced skills`, and the bucket is the inventory's one synced root.
+The policy is conservative wherever the CLI's own answer cannot be reproduced from disk.
+With no signed-in account, a missing marker, or sync switched off, nothing from the store is listed and nothing is reported as broken: every account the CLI has ever used leaves a bucket behind, so listing any bucket but the active one would offer another account's skills as commands this session has.
+Three vetoes are invisible to a disk read and are not applied: managed policy, a `--settings` file, and the organization's server-side switch.
+`skillOverrides` is not applied to any skill either, so a synced skill switched `off` there is still listed.
+
+Each scan that finds a store writes one `daemon.log` line, `claude synced skills store scanned`, carrying `synced_root`, `outcome` (`listed`, `no_account`, `unmarked`, or `sync_off`), `buckets`, and `synced_skills`.
+It is INFO when buckets exist and none was listed, the case behind "my synced skills are missing", and DEBUG otherwise.
+It never names a bucket, because a bucket name is an account id.
+
 ## MCP tool catalogs
 
 The passive scan can say which MCP servers a CLI is configured with and stops there, because which tools a server publishes exists only inside a running MCP client.
