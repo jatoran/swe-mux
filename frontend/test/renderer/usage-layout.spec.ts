@@ -216,6 +216,10 @@ test('quota history opens on the weekly window over the last 7 days and says wha
 })
 
 test('each account gets a source lane, a range split, and a source in the readout', async ({page})=>{
+  // Pinned to the 15 minutes after a 5-hour reset that is also a poll, the moment CI first
+  // ran this at (2026-12-07 04:03 UTC). The harness builds its readings from the live clock,
+  // and a reset landing on the newest poll used to leave that reading with no rise to name.
+  await page.clock.setFixedTime(new Date('2026-12-07T04:03:00Z'))
   await page.setViewportSize({width:1200,height:900})
   await openSegment(page,'Quota')
   await page.getByRole('tab',{name:'History',exact:true}).click()

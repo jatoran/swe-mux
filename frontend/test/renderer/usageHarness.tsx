@@ -141,7 +141,12 @@ const QUOTA_ACCOUNTS = [
 const WEEK = 7 * 86400
 const weeklyUsed = (time: number, account: typeof QUOTA_ACCOUNTS[number]) =>
   Math.round(((time + account.offset) % WEEK) / WEEK * 100 * account.rate)
-const sessionUsed = (time: number) => Math.round((time % 18000) / 18000 * 70)
+// The 5-hour window resets halfway between two polls, never on one. A reset that landed on
+// the newest poll left that reading with no rise, so for the 15 minutes after every such
+// boundary on the live clock the readout had no source to name (CI, 2026-12-07 04:03 UTC).
+const SESSION_PHASE = 450
+const sessionUsed = (time: number) => Math.round(((time + SESSION_PHASE) % 18000) / 18000 * 70)
+const sessionResetsAt = (time: number) => Math.ceil((time + SESSION_PHASE) / 18000) * 18000 - SESSION_PHASE
 const SOURCES = ['swe_mux', 'outside', 'elsewhere', 'uncertain'] as const
 // Where each rise came from: the claude account is used elsewhere in the small hours
 // (UTC), the codex account outside swe-mux late in the morning, swe-mux otherwise.
@@ -168,7 +173,7 @@ function quotaSeries(path: string) {
       samples.push({
         id: time, provider: account.provider, account_id: account.id, provider_account_uuid: account.uuid,
         sampled_at: time, status: 'ready', freshness: 'fresh', raw_precision: 0, active: true,
-        session: { used_percent: sessionUsed(time), resets_at: Math.ceil(time / 18000) * 18000 },
+        session: { used_percent: sessionUsed(time), resets_at: sessionResetsAt(time) },
         weekly: { used_percent: weeklyUsed(time, account), resets_at: time - ((time + account.offset) % WEEK) + WEEK },
       })
     }

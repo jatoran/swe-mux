@@ -20,12 +20,51 @@ import { type Page } from 'playwright/test'
  * This is the same rule the Python suite already follows: wait for the condition rather than
  * assume the window (root `CLAUDE.md`, on fixed sleeps before a positive assertion). It also
  * returns as soon as the hook exists, so it costs nothing on an idle machine.
+ *
+ * **A harness that never installs its hook says why.** On CI on 2026-12-07
+ * (`terminal-webgl.spec.ts`, `runLetterboxExitRepair`) the eight tests before it loaded the
+ * same page in milliseconds and this one waited the whole 60s test timeout, leaving only
+ * "Test timeout exceeded" and no artifact. So the wait gives up inside the test timeout and
+ * fails with what the page was doing: its ready state, which hooks exist, and its errors and
+ * console messages since it navigated. Nothing is retried; the point is the evidence.
  */
 export async function harnessReady(page: Page, ...globals: string[]): Promise<void> {
-  await page.waitForFunction(
-    names => names.every(name => typeof (globalThis as Record<string, unknown>)[name] === 'function'),
-    globals,
-  )
+  try {
+    await page.waitForFunction(
+      names => names.every(name => typeof (globalThis as Record<string, unknown>)[name] === 'function'),
+      globals,
+      { timeout: HARNESS_READY_TIMEOUT_MS },
+    )
+  } catch (cause) {
+    throw new Error(`harness never installed ${globals.join(', ')}: ${await harnessState(page, globals)}`, { cause })
+  }
+}
+
+const HARNESS_READY_TIMEOUT_MS = 45_000
+
+async function harnessState(page: Page, globals: string[]): Promise<string> {
+  const parts = [`url=${page.url()}`]
+  try {
+    const state = await page.evaluate(names => ({
+      readyState: document.readyState,
+      hooks: Object.fromEntries(names.map(name => [name, typeof (globalThis as Record<string, unknown>)[name]])),
+      moduleScripts: document.querySelectorAll('script[type="module"]').length,
+      rootChildren: document.querySelector('#root')?.childElementCount ?? null,
+    }), globals)
+    parts.push(`page=${JSON.stringify(state)}`)
+  } catch (error) {
+    parts.push(`page unreadable: ${String(error)}`)
+  }
+  try {
+    const errors = await page.pageErrors({ filter: 'since-navigation' })
+    parts.push(`pageErrors=${JSON.stringify(errors.slice(-5).map(error => error.message))}`)
+    const console = await page.consoleMessages({ filter: 'since-navigation' })
+    const notable = console.filter(message => message.type() === 'error' || message.type() === 'warning')
+    parts.push(`console=${JSON.stringify(notable.slice(-10).map(message => `${message.type()}: ${message.text()}`))}`)
+  } catch (error) {
+    parts.push(`errors unreadable: ${String(error)}`)
+  }
+  return parts.join(' ')
 }
 
 /**
