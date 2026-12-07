@@ -44,7 +44,7 @@ export interface QueueMessage {
   origin_session_id: string | null
   correlation_id: string | null
   chain_depth: number
-  origin: { from_name?: string; reason?: string; path?: string[] } | null
+  origin: { kind?: string; from_name?: string; reason?: string; path?: string[] } | null
   constraints: QueueConstraints | null
   blocked_reasons: string[] | null
   stranded_reason: string | null
@@ -452,6 +452,11 @@ export function scheduleStatus(message: QueueMessage, now = serverNow()): string
 
 /** Short human label for a sender, used on queue rows and in the fleet queue. */
 export function senderLabel(message: QueueMessage): string {
+  // A schedule's messages name the schedule: the Then say a person wrote is theirs
+  // (`user`) and would otherwise show nothing, and its further drafts (`rule`) are
+  // not an observer's.
+  if (message.origin?.kind === 'schedule' && message.sender_label
+    && (message.sender_kind === 'user' || message.sender_kind === 'rule')) return message.sender_label
   switch (message.sender_kind) {
     case 'agent':
       return t("queueApi.8b762f6bdd", { value1: message.sender_label || message.sender_id || t("queueApi.03a2317923") })

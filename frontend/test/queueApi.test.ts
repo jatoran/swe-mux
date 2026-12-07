@@ -148,6 +148,17 @@ test('sender labels name non-human authors and stay silent for your own messages
   assert.equal(senderLabel({ ...plain, sender_kind: 'queue_draft' }), 'from an observer')
 })
 
+test('messages from a schedule name the schedule, whoever wrote them', () => {
+  const plain = message('m', 0, 'armed')
+  const scheduled = { ...plain, sender_label: 'Schedule · Resume since-flag', origin: { kind: 'schedule' } }
+  // A person's Then say is their own message, sent when they said.
+  assert.equal(senderLabel({ ...scheduled, sender_kind: 'user' }), 'Schedule · Resume since-flag')
+  assert.equal(senderLabel({ ...scheduled, sender_kind: 'rule' }), 'Schedule · Resume since-flag')
+  // Anything else keeps its own wording.
+  assert.equal(senderLabel({ ...plain, sender_kind: 'rule' }), 'from an observer')
+  assert.equal(senderLabel({ ...scheduled, sender_kind: 'agent', sender_label: 'claude-worker' }), 'from claude-worker')
+})
+
 test('an unknown failure degrades to a plain error outcome, never a throw', () => {
   const outcome = mapQueueSendError(new Error('network down'))
   assert.equal(outcome.status, 'error')

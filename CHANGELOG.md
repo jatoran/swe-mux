@@ -15,6 +15,13 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ## [Unreleased]
 
+### Changed
+
+- **A Resume later message now sends itself.**
+  The message you write under "Then say" goes to the conversation when it reopens, wherever that conversation has auto-delivery, as the editor always said; before, it waited in the Queue for you to press Send even with auto-delivery on.
+  Without auto-delivery it waits in the Queue, ready to send.
+  The Queue now names the schedule a message came from instead of calling it an observer.
+
 ## [0.4.3] - 2026-12-06
 
 ### Added

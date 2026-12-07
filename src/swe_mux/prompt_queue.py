@@ -2663,9 +2663,12 @@ class PromptQueueService:
             # typed, and the transcript will record the prompt identically —
             # authorship exists here and nowhere downstream. The observer reads
             # this to decide whether the submit refreshes `last_human_prompt_at`.
+            # A person's scheduled message is theirs but was written earlier, so
+            # its delivery is not a person prompting now.
             session.queue_delivery_mark = (
                 time.time(),
-                str(message["sender_kind"]) in HUMAN_SENDER_KINDS,
+                str(message["sender_kind"]) in HUMAN_SENDER_KINDS
+                and (message.get("origin") or {}).get("kind") != "schedule",
             )
         except Exception as exc:
             raise await failed(exc) from exc

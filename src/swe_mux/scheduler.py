@@ -841,8 +841,16 @@ class ScheduleService:
         Who the message is *from* decides how it may be armed, and the queue - not this
         method - enforces it (`prompt_queue.enqueue`):
 
-        - a person's schedule stages ``rule`` messages, which arm only if marked and
-          never on their own, exactly as before;
+        - a person's resume stages its prompt (the editor's "Then say") as that
+          person's own message, armed: a person's schedule is a deferred press of a
+          button they could have pressed themselves, so the text they wrote for the
+          conversation is theirs, sent when they said. It is ``user``-authored with the
+          schedule as its origin, so it auto-delivers wherever the conversation has
+          auto-delivery, like anything they typed and armed (the operator's decision,
+          2026-12-06; before it, this prompt waited as a draft even with auto-delivery
+          on, while the editor said it would be delivered);
+        - a person's further messages stay ``rule`` drafts: the editor offers no way to
+          arm them, and the queue never arms a ``rule`` message on its own;
         - an agent's resume of **its own** conversation is the answer to a request that
           conversation made, so it is armed by naming the schedule in `solicited_by`;
         - an agent's resume of **another** conversation is that agent's message, armed
@@ -853,7 +861,8 @@ class ScheduleService:
         queued = 0
         base = self._clock()
         messages = list(spec.follow_ups)
-        if spec.action == "resume" and spec.prompt.strip():
+        prompt_first = spec.action == "resume" and bool(spec.prompt.strip())
+        if prompt_first:
             messages.insert(0, FollowUp(body=spec.prompt))
         by_agent = str(schedule.get("author_kind")) == AUTHOR_AGENT
         own = by_agent and _resumes_its_author(schedule)
@@ -885,6 +894,12 @@ class ScheduleService:
                     "sender_id": author,
                     "origin_session_id": author,
                 }
+            elif prompt_first and index == 0:
+                sender = {
+                    "armed": True,
+                    "sender_kind": "user",
+                    "sender_id": f"schedule:{run_id}",
+                }
             try:
                 await self._enqueue(
                     target_session_id=session_id,
@@ -907,6 +922,17 @@ class ScheduleService:
                     session_id,
                 )
                 continue
+            log.info(
+                "scheduled message queued schedule_id=%s run_id=%s session_id=%s index=%d "
+                "sender_kind=%s armed_request=%s delay_seconds=%s",
+                schedule["id"],
+                run_id,
+                session_id,
+                index,
+                sender["sender_kind"],
+                sender["armed"],
+                item.delay_seconds,
+            )
             queued += 1
         return queued
 

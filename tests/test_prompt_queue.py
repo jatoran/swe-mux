@@ -588,6 +588,42 @@ async def test_delivery_leaves_the_authorship_mark_the_observer_reads(
 
 
 @pytest.mark.asyncio
+async def test_a_persons_scheduled_message_is_theirs_and_armed_but_not_a_prompt_now(
+    harness: Harness,
+) -> None:
+    """A Resume later's Then say is the person's own text, sent when they said.
+
+    It stays armed through the queue's arming floor (a human sender), and its
+    delivery is not a person prompting at that moment, because they wrote it earlier.
+    """
+    session = harness.manager.sessions["s1"]
+    scheduled = await harness.service.enqueue(
+        target_session_id="s1",
+        body="Morning! Start on step one.",
+        armed=True,
+        sender_kind="user",
+        sender_id="schedule:run-1",
+        sender_label="Schedule · Resume",
+        origin={"kind": "schedule", "schedule_id": "sch-1", "index": 0},
+    )
+    assert scheduled["state"] == "armed"
+    await harness.service.send_next(scheduled["id"], revision=scheduled["revision"])
+    assert session.queue_delivery_mark is not None
+    assert session.queue_delivery_mark[1] is False
+
+    # The same text from a rule is not armed: the floor still holds for non-humans.
+    rule = await harness.service.enqueue(
+        target_session_id="s1",
+        body="then summarize",
+        armed=True,
+        sender_kind="rule",
+        sender_id="schedule:run-1",
+        origin={"kind": "schedule", "schedule_id": "sch-1", "index": 1},
+    )
+    assert rule["state"] == "draft"
+
+
+@pytest.mark.asyncio
 async def test_idempotency_key_never_delivers_twice(harness: Harness) -> None:
     message = await harness.service.enqueue(target_session_id="s1", body="once")
     first = await harness.service.send_next(

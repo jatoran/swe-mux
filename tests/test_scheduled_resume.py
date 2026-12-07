@@ -661,8 +661,14 @@ async def test_a_due_resume_reopens_the_conversation_and_queues_its_prompt(
         "Carry on where we left off.",
         "then summarize",
     ]
-    assert harness.queued[0]["sender_kind"] == "rule"
+    # A person's Then say is their own message, armed, so it is sent wherever the
+    # conversation has auto-delivery (the operator's decision, 2026-12-06); it used to
+    # wait as a `rule` draft while the editor said it would be delivered.
+    assert (harness.queued[0]["sender_kind"], harness.queued[0]["armed"]) == ("user", True)
+    assert harness.queued[0]["origin"]["kind"] == "schedule"
     assert harness.queued[0]["constraints"] is None
+    # Further messages have no way to be armed in the editor, and stay drafts.
+    assert (harness.queued[1]["sender_kind"], harness.queued[1]["armed"]) == ("rule", False)
     assert harness.queued[1]["constraints"] == {"not_before": harness.now + 60}
 
 
