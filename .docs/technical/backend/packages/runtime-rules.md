@@ -305,7 +305,7 @@ Every relaunch that must outlive sessions - supervisor spawn, daemon successor, 
 `CREATE_NEW_PROCESS_GROUP` does **not** escape a Job; never treat it as detachment.
 
 **Open gap: `BREAKAWAY_OK` is not opt-in for an MSYS2 shell, so a session's Job does not contain what Git Bash starts.**
-The Cygwin/MSYS2 runtime adds `CREATE_BREAKAWAY_FROM_JOB` to every child it spawns whenever the Job it sits in permits breakaway, so every process a Git Bash shell inside a session starts leaves that session's Job and survives its close.
+The Cygwin/MSYS2 runtime adds `CREATE_BREAKAWAY_FROM_JOB` to every child it spawns whenever the Job it sits in permits breakaway (`BREAKAWAY_OK` or `SILENT_BREAKAWAY_OK`; a workaround for the Program Compatibility Assistant in `winsup/cygwin/spawn.cc`, still present in Git for Windows' `msys2-runtime` and dropped upstream in Cygwin in 2026), so every process a Git Bash shell inside a session starts leaves that session's Job and survives its close.
 Claude Code on Windows runs its Bash tool through Git Bash, so this is every command Claude runs: foreground ones end on their own, and background ones (a dev server) outlive the session.
 Measured 2026-12-07 on this host with a self-created kill-on-close Job and `bash -c "sh -c 'node ...' &"`, rooted at bash or at a node launcher standing in for `claude.exe` (`libuv` spawn):
 

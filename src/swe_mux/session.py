@@ -8830,6 +8830,10 @@ class SessionManager:
         log.info("session_stop", extra={**fields, **decision.log_fields()})
         session.stopping = True
         session.stop_event.set()
+        # Stamped before any key is typed: a CLI that exits on its keys can be
+        # retired by the ordinary exit path while this waits, and that path is the
+        # one that writes the exit event carrying it.
+        session.stop_decision = decision
         if reason != "killed":
             session.record.requested_end_reason = reason
         if decision.graceful:
