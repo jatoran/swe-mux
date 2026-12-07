@@ -163,6 +163,28 @@ async def test_read_recent_files_reads_a_real_repository(tmp_path: Path) -> None
 
 
 @pytest.mark.asyncio
+async def test_read_recent_files_leads_with_an_unstaged_edit(tmp_path: Path) -> None:
+    """An edited tracked file is ` M <path>`: its index column is a space, and stripping the
+    status output turned the first such record into a path one letter short, which the
+    existence filter then dropped - so the file you just edited listed by its last commit."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "README.md").write_text("# repo\n", encoding="utf-8")
+    (repo / "stats.py").write_text("print(1)\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "first")
+    (repo / "README.md").write_text("# repo\n\nEdited.\n", encoding="utf-8")
+
+    payload = await read_recent_files(repo)
+    first = payload["items"][0]
+    assert (first["path"], first["origin"], first["status"]) == ("README.md", "working", " M")
+    assert [item["path"] for item in payload["items"]] == ["README.md", "stats.py"]
+
+
+@pytest.mark.asyncio
 async def test_read_recent_files_answers_a_repository_with_no_commits(tmp_path: Path) -> None:
     """`log` fails on an unborn HEAD; the working tree alone is still the honest answer."""
     repo = tmp_path / "repo"

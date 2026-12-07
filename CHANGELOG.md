@@ -40,6 +40,8 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   The agent picker opened behind the review, so nothing seemed to happen and every click landed on the review; it now opens on top.
 - **A review comment reaches the agent with the line it is about.**
   The excerpt sent with a comment on a changed line stopped at the first removed line, so the agent got the lines above your comment and not the line itself; it now gets the line, the lines it replaced and two lines either side.
+- **Recent in the Files tab lists the file you just edited first.**
+  An edited file that Git had not yet seen staged was dropped from the top of the list and shown by its last commit instead, often weeks old; it now leads the list as modified.
 
 ## [0.4.3] - 2026-12-06
 

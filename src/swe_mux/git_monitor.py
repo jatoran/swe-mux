@@ -68,8 +68,14 @@ async def _git(
     *args: str,
     timeout_seconds: float = GIT_TIMEOUT_SECONDS,
     output_limit: int = GIT_OUTPUT_LIMIT_BYTES,
+    strip: bool = True,
 ) -> tuple[int, str]:
     """Run one bounded, **read-only** Git query and always reap the subprocess.
+
+    The output is stripped unless `strip=False`, which a caller parsing a column-aligned
+    format must pass: `git status --porcelain` puts the index column first, and for an
+    unstaged edit that column is a space, so stripping turned the first record
+    ` M README.md` into a path `EADME.md` that does not exist.
 
     Code 124 is reserved for a timeout so API callers can return a typed diagnostic
     instead of hanging a terminal-facing request indefinitely, and 125 for a capture
@@ -118,7 +124,8 @@ async def _git(
         return GIT_OUTPUT_CAPPED, f"git output exceeded {output_limit} bytes"
     code = outcome.exit_code or 0
     output = outcome.stdout if code == 0 else outcome.stderr or outcome.stdout
-    return code, output.decode("utf-8", "replace").strip()
+    text = output.decode("utf-8", "replace")
+    return code, text.strip() if strip else text
 
 
 #: The read-only runner under its public name, for callers outside this module that

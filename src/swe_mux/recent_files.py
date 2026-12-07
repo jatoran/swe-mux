@@ -221,8 +221,11 @@ async def read_recent_files(
         return unavailable("Git could not be read here.")
     prefix = _normalize_prefix(prefix_output)
 
+    # Unstripped, both: a porcelain record starts with its index column, a space for an
+    # unstaged edit, and a `-z` path may end in whitespace that is part of its name.
     status_code, status_output = await read_git(
-        str(base), "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."
+        str(base), "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", ".",
+        strip=False,
     )
     working = parse_status_paths(status_output) if status_code == 0 else []
 
@@ -236,6 +239,7 @@ async def read_recent_files(
         f"--pretty=format:{_COMMIT_MARK}%ct",
         "--",
         ".",
+        strip=False,
     )
     committed = parse_log_paths(log_output) if log_code == 0 else []
 
