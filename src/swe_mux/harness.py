@@ -2624,8 +2624,13 @@ def harness_for_command(executable: str, arguments: Sequence[str]) -> str | None
 
     ``None`` for a shell or anything unrecognized, which callers must treat as "no
     claim" rather than as a default harness.
+
+    Both separators split a path on every host, as they already do for the
+    entrypoint: the answer is a property of the command line, not of the machine
+    reading it. `Path.name` splits only on the host's own separator, so on Linux and
+    macOS a Windows executable path was one opaque name and matched nothing.
     """
-    name = Path(executable or "").name.casefold()
+    name = (executable or "").replace("\\", "/").rsplit("/", 1)[-1].casefold()
     entrypoint = str(arguments[0]).replace("\\", "/").casefold() if arguments else ""
     for harness in HARNESSES.values():
         base = harness.script_base_name.casefold()

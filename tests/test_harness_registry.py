@@ -632,6 +632,9 @@ def test_a_command_line_is_matched_to_a_harness_from_the_registry() -> None:
         assert harness_for_command(base, []) == name
         assert harness_for_command(f"C:/tools/{base}.cmd", []) == name
         assert harness_for_command(f"/usr/bin/{base.upper()}.EXE", []) == name
+        # A backslash path is split on every host, not only on Windows.
+        windows_path = "\\".join(["C:", "Users", "u", "bin", f"{base}.exe"])
+        assert harness_for_command(windows_path, []) == name
         if harness.npm_entrypoint is not None:
             package, suffix = harness.npm_entrypoint
             assert harness_for_command("node", [f"/x/node_modules/{package}bin{suffix}"]) == name
