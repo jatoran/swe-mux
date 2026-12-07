@@ -305,7 +305,9 @@ Every relaunch that must outlive sessions - supervisor spawn, daemon successor, 
 `CREATE_NEW_PROCESS_GROUP` does **not** escape a Job; never treat it as detachment.
 
 **Open gap: `BREAKAWAY_OK` is not opt-in for an MSYS2 shell, so a session's Job does not contain what Git Bash starts.**
-The Cygwin/MSYS2 runtime adds `CREATE_BREAKAWAY_FROM_JOB` to every child it spawns whenever the Job it sits in permits breakaway (`BREAKAWAY_OK` or `SILENT_BREAKAWAY_OK`; a workaround for the Program Compatibility Assistant in `winsup/cygwin/spawn.cc`, still present in Git for Windows' `msys2-runtime` and dropped upstream in Cygwin in 2026), so every process a Git Bash shell inside a session starts leaves that session's Job and survives its close.
+The Cygwin/MSYS2 runtime adds `CREATE_BREAKAWAY_FROM_JOB` to every child it spawns whenever the Job it sits in permits breakaway (`BREAKAWAY_OK` or `SILENT_BREAKAWAY_OK`).
+So every process a Git Bash shell inside a session starts leaves that session's Job and survives its close.
+The rule is a Program Compatibility Assistant workaround in `winsup/cygwin/spawn.cc`, still present in Git for Windows' `msys2-runtime` and dropped upstream in Cygwin in 2026.
 Claude Code on Windows runs its Bash tool through Git Bash, so this is every command Claude runs: foreground ones end on their own, and background ones (a dev server) outlive the session.
 Measured 2026-12-07 on this host with a self-created kill-on-close Job and `bash -c "sh -c 'node ...' &"`, rooted at bash or at a node launcher standing in for `claude.exe` (`libuv` spawn):
 
@@ -315,7 +317,9 @@ Measured 2026-12-07 on this host with a self-created kill-on-close Job and `bash
 | `KILL_ON_JOB_CLOSE` only | in our Job | in our Job | nothing survives |
 
 The same day a live studio session showed it end to end: a Claude background `npm run dev` left `sh.exe` (no Job), `node` (npm), `cmd.exe`, `node` (vite) and `esbuild.exe` running after `DELETE`, every native one carrying the dead session's `MUX_SESSION_ID`.
-Closing it at the root is a supervisor change (`win_jobobj.py` and `nested_job.py` are in the hash-gated closure, so it reaps every live session): create the per-session nested Job without `BREAKAWAY_OK`, which the measurement shows keeps MSYS children inside without breaking their spawns, and move the relaunch-from-inside-a-session flows that rely on breakaway onto a broker that is already outside every session Job (the daemon's own `POST /api/daemon/redeploy` and restart paths), since `popen_outside_job` would then fall back to spawning inside the Job.
+Closing it at the root is a supervisor change, because `win_jobobj.py` and `nested_job.py` are in the hash-gated closure and shipping it reaps every live session.
+The change is to create the per-session nested Job without `BREAKAWAY_OK`, which the measurement shows keeps MSYS children inside without breaking their spawns.
+The relaunch-from-inside-a-session flows that rely on breakaway then have to move onto a broker already outside every session Job (the daemon's own `POST /api/daemon/redeploy` and restart paths), since `popen_outside_job` would fall back to spawning inside the Job.
 Until then, Job membership proves ownership but its absence proves nothing for an MSYS-launched process, and the inherited `MUX_SESSION_ID` (`processes._collect_inherited`) is the only evidence that reaches one.
 
 The daemon, tray, and supervisor each call `win_jobobj.process_in_job()` at startup and leave a loud warning when they find themselves inside a Job - the poisoned-launch breadcrumb.
