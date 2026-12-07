@@ -899,7 +899,12 @@ async def test_resuming_another_conversation_is_attributed_to_its_author(world: 
     assert result["target"]["is_you"] is False
 
 
-async def test_a_persons_resume_stays_exactly_as_it_was(world: World) -> None:
+async def test_a_persons_resume_says_its_message_as_that_person(world: World) -> None:
+    """Untouched by everything an agent's schedule carries: no header, no solicitation.
+
+    The message is the person's own text, so it is staged as theirs and armed, and
+    auto-delivery's gates decide when it goes (the operator's decision, 2026-12-06).
+    """
     person = await world.store.create(
         project_id="p1",
         project_root=world.root("p1"),
@@ -922,7 +927,9 @@ async def test_a_persons_resume_stays_exactly_as_it_was(world: World) -> None:
     settled = await world.scheduler.tick(now=world.now)
     assert settled[0]["outcome"] == "delivered"
     message = world.queued[-1]
-    assert message["sender_kind"] == "rule"
-    assert message["armed"] is False
+    assert message["sender_kind"] == "user"
+    assert message["armed"] is True
+    assert "solicited_by" not in message
     assert message["body"] == "carry on"
+    assert message["origin"]["kind"] == "schedule"
     assert person["author_kind"] == "user"
