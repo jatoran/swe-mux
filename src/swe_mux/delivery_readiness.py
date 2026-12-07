@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import time
 from collections import Counter, deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 from .composer_input import ComposerScreenReading, screen_composer_empty, screen_reading_wire
 from .harness import HARNESSES
 from .models import MuxEvent
+from .terminal_core import WriteCondition
 
 DeliveryState = Literal["safe", "blocked", "unknown"]
 
@@ -104,6 +105,34 @@ class ReadinessMemory:
 ADAPTER_DELIVERY_ETIQUETTE: dict[str, dict[str, str]] = {
     name: harness.delivery_etiquette() for name, harness in HARNESSES.items()
 }
+
+
+def delivery_condition(evaluation: Mapping[str, Any]) -> WriteCondition:
+    """What a safe - or interject-safe - readiness verdict relied on.
+
+    Both verdicts require the composer untouched since the boundary they judged
+    (`input_revision`), the operator quiet for the debounce window, and no earlier
+    delivery still sitting unsubmitted; the write re-checks exactly those, so a
+    keystroke that lands after the verdict refuses the paste instead of being
+    pasted over. A verdict that needed a screen reading of an empty composer to be
+    safe also carries that reading's ring position, so anything drawn after it
+    refuses the write too (`WriteCondition.screen_position`).
+
+    Two writers carry it: a queue delivery (`prompt_queue`) and the exit keys a
+    graceful session end types (`session_end`), because both are a line typed into
+    a composer on the strength of one verdict.
+    """
+    evidence = evaluation.get("evidence")
+    if not isinstance(evidence, Mapping):
+        evidence = {}
+    revision = evidence.get("input_revision")
+    screen = evidence.get("composer_screen_position")
+    return WriteCondition(
+        input_revision=revision if isinstance(revision, int) else None,
+        operator_quiet_seconds=READINESS_DEBOUNCE_SECONDS,
+        no_pending_submit=True,
+        screen_position=screen if isinstance(screen, int) else None,
+    )
 
 
 class DeliveryReadinessTracker:
@@ -757,7 +786,7 @@ class DeliveryReadinessTracker:
                 "composer_screen": screen_reading_wire(screen_reading),
                 "composer_estimate_pending": estimate_pending,
                 # Set only when the verdict needed the screen, and then carried by
-                # the delivery's write (`prompt_queue.delivery_condition`).
+                # the delivery's write (`delivery_condition`).
                 "composer_screen_position": (
                     screen_reading.position if screen_relied and screen_reading else None
                 ),

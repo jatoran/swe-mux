@@ -51,7 +51,7 @@ Four rules this module exists to keep:
 - **Tri-state liveness.**
   `Liveness` is `alive`/`dead`/`unreachable`, and `liveness_of()` reads it from any PtyHost-shaped object (an in-process host is two-state by construction).
   `_alive` is cleared only by a definitive `pty_exit` or a confirmed supervisor death, so `isalive()` ("not dead") never reports a running child as gone because a socket dropped.
-  A dropped socket to a live supervisor is reattached by the client itself (same pid only, capped backoff), and a stop asked for in that window is sent when it reattaches.
+  A dropped socket to a live supervisor is reattached by the client itself (same pid only, capped backoff), and a stop asked for in that window is sent when it reattaches - always as a hard stop, because whether exit keys were safe was judged against a screen the reattach no longer shows (`session_end.py`).
 - **Dispatching a frame never waits.**
   RPC replies, output, and `pty_exit` for every session share one read loop, so output goes to a per-session staging deque drained by a per-session pump.
   A reply that positions a session (`spawn`, `subscribe`) is applied inside the read loop through `request(on_reply=...)`, before the frames behind it are dispatched; applied when the caller next ran, it would race them.
@@ -101,6 +101,19 @@ Two ordering rules make the drain safe. It **waits before it cancels** (`SESSION
 Intentional inactivity stays on the terminal-state side of this registry.
 `restore_inactive_sessions` rebuilds dead visible entries and completes a stand-down interrupted after its durable intent write.
 No inactive entry owns session loops or process resources.
+
+`SessionManager.stop` is the one stop every caller reaches, and it decides how before it acts: `end_decision` (`session_end.py`) answers graceful or hard, a graceful stop types the exit keys through `session_end.type_exit_keys` and waits for the child, and the PTY owner is then asked only for `graceful=False`.
+`end_readiness` is the readiness oracle the composition root binds; a manager without one stops everything hard.
+
+## `session_end.py`
+
+Whether a stop may type the harness's exit keys, and typing them when it may (`design/features/sessions.md`, "Ending a session types nothing into a dialog").
+
+- `decide_end_mode(session, readiness=...)` returns an `EndDecision`: graceful only on a `safe` delivery-readiness verdict with no explicit veto (any `awaiting`, `working`/`starting`, a blocking screen class, a shell, a non-local terminal, no oracle), carrying the verdict's `delivery_condition`.
+- `type_exit_keys` writes them through `session.terminal.write_when` under that condition, and turns a refusal or a write failure into a hard decision rather than a failed stop.
+- `EndDecision.log_fields()` is the structured shape every stop log line and exit event carries.
+
+**Not:** the teardown itself (`SessionManager.stop`, `_mark_ended`), the agent-control wait and timeout (`routes/terminal._end_session_gracefully`), or the PTY owner's kill (`pty_host.PtyHost.stop`, called only with `graceful=False`).
 
 ## `session_recovery.py`
 

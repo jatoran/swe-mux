@@ -18,6 +18,7 @@ from ..event_bus import EventBus
 from ..http_support import json_response
 from ..operator_input import record_operator_input
 from ..session import SessionManager
+from ..session_end import EndDecision, type_exit_keys
 from ..supervisor_client import Liveness, liveness_of
 from ..ui_messages import ui_message
 from .support import refuse_agent_session_caller
@@ -32,11 +33,8 @@ log = logging.getLogger(__name__)
 _INTERRUPT_KEYS = "\x03"
 
 
-#: How long the graceful end lets the interrupt land before it sends the exit
-#: sequence, and how often it polls for the CLI to tear itself down.
-_INTERRUPT_SETTLE_SECONDS = 0.4
-
-
+#: How often the graceful end re-reads the session while it waits: for the prompt a
+#: self-ending agent returns to, and then for the CLI to tear itself down.
 _GRACEFUL_POLL_SECONDS = 0.25
 
 
@@ -80,14 +78,39 @@ async def _interrupt_session_pty(app: web.Application, session: Any) -> None:
     )
 
 
-async def _end_session_gracefully(
-    app: web.Application, session: Any, reason: str = "agent_ended"
-) -> dict[str, Any]:
-    """Graceful session end as a typed daemon operation (Phase 7.6).
+def _end_result(session: Any, reason: str, *, graceful: bool, mode_reason: str) -> dict[str, Any]:
+    return {
+        "final_state": session.record.state,
+        "graceful": graceful,
+        "reason": session.record.requested_end_reason or reason,
+        "mode_reason": mode_reason,
+    }
 
-    Interrupt the current turn, send the harness's own exit sequence from its
-    adapter (carried on the PTY as `graceful_exit`), wait bounded for the CLI to
-    tear itself down, and fall back to the existing hard stop only on timeout.
+
+async def _end_session_gracefully(
+    app: web.Application,
+    session: Any,
+    reason: str = "agent_ended",
+    *,
+    await_prompt: bool = False,
+) -> dict[str, Any]:
+    """Session end as a typed daemon operation (Phase 7.6), graceful where it is safe.
+
+    The harness's own exit sequence (the adapter's, carried on the PTY as
+    `graceful_exit`) is typed only when the CLI is known to sit at an empty prompt
+    (`SessionManager.end_decision`, `session_end.py`), under the readiness verdict's
+    write condition; then the CLI is given `session_control_graceful_timeout_s` to
+    tear itself down before the hard stop. Anything else - an approval or question
+    on screen, a turn in progress, a draft in the composer, no proof either way - is
+    a hard stop that types nothing, not even the interrupt this used to send first,
+    because any key typed into a dialog is an answer to it.
+
+    ``await_prompt`` is for an agent ending itself: it is mid-turn by definition
+    (the end is its own tool call), so it is given the same bound to finish that
+    turn and come back to its prompt, which is what flushes the turn into its
+    transcript, before the decision is final. Ending some other busy session stops
+    it at once, because waiting would let it keep working after it was told to end.
+
     The end reason is stamped on the record first, so a CLI that exits on its own
     still records `agent_ended` rather than the ordinary process-exit reason.
     """
@@ -96,29 +119,44 @@ async def _end_session_gracefully(
     sid = str(session.record.id)
     session.record.requested_end_reason = reason
     if session.record.state in {"exited", "crashed"}:
-        return {"final_state": session.record.state, "graceful": True, "reason": reason}
-    record_operator_input(app[keys.EVENTS], session, _INTERRUPT_KEYS, source="agent_control")
-    await asyncio.sleep(_INTERRUPT_SETTLE_SECONDS)
-    exit_keys = str(getattr(session.pty, "graceful_exit", "") or "")
-    if exit_keys and session.record.state not in {"exited", "crashed"}:
-        record_operator_input(app[keys.EVENTS], session, exit_keys, source="agent_control")
-    deadline = time.monotonic() + float(config.session_control_graceful_timeout_s)
+        return _end_result(session, reason, graceful=True, mode_reason="session_ended")
+    timeout = float(config.session_control_graceful_timeout_s)
+    decision = sessions.end_decision(session)
+    if await_prompt and not decision.graceful:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and not decision.graceful:
+            await asyncio.sleep(_GRACEFUL_POLL_SECONDS)
+            if session.record.state in {"exited", "crashed"}:
+                return _end_result(session, reason, graceful=True, mode_reason="exited_on_its_own")
+            decision = sessions.end_decision(session)
+    fields = {"session_id": sid, "backend": session.record.backend, "end_reason": reason}
+    if decision.graceful:
+        # Stamped before the write: a CLI that exits on its keys is retired by the
+        # ordinary exit path, which carries this onto the durable exit event.
+        session.stop_decision = decision
+        decision = await type_exit_keys(session, decision)
+        log.info("session_end_exit_keys", extra={**fields, **decision.log_fields()})
+    if not decision.graceful:
+        await sessions.stop(sid, reason=reason, decision=decision)
+        return _end_result(session, reason, graceful=False, mode_reason=decision.reason)
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if session.record.state in {"exited", "crashed"}:
-            return {
-                "final_state": session.record.state,
-                "graceful": True,
-                "reason": session.record.requested_end_reason or reason,
-            }
+            return _end_result(session, reason, graceful=True, mode_reason=decision.reason)
         await asyncio.sleep(_GRACEFUL_POLL_SECONDS)
-    # The CLI did not exit in time: fall back to the hard stop, still recording
-    # the agent-initiated reason so the two remain distinguishable.
-    await sessions.stop(sid, reason=reason)
-    return {
-        "final_state": session.record.state,
-        "graceful": False,
-        "reason": session.record.requested_end_reason or reason,
-    }
+    # The CLI did not exit in time. The exit keys were typed once and are not typed
+    # again: the hard stop terminates the tree, still recording the requested reason
+    # so the two remain distinguishable.
+    await sessions.stop(
+        sid,
+        reason=reason,
+        decision=EndDecision.hard(
+            "graceful_exit_timed_out",
+            state=session.record.state,
+            awaiting_reason=session.record.awaiting_reason,
+        ),
+    )
+    return _end_result(session, reason, graceful=False, mode_reason="graceful_exit_timed_out")
 
 
 async def session_input(request: web.Request) -> web.Response:

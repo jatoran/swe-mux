@@ -134,6 +134,27 @@ async def test_socket_loss_with_a_live_supervisor_ends_no_session(tmp_path: Path
         await supervisor.stop()
 
 
+async def test_a_stop_asked_for_while_unreachable_is_sent_as_a_hard_stop(
+    tmp_path: Path,
+) -> None:
+    """The child keeps running unobserved until the reattach, so whatever was safe to
+    type when the stop was asked for says nothing about the screen the deferred
+    stop would land on - a dialog that appeared since would take the exit keys as
+    its answer (`session_end.py`)."""
+    supervisor, client = await connected_client(tmp_path)
+    try:
+        host = await spawned_host(client)
+        await supervisor.drop_connection()
+        await until(lambda: not client.connected, what="the client noticed the drop")
+
+        await asyncio.to_thread(host.stop, graceful=True)
+
+        assert client._deferred_stops == {"s1": False}
+    finally:
+        await client.close()
+        await supervisor.stop()
+
+
 async def test_confirmed_supervisor_death_marks_sessions_dead(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -140,7 +140,19 @@ and reattachable browser viewports.
   reads it at attach time, so leaving them behind would be indistinguishable from the setting
   doing nothing (`tests/test_settings_hot_apply.py`).
 - Slow subscribers receive a gap frame and deterministic bounded replay.
-- Explicit kill attempts adapter-specific graceful exit before process-tree termination.
+- **Ending a session types nothing into a dialog** (`session_end.py`, `SessionManager.stop`).
+  Every stop - removal, stand down, restart, daemon quit, an agent's end - decides first whether the harness's exit keys may be typed at all, and types them only when the CLI is proven to sit at an empty prompt; otherwise the process tree is terminated without a keystroke.
+  Exit keys are input, and a CLI reads them as input in whatever state it is in: measured 2026-12-07, a Claude session waiting on a "Do you want to proceed?" approval for `npm run dev` was deleted, the stop typed `/exit` and Enter, the Enter picked the dialog's default "Yes", and the dev server started as the session died.
+  A draft in the composer would have had `/exit` appended and been submitted as a prompt, and a startup trust dialog would have been answered the same way.
+  - **The proof is the queue's.** Graceful requires a `safe` delivery-readiness verdict, the one that authorizes typing a line and an Enter into that composer as a prompt (`delivery-readiness.md`), so a stop and a delivery cannot disagree about what the composer holds.
+    Explicit vetoes come first so the logged reason names the hazard: any `awaiting` reason (approval, question, elicitation, rate limit, authentication - each takes the Enter as an answer, and no single dismiss key works across harnesses: agy ignores Esc at its approval dialog), `working` or `starting`, a screen the classifier reads as `approval`, `authentication`, `working`, `uninformative` or `transport_ended` (a dialog painted before approval stabilization commits `awaiting`), a non-local terminal, a shell (no prompt evidence at all: `exit` typed while a script waits at `Read-Host` or `[Y/n]` answers it), and no readiness oracle.
+    Every unknown resolves to hard: a hard stop costs a CLI its own exit routine, a wrong graceful one costs whatever the dialog was guarding.
+  - **The daemon types, through the one terminal writer.** When graceful, the keys go through `TerminalCore.write_when` carrying the verdict's write condition (`delivery_condition`), exactly as a queue delivery does, so input that reached the terminal after the verdict - including a keystroke still on its way from the terminal gateway - refuses the write and the stop becomes hard (`exit_keys_refused_<reason>`).
+    The CLI then gets `STOP_EXIT_WINDOW_SECONDS` (2 s) to exit before the tree is terminated.
+    The PTY owner is only ever asked for `graceful=False`, so it never types anything itself; that needed no supervisor change, because its stop has always honoured the flag.
+    A stop requested while the supervisor is unreachable is deferred as a hard stop for the same reason: the screen it would land on is the one at reattach, not the one judged.
+  - **Recorded on every stop.** `session_stop` in `daemon.log` carries the session, backend, end reason, `stop_mode`, `stop_mode_reason`, state, awaiting reason, screen verdict and readiness reasons; a graceful stop adds `session_stop_exit_keys` with whether the CLI exited and how long it took.
+    The decision rides the `session_exited`/`session_crashed` event (`stop_mode`, `stop_mode_reason`, both null for a process that ended on its own) and `session_removed`, so the durable record says whether keys were typed.
 - **Stand down terminates without dismissal.**
   The session context menu writes durable inactive intent before stopping the process tree, then retains the terminal-state record, sidebar row, and layout leaf.
   Inactive sessions hold no PTY, conhost, observer, ticker, delivery worker, approval grant, or standing activity.
@@ -166,10 +178,10 @@ and reattachable browser viewports.
     The layout write is the commit point for Resume and Restart alike: the lineage edge, the recovery row and the media cleanup after it are logged on failure and never undo a swap that already happened.
   - The session menu reads `GET /api/sessions/{id}/restart` when it opens, the same assessment the restart enforces, and draws an unavailable row with its reason on the row itself, or a two-press "Restart agent anyway" whose second press lists the losses.
     The palette command `session.restartAgent` never forces and has no voice phrase.
-- **Removal is asynchronous by contract.** `DELETE /api/sessions/{id}` cannot be quick for a
-  live session: it types the backend's graceful exit keys, waits out an agent mid-turn that
-  never processes them, force-kills the tree, persists the run, and clears the session's media
-  directory.
+- **Removal is asynchronous by contract.** `DELETE /api/sessions/{id}` can be slow for a
+  live session: an agent proven to sit at an empty prompt is sent its exit keys and given two
+  seconds to act on them, anything else is force-killed without a keystroke, and then the run is
+  persisted and the session's media directory cleared.
   The client does not wait for any of it.
   It removes the session from the workspace on sight and settles the request underneath
   (`technical/frontend/workspace-state.md`, "Optimistic session removal").
@@ -177,9 +189,9 @@ and reattachable browser viewports.
   The daemon keeps reporting a session being killed as live for the whole teardown window, so
   only the client that issued the kill hides it early and every other client converges when the
   request lands.
-  And `session_removed` (durable; carries `was_live`, `exit_code`, `stop_ms`, `total_ms`) is the
-  only remaining record of what a close actually cost, because no operator watches one happen
-  any more.
+  And `session_removed` (durable; carries `was_live`, `exit_code`, `stop_mode`,
+  `stop_mode_reason`, `stop_ms`, `total_ms`) is the only remaining record of what a close
+  actually cost and how it was stopped, because no operator watches one happen any more.
 - `DELETE` against an id the daemon no longer holds answers 404, and callers treat that as
   success rather than as an error.
   A double-tap, a second client that got there first, and a session that exited on its own
@@ -190,13 +202,21 @@ and reattachable browser viewports.
   cancels any frozen pywinpty read still parked after root exit. Retained scrollback is independent
   of the OS pseudoconsole handle. This lets ended sessions remain visible until explicitly
   dismissed without retaining `OpenConsole.exe`/`conhost.exe`.
-- **A graceful session end is a shared typed daemon operation (Phase 7.6).** Distinct from the
-  explicit hard kill above, it interrupts the current turn, sends the harness's own exit
-  sequence (the adapter `graceful_exit_keys()`, carried on the PTY as `graceful_exit`), waits
-  `session_control_graceful_timeout_s` for the CLI to tear itself down cleanly, and falls back
-  to the hard stop only on timeout. The browser, CLI, and the MCP `end_session` tool call it,
-  and it stamps `SessionRecord.requested_end_reason` before sending the exit sequence so the
-  reason survives even a CLI that exits on its own (`interfaces.md`, `mux-mcp.md`).
+- **A graceful session end is a shared typed daemon operation (Phase 7.6)**
+  (`routes/terminal._end_session_gracefully`). It applies the same decision as every stop: the
+  harness's own exit sequence (the adapter `graceful_exit_keys()`, carried on the PTY as
+  `graceful_exit`) is typed, under the verdict's write condition, only at a proven empty prompt,
+  and the CLI then gets `session_control_graceful_timeout_s` to tear itself down before the hard
+  stop; anything else is a hard stop at once. It no longer sends an interrupt first: at an empty
+  prompt there is no turn to interrupt, and anywhere else the interrupt is a key typed into
+  whatever is on screen. The browser, CLI, the assistant and the MCP `end_session` tool call it,
+  and it stamps `SessionRecord.requested_end_reason` before deciding so the reason survives even
+  a CLI that exits on its own (`interfaces.md`, `mux-mcp.md`).
+  An agent ending **itself** passes `await_prompt`: it is mid-turn by definition, so the end
+  waits (bounded by the same timeout, re-deciding every 250 ms) for its turn to finish and its
+  prompt to come back - which is what flushes that turn into its transcript - and types nothing
+  until then. Ending some other busy session stops it at once, because waiting would let it go on
+  working after it was told to end.
 - **`agent_ended` is a distinct durable end reason.** An agent-initiated end reached through the
   graceful operation - graceful or hard fallback - records `agent_ended`, kept apart from an
   operator `killed`, a CLI-initiated `exited`/`completed`, and a `crashed`. `SessionManager.stop`

@@ -22,6 +22,10 @@ It does not type into a PTY or authorize automation.
   paid entirely by the operator — see the 2026-08-06 correction.
 - `unknown` means evidence is missing, stale, replaced, or degraded. Unknown is never safe.
 
+Two writers act on a `safe` verdict, because both type a line and an Enter into a composer on its strength: a queue delivery, and the exit keys a session end types (`session_end.py`, `sessions.md` "Ending a session types nothing into a dialog").
+Both carry `delivery_condition(verdict)` (`delivery_readiness.py`) into the terminal writer, so input that lands after the verdict refuses the write.
+A stop that gets anything short of `safe` types nothing at all.
+
 Interrupt intent does not make a session deliverable.
 `interrupt_pending_at` changes only the visible status and timer; the open root turn continues to block until provider evidence or the owned PTY confirms `turn_aborted`.
 Interrupted, superseded, error, and length outcomes remain blocked by their typed root-turn reason rather than being treated as successful idle completion.
@@ -496,7 +500,8 @@ actuation is unauthorized.
 ## Key files
 
 - `src/swe_mux/observation.py`
-- `src/swe_mux/delivery_readiness.py`
+- `src/swe_mux/delivery_readiness.py` (also `delivery_condition`, the write condition a verdict carries)
+- `src/swe_mux/session_end.py` (the second consumer: whether a stop may type exit keys), `tests/test_session_end.py`
 - `src/swe_mux/readiness_watch.py` (the edge-triggered announcer; read-only against the tracker)
 - `src/swe_mux/prompt_queue.py` (`delivery_summary`, `protected_reasons` — the display projection)
 - `frontend/src/deliveryReadiness.ts` (the reason vocabulary, worded once)

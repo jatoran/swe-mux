@@ -22,7 +22,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from .harness import is_agent_harness
 from .project_scope import (
@@ -58,6 +58,18 @@ _BUDGET_WINDOW_SECONDS = 3600.0
 _CYCLE_WINDOW_SECONDS = 300.0
 
 
+class GracefulEndOp(Protocol):
+    """The shared end operation (`routes/terminal._end_session_gracefully`, bound).
+
+    ``await_prompt`` asks it to let the target finish its turn and return to its
+    prompt before deciding, which only an agent ending itself wants.
+    """
+
+    def __call__(
+        self, session: Any, reason: str, *, await_prompt: bool = False
+    ) -> Awaitable[dict[str, Any]]: ...
+
+
 @dataclass(slots=True)
 class _ControlAction:
     origin_session: str
@@ -80,7 +92,7 @@ class SessionControlService:
         automation_gate: Callable[[str], Awaitable[frozenset[str]]],
         grant_field: Callable[[str], str],
         interrupt_op: Callable[[Any], Awaitable[None]],
-        graceful_end_op: Callable[[Any, str], Awaitable[dict[str, Any]]],
+        graceful_end_op: GracefulEndOp,
         is_daemon_owner: Callable[[Any], bool],
         spawn_grant_field: Callable[[str], str] | None = None,
         spawn_op: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
@@ -502,7 +514,11 @@ class SessionControlService:
         is_self = str(target.record.id) == str(caller.record.id)
         await self._audit(caller, target, action, "ending", reason)
         if is_self:
-            self._schedule(self._graceful_end_op(target, AGENT_END_REASON))
+            # The caller is mid-turn by definition - this is its own tool call - so
+            # the end waits (bounded) for it to finish that turn and come back to its
+            # prompt rather than killing it before its last words reach the
+            # transcript. Nothing is typed into it until then.
+            self._schedule(self._graceful_end_op(target, AGENT_END_REASON, await_prompt=True))
             return {
                 "status": "ending",
                 "action": action,

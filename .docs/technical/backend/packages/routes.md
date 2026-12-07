@@ -197,8 +197,9 @@ Also holds `_spawn_from_body`, the spawn transport every other spawn caller goes
 
 Session input, broadcast set and broadcast input, and startup metrics.
 Also holds interrupt and graceful end, both reached from other modules and from the composition root.
+The graceful end owns only the agent-control timing - the self-end's bounded wait for its own prompt, then `session_control_graceful_timeout_s` for the CLI to exit; whether exit keys may be typed at all is `SessionManager.end_decision` (`session_end.py`).
 
-**Not:** the PTY WebSocket (`routes/pty.py`), input arbitration (`terminal_arbitration.py`), or operator-input recording and composer insertion (`operator_input.py`, which every input path shares).
+**Not:** the PTY WebSocket (`routes/pty.py`), input arbitration (`terminal_arbitration.py`), operator-input recording and composer insertion (`operator_input.py`, which every input path shares), or the graceful-or-hard decision (`session_end.py`).
 
 ### `routes/branch.py`
 

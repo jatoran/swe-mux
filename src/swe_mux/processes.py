@@ -2268,8 +2268,12 @@ class ProcessInspector:
         A server an agent starts to outlive one tool call is routinely detached: its
         launching shell exits, Windows keeps the dead pid as its parent, and it was
         never in the session's job, so neither the walk nor job membership reaches
-        it. Claude Code's background shells do this since 2.1.337, as Codex's
-        one-shot shell always did (measured 2026-12-06: a Vite server Claude started
+        it. For Claude Code on Windows the job half is swe-mux's own: its Bash tool
+        runs in Git Bash, whose MSYS2 runtime breaks every child away from a job that
+        permits breakaway, which the session jobs do (measured 2026-12-07,
+        `runtime-rules.md` "Open gap"). Claude Code's background shells do this
+        since 2.1.337, as Codex's one-shot shell always did (measured 2026-12-06: a
+        Vite server Claude started
         got no row, no route and no Preview, and outlived its session). What the
         server keeps is the environment it was started with, which carries the
         `MUX_SESSION_ID` every session is spawned with (`session.py`) - a signal that

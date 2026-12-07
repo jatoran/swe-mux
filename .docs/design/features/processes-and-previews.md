@@ -295,6 +295,7 @@ Two rules close it:
 **Not established: whether a `Start-Process` child lands in the supervisor's nested per-session job.**
 An isolated bench (one self-created `BREAKAWAY_OK | KILL_ON_JOB_CLOSE` job, root → pwsh → `Start-Process` grandchild) showed the grandchild *was* in the job and died on job close.
 That did not reproduce against a live session, because nothing spawned from Claude Code's Bash tool is in the session job (sandboxed, unsandboxed, or a plain `subprocess.Popen` child), so there was no foothold inside the job to launch from.
+The reason was measured on 2026-12-07 and is swe-mux's own: the session Job permits breakaway, and the MSYS2 runtime under Git Bash (which Claude Code's Bash tool runs in) requests breakaway for every child whenever its Job permits it, so everything that shell starts leaves the Job and outlives the session (`technical/backend/packages/runtime-rules.md`, "Open gap").
 Testing it properly needs a real Codex session performing a real detached launch, with `job_pids` sampled against the resulting pid.
 
 ### Declaring a server by hand

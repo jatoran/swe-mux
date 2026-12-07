@@ -2031,6 +2031,12 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         sessions, events, automation_store, process_inspector, previews, config
     )
     fleet.automation = automation
+    # Ending a session types its exit keys only on the verdict that authorizes a
+    # queue delivery, so a stop and a delivery read one composer through one set of
+    # rules (`session_end.py`). Diagnostic metrics stay the delivery path's own.
+    sessions.end_readiness = lambda session: fleet.readiness.evaluate(
+        session, record_metrics=False
+    )
     voice_store = VoiceStore(config.database_path)
     voice = VoiceService(config, events, sessions, voice_store, automation_store, openrouter)
     prompt_queue_store = PromptQueueStore(config.database_path)
@@ -2194,8 +2200,10 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         automation_gate=_enabled_automations,
         grant_field=authority_resolver(config, "session_control_grant"),
         interrupt_op=lambda session: terminal_routes._interrupt_session_pty(app, session),
-        graceful_end_op=lambda session, reason: terminal_routes._end_session_gracefully(
-            app, session, reason
+        graceful_end_op=lambda session, reason, *, await_prompt=False: (
+            terminal_routes._end_session_gracefully(
+                app, session, reason, await_prompt=await_prompt
+            )
         ),
         is_daemon_owner=terminal_routes._session_owns_daemon,
         spawn_grant_field=authority_resolver(config, "spawn_grant"),

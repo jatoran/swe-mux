@@ -110,6 +110,7 @@ The `project` argument shared by the agent-facing read and write surfaces: own-P
 - The per-origin hourly budget and the reciprocal-cycle guard.
 - Idempotency by `correlation_id`.
 - Drafting an inert `control_request` under the `draft` grant.
+- Scheduling a self-end with `await_prompt=True` (`GracefulEndOp`), so the caller's own turn finishes before anything is typed into it.
 
 Every refusal is a typed `QueueError`.
 

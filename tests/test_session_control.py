@@ -121,7 +121,9 @@ async def _noop_interrupt(_session: Any) -> None:
     return None
 
 
-async def _noop_graceful(session: Any, reason: str) -> dict[str, Any]:
+async def _noop_graceful(
+    session: Any, reason: str, *, await_prompt: bool = False
+) -> dict[str, Any]:
     session.record.state = "exited"
     session.record.requested_end_reason = reason
     return {"final_state": "exited", "graceful": True, "reason": reason}
@@ -234,10 +236,12 @@ async def test_granted_interrupt_refused_when_not_safe(state: str) -> None:
 @pytest.mark.asyncio
 async def test_granted_end_other_session_is_graceful() -> None:
     caller, target = _caller(), _target()
-    ends: list[tuple[str, str]] = []
+    ends: list[tuple[str, str, bool]] = []
 
-    async def graceful(session: Any, reason: str) -> dict[str, Any]:
-        ends.append((session.record.id, reason))
+    async def graceful(
+        session: Any, reason: str, *, await_prompt: bool = False
+    ) -> dict[str, Any]:
+        ends.append((session.record.id, reason, await_prompt))
         session.record.state = "exited"
         return {"final_state": "exited", "graceful": True, "reason": reason}
 
@@ -245,7 +249,9 @@ async def test_granted_end_other_session_is_graceful() -> None:
     result = await service.end_session(caller, target="s2", reason="worker done")
     assert result["status"] == "ended"
     assert result["graceful"] is True
-    assert ends == [("s2", "agent_ended")]
+    # Another session is ended at once: waiting for its turn to finish would let it
+    # keep working after it was told to stop.
+    assert ends == [("s2", "agent_ended", False)]
 
 
 @pytest.mark.asyncio
@@ -254,8 +260,12 @@ async def test_self_end_returns_before_teardown() -> None:
     started = asyncio.Event()
     release = asyncio.Event()
     torn_down: list[str] = []
+    awaited_prompt: list[bool] = []
 
-    async def slow_graceful(session: Any, reason: str) -> dict[str, Any]:
+    async def slow_graceful(
+        session: Any, reason: str, *, await_prompt: bool = False
+    ) -> dict[str, Any]:
+        awaited_prompt.append(await_prompt)
         started.set()
         await release.wait()  # would deadlock if end_session awaited this
         torn_down.append(session.record.id)
@@ -268,8 +278,10 @@ async def test_self_end_returns_before_teardown() -> None:
     assert result["status"] == "ending"
     assert result["self"] is True
     assert torn_down == []
-    # The teardown was scheduled and is now running.
+    # The teardown was scheduled and is now running, and it lets the caller - which
+    # is mid-turn, inside this very call - finish and reach its prompt first.
     await asyncio.wait_for(started.wait(), timeout=1)
+    assert awaited_prompt == [True]
     release.set()
     await asyncio.sleep(0)
 

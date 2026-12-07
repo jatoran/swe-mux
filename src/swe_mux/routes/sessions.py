@@ -921,21 +921,23 @@ async def _discard_session_media(app: web.Application, session_id: str) -> None:
 async def delete_session(request: web.Request) -> web.Response:
     """Stop a session and drop it from the registry.
 
-    Unavoidably slow for a live session: the graceful exit keys are typed, the child
-    is given time to act on them, an agent mid-turn that never does is force-killed,
-    and the run is then persisted. The UI no longer waits for any of that: it removes
-    the session on sight and settles this request in the background, so the durable
-    `session_removed` event is the only remaining record of how long a close actually
-    took and whether it was live when asked. Keep it: without it, a close that quietly
-    starts taking ten seconds is invisible to everyone.
+    Can be slow for a live session: an agent known to sit at an empty prompt is
+    sent its exit keys and given time to act on them before the tree is
+    force-killed, and anything else is force-killed without a keystroke, because
+    exit keys typed into a dialog answer it (`session_end.py`); the run is then
+    persisted. The UI no longer waits for any of that: it removes the session on
+    sight and settles this request in the background, so the durable
+    `session_removed` event is the only remaining record of how long a close
+    actually took, whether it was live when asked, and how it was stopped. Keep it:
+    without it, a close that quietly starts taking ten seconds is invisible to
+    everyone.
     """
     refuse_agent_session_caller(request, operation="killing a session over HTTP")
     manager: SessionManager = request.app[keys.SESSIONS]
     session = manager.resolve(request.match_info["sid"])
     started = time.monotonic()
     was_live = session.record.state not in {"exited", "crashed"}
-    if was_live:
-        await manager.stop(session.record.id)
+    decision = await manager.stop(session.record.id) if was_live else None
     stopped = time.monotonic()
     manager.sessions.pop(session.record.id, None)
     attachment_locks = request.app.get(keys.ATTACHMENT_LOCKS, {})
@@ -956,6 +958,8 @@ async def delete_session(request: web.Request) -> web.Response:
         source="http",
         was_live=was_live,
         exit_code=session.record.exit_code,
+        stop_mode=decision.mode if decision is not None else None,
+        stop_mode_reason=decision.reason if decision is not None else None,
         stop_ms=round((stopped - started) * 1000),
         total_ms=round((time.monotonic() - started) * 1000),
     )

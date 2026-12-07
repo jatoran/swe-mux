@@ -46,7 +46,7 @@ from typing import Any, Protocol, TypeVar
 
 from .background_tasks import background
 from .composer_input import composer_insertion, note_unsubmitted_delivery
-from .delivery_readiness import DISPLAY_SCREEN_MAX_AGE_SECONDS, READINESS_DEBOUNCE_SECONDS
+from .delivery_readiness import DISPLAY_SCREEN_MAX_AGE_SECONDS, delivery_condition
 from .executor_accounting import AccountedThreadPoolExecutor, register_wrapper
 from .harness import (
     MAX_PASTE_SUBMIT_SETTLE_SECONDS,
@@ -83,30 +83,6 @@ class OperatorWriter(Protocol):
 #: it gives up. A refusal means input reached the target between the verdict and
 #: the write; the next verdict sees that input, and almost always blocks on it.
 DELIVERY_JUDGEMENT_ATTEMPTS = 3
-
-
-def delivery_condition(evaluation: Mapping[str, Any]) -> WriteCondition:
-    """What a safe - or interject-safe - readiness verdict relied on.
-
-    Both verdicts require the composer untouched since the boundary they judged
-    (`input_revision`), the operator quiet for the debounce window, and no earlier
-    delivery still sitting unsubmitted; the write re-checks exactly those, so a
-    keystroke that lands after the verdict refuses the paste instead of being
-    pasted over. A verdict that needed a screen reading of an empty composer to be
-    safe also carries that reading's ring position, so anything drawn after it
-    refuses the write too (`WriteCondition.screen_position`).
-    """
-    evidence = evaluation.get("evidence")
-    if not isinstance(evidence, Mapping):
-        evidence = {}
-    revision = evidence.get("input_revision")
-    screen = evidence.get("composer_screen_position")
-    return WriteCondition(
-        input_revision=revision if isinstance(revision, int) else None,
-        operator_quiet_seconds=READINESS_DEBOUNCE_SECONDS,
-        no_pending_submit=True,
-        screen_position=screen if isinstance(screen, int) else None,
-    )
 
 
 #: Distinct read results kept between writes: the per-tick readers ask for one

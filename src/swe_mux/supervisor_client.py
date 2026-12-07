@@ -383,7 +383,13 @@ class RemotePtyHost:
                 # for it - but the child is not actually being killed yet, so say so
                 # loudly rather than let the record read as a clean exit, and send
                 # the stop for real when the client reattaches.
-                self.client.defer_stop(self.sid, graceful)
+                #
+                # Always as a hard stop. Whether exit keys were safe to type was
+                # judged against the screen as it stood now, and the child keeps
+                # running unobserved until the reattach: a dialog that appears in
+                # between would take the deferred keys as its answer
+                # (`session_end.py`).
+                self.client.defer_stop(self.sid, False)
                 log.error(
                     "session %s: stop requested while the supervisor is unreachable; "
                     "the child is still running under supervisor pid %d and is stopped "

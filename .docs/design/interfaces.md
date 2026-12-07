@@ -1609,7 +1609,9 @@ which performs both writes daemon-side with the same evidence accounting.
 
 Two shared typed daemon operations added in Phase 7.6 stop or end a running agent, and the browser, CLI, and MCP `interrupt`/`end_session` tools all call them so no path skips the accounting.
 The interrupt operation writes the harness interrupt byte through the same operator-input helper (correct `input_revision`/`terminal_input` bookkeeping), leaving the session alive.
-The graceful-end operation interrupts the turn, sends the harness's own exit sequence (the adapter `graceful_exit_keys()`, carried on the PTY as `graceful_exit`), waits `session_control_graceful_timeout_s` for the CLI to tear itself down, and falls back to the existing hard stop only on timeout.
+The graceful-end operation types the harness's own exit sequence (the adapter `graceful_exit_keys()`, carried on the PTY as `graceful_exit`) only when the CLI is proven to sit at an empty prompt, waits `session_control_graceful_timeout_s` for the CLI to tear itself down, and falls back to the hard stop on timeout.
+Any other state - an awaiting dialog of any reason, a turn in progress, a draft or an unsubmitted delivery in the composer, no proof either way - is a hard stop that types nothing, not even an interrupt, because a key typed into a dialog answers it (`features/sessions.md`, "Ending a session types nothing into a dialog").
+Its result carries `graceful` and `mode_reason`, the decision's stable reason (`at_empty_prompt`, `awaiting_approval`, `turn_in_progress`, `composer_holds_draft`, `graceful_exit_timed_out`, ...).
 It stamps `SessionRecord.requested_end_reason` first, so an agent-initiated end records `agent_ended` even when the CLI exits on its own (`features/sessions.md`, `features/mux-mcp.md`).
 
 `POST /sessions/{id}/attachments` accepts exactly one multipart file for a live Claude/Codex

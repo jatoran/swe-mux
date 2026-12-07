@@ -24,6 +24,10 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Fixed
 
+- **Closing a session no longer answers whatever is on its screen.**
+  Ending a session typed the agent's exit command and Enter into it, whatever it was showing: a session waiting on "Do you want to proceed?" approved the command as it closed, so a dev server you never approved started and kept running, a half-typed message was sent with `/exit` stuck to the end, and a question was answered with its first option.
+  swe-mux now types the exit command only when the agent is sitting at an empty prompt, and otherwise stops the session without typing anything.
+  The same holds when an agent ends a session with `end_session`, and an agent ending itself now gets to finish its last turn first.
 - **A dev server an agent started in the background shows up again.**
   Claude Code's background shells, like Codex's, now leave a server they start with no live parent, so it had no sidebar row, no route and no Preview.
   swe-mux now recognises a loopback server by the session it was started from, and keeps showing it after that session ends.

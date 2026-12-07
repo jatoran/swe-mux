@@ -1116,16 +1116,17 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       </div>
       <div class="relgroups">
         <div><span class="k">Changed</span> <span class="sep">1 entry</span></div>
-        <div><span class="k">Fixed</span> <span class="sep">2 entries</span></div>
+        <div><span class="k">Fixed</span> <span class="sep">3 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 3 entries</summary>
+        <summary>all 4 entries</summary>
         <div class="changetype">Changed</div>
         <ul class="bullets">
           <li><span><b>A Resume later message now sends itself.</b> The message you write under "Then say" goes to the conversation when it reopens, wherever that conversation has auto-delivery, as the editor always said; before, it waited in the Queue for you to press Send even with auto-delivery on. Without auto-delivery it waits in the Queue, ready to send. The Queue now names the schedule a message came from instead of calling it an observer.</span></li>
         </ul>
         <div class="changetype">Fixed</div>
         <ul class="bullets">
+          <li><span><b>Closing a session no longer answers whatever is on its screen.</b> Ending a session typed the agent's exit command and Enter into it, whatever it was showing: a session waiting on "Do you want to proceed?" approved the command as it closed, so a dev server you never approved started and kept running, a half-typed message was sent with <code>/exit</code> stuck to the end, and a question was answered with its first option. swe-mux now types the exit command only when the agent is sitting at an empty prompt, and otherwise stops the session without typing anything. The same holds when an agent ends a session with <code>end_session</code>, and an agent ending itself now gets to finish its last turn first.</span></li>
           <li><span><b>A dev server an agent started in the background shows up again.</b> Claude Code's background shells, like Codex's, now leave a server they start with no live parent, so it had no sidebar row, no route and no Preview. swe-mux now recognises a loopback server by the session it was started from, and keeps showing it after that session ends.</span></li>
           <li><span><b>swe-mux no longer passes one session's identity to the programs it starts.</b> An app updated or redeployed from inside a session kept that session's id and hook secret and handed them to everything it launched outside a session.</span></li>
         </ul>

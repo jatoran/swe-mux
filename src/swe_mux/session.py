@@ -7,6 +7,7 @@ restarts and app rebuilds; this module holds only the daemon-side view of them.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -81,6 +82,13 @@ from .pty_host import PtyHost, merge_environment
 from .runtime_cwd import Osc7Parser, Osc133Parser, OscSignalParser, classify_osc7_location
 from .screen_mode import BracketedPasteParser, ScreenModeParser, StickyModeParser
 from .scrollback import SCREEN_TAIL_BYTES, ScrollbackBuffer
+from .session_end import (
+    STOP_EXIT_WINDOW_SECONDS,
+    EndDecision,
+    ReadinessOracle,
+    decide_end_mode,
+    type_exit_keys,
+)
 from .session_recovery import RecoveredSession, SessionRecoveryStore
 from .spawn_contract import (
     base_session_env,
@@ -2759,6 +2767,10 @@ class Session:
         self.record, self.pty, self.adapter = record, pty, adapter
         self.tasks: set[asyncio.Task[Any]] = set()
         self.stopping = False
+        # How a deliberate stop ended this session (`session_end.py`), carried onto
+        # the `session_exited`/`session_crashed` event so the durable record says
+        # whether exit keys were typed. None for a session that ended on its own.
+        self.stop_decision: EndDecision | None = None
         # The terminal: ring, replay, subscribers, input ownership, geometry, repaint
         # and input accounting. The stream id is minted per Session object, so a
         # respawned id, a cold or inactive session rebuilt from disk, and an
@@ -3347,6 +3359,11 @@ class SessionManager:
         # since that manager already holds this one. None on a manager built
         # without it, and a session then simply carries no account stamp.
         self.provider_attribution: Callable[[str], dict[str, str | None] | None] | None = None
+        # Delivery readiness, bound by the composition root once the fleet tracker
+        # exists. It is what lets a stop type the harness's exit keys at all: only a
+        # `safe` verdict proves the CLI sits at an empty prompt, so without it every
+        # stop is a hard one (`session_end.py`).
+        self.end_readiness: ReadinessOracle | None = None
         # Daemon-configured bounds stamped onto every session as it is wired, so
         # the observer reads them off the session it already has instead of
         # importing config — the same shape `approval_stabilization_seconds`
@@ -8715,12 +8732,17 @@ class SessionManager:
         # After the exit frame, so a terminal the gateway held comes back only once
         # its browsers there have seen the session end.
         self._place_terminal(session)
+        stop_decision = getattr(session, "stop_decision", None)
         await self.events.emit(
             "session_exited" if session.record.state == "exited" else "session_crashed",
             session_id=session.record.id,
             source="pty",
             reason=final_reason,
             exit_code=exit_code,
+            # Whether a deliberate stop typed the harness's exit keys, and why; both
+            # None for a process that ended on its own.
+            stop_mode=stop_decision.mode if stop_decision is not None else None,
+            stop_mode_reason=stop_decision.reason if stop_decision is not None else None,
         )
         settled = await self._settle_run_transcript(session)
         # Readable rather than "is a file": a store-backed harness has no path, and
@@ -8773,21 +8795,73 @@ class SessionManager:
         # `Session` and be collected mid-await.
         await self._drain_session_loops(session)
 
-    async def stop(self, sid: str, *, reason: str = "killed") -> None:
-        """Hard-stop a session and persist how it ended.
+    def end_decision(self, session: Session) -> EndDecision:
+        """Whether stopping ``session`` now may type its exit keys (`session_end.py`)."""
+        return decide_end_mode(session, readiness=self.end_readiness)
 
-        The default reason is `killed` - an operator or daemon hard stop, the only
-        caller before Phase 7.6. A deliberate agent end passes `agent_ended` so a
+    async def stop(
+        self, sid: str, *, reason: str = "killed", decision: EndDecision | None = None
+    ) -> EndDecision:
+        """Stop a session and persist how it ended.
+
+        The default reason is `killed` - an operator or daemon stop, the only caller
+        before Phase 7.6. A deliberate agent end passes `agent_ended` so a
         post-mortem can tell an agent-initiated end from an operator kill even when
-        this hard path is the graceful end's fallback.
+        this path is the graceful end's fallback.
+
+        The harness's exit keys are typed only when ``decision`` (computed here when
+        the caller has none) says the CLI is at an empty prompt, and then by this
+        daemon through the session's terminal writer under the verdict's write
+        condition, with `STOP_EXIT_WINDOW_SECONDS` for the CLI to act on them.
+        Otherwise nothing is typed. Either way the PTY owner is asked only for a
+        hard stop, so it never types anything itself (`session_end.py`). The
+        decision is logged on every stop and returned, and it rides the session's
+        exit event into the durable record.
         """
         session = self.sessions[sid]
+        if decision is None:
+            decision = self.end_decision(session)
+        fields = {
+            "session_id": sid,
+            "backend": session.record.backend,
+            "end_reason": reason,
+            "pty_owner": "supervisor" if isinstance(session.pty, RemotePtyHost) else "daemon",
+        }
+        log.info("session_stop", extra={**fields, **decision.log_fields()})
         session.stopping = True
         session.stop_event.set()
         if reason != "killed":
             session.record.requested_end_reason = reason
-        await asyncio.to_thread(session.pty.stop)
+        if decision.graceful:
+            started = time.monotonic()
+            typed = await type_exit_keys(session, decision)
+            exited = False
+            if typed.graceful:
+                exited = await self._await_pty_exit(session, STOP_EXIT_WINDOW_SECONDS)
+            log.info(
+                "session_stop_exit_keys",
+                extra={
+                    **fields,
+                    **typed.log_fields(),
+                    "exited": exited,
+                    "waited_ms": round((time.monotonic() - started) * 1000),
+                },
+            )
+            decision = typed
+        session.stop_decision = decision
+        await asyncio.to_thread(functools.partial(session.pty.stop, graceful=False))
         await self._mark_ended(session, reason)
+        return decision
+
+    @staticmethod
+    async def _await_pty_exit(session: Session, seconds: float) -> bool:
+        """Whether the child exits within ``seconds``, polled as `PtyHost.stop` did."""
+        deadline = time.monotonic() + seconds
+        while session.pty.isalive():
+            if time.monotonic() >= deadline:
+                return False
+            await asyncio.sleep(0.05)
+        return True
 
     async def shutdown(self, *, intent: str = "quit") -> None:
         """Stop sessions for daemon shutdown.
