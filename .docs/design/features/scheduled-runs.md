@@ -229,8 +229,14 @@ The row reports `run_in_progress`, the same live reading the overlap guard takes
 A spawn's prompt rides argv as the seed (`stage_seed_argv`).
 A resume's does not: the resumed pane's argv is already `--resume <id>`, and whether a positional prompt may follow that is per-harness luck rather than a contract.
 It is enqueued as the first queue item instead, ahead of the follow-ups.
-For a person's schedule the consequence is deliberate and is stated in the editor: a `rule`-authored message is never self-arming, so it waits in the Queue tab for a person to send it.
-Granting a person's rule-authored message automatic delivery is a decision this feature does not take; an agent's schedule is armed by a different, narrower argument ("What an agent's schedule says").
+For a person's schedule that prompt (the editor's "Then say") is **the person's own message, armed**: `sender_kind = "user"`, with the schedule as its `origin`.
+A person's schedule is a deferred press of a button they could have pressed themselves, and the text they wrote for the conversation is theirs, so it is sent the way anything they typed and armed is sent: automatically where the conversation has auto-delivery, and otherwise waiting armed in the Queue tab.
+This is the operator's decision of 2026-12-06 (engineering roadmap Q65).
+Before it the prompt was staged as a `rule` message, which the queue never arms, so it waited as a draft even with auto-delivery on while the editor said it would be delivered.
+- Its delivery is not recorded as a person prompting at that moment (`queue_delivery_mark`), because they wrote it earlier.
+- The Queue names the schedule as its sender (`sender_label`), for this message and for the schedule's other drafts.
+- The schedule's further messages stay `rule` drafts: the editor offers no way to arm them, and the queue never arms a non-human message on its own.
+- An agent's schedule is armed by a different, narrower argument ("What an agent's schedule says").
 
 ### The refusals only a resume has
 

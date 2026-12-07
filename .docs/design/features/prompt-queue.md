@@ -116,6 +116,10 @@ separately opt-in.
   A scheduled run stages its follow-up messages as `rule` senders against the session it just
   started, with any per-message delay written as an ordinary `not_before` constraint rather
   than a timer that feature owns (`scheduled-runs.md`).
+  The one exception is a person's resume prompt (the editor's "Then say"): it is that person's
+  own text, so it is staged as a `user` message, armed, with the schedule as its `origin`.
+  Its delivery does not count as a person prompting at that moment (`queue_delivery_mark`),
+  and the Queue names the schedule as its sender.
   A land queue handback is staged the same way: a conflict, a failed verification, or an
   expired hold returns to the requesting session as a `rule` sender carrying a fixed
   template, keyed by the land request id as its `correlation_id` so a repeat dedupes on
