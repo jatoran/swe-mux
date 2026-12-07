@@ -66,3 +66,29 @@ test('review packets are deterministic, bounded, and omit full patches by defaul
   assert.equal(bounded.text.length<=REVIEW_PACKET_MAX_CHARS,true)
   assert.match(bounded.text,/Review packet truncated/)
 })
+
+test('an annotation reaches the agent with its own line and the lines it replaced',()=>{
+  // A modified line is removals then additions: the excerpt for an added line used to stop at
+  // the first removal and hand the agent only the context above it.
+  const patch=[
+    'diff --git a/trail_log/stats.py b/trail_log/stats.py','--- a/trail_log/stats.py','+++ b/trail_log/stats.py',
+    '@@ -22,8 +22,7 @@ def average_pace(runs):',
+    '     minutes = sum(run.minutes for run in runs)','     km = sum(run.km for run in runs)','     pace = minutes / km',
+    '-    whole = int(pace)','-    seconds = round((pace - whole) * 100)','+    whole, seconds = divmod(round(pace * 60), 60)',
+    '     return f"{whole}:{seconds:02d}"',' ',' ','',
+  ].join('\n')
+  const file:ReviewFileChange={path:'trail_log/stats.py',oldPath:null,status:'M',additions:1,deletions:2,binary:false,submodule:false,currentExists:true}
+  const snapshot:GitPatchSnapshot={scope:'commit',path:file.path,oldPath:null,worktree:'/repo',commit:'c'.repeat(40),parent:'p'.repeat(40),comparisonRef:null,headOid:'head',patchSha256:'hash-s',patch,binary:false,tooLarge:false,unavailableReason:null,additions:1,deletions:2}
+  const packet=(side:'old'|'new',line:number)=>generateReviewPacket({projectName:'trail-log',projectId:'project',repositoryRoot:'/repo',locator:{scope:'commit' as const,worktree:'/repo',commit:'c'.repeat(40),parent:'p'.repeat(40),comparisonRef:null},headOid:'head',stale:false,files:[file],fileListTruncated:false,snapshots:new Map([[file.path,snapshot]]),annotations:upsertAnnotation([],{path:file.path,side,start:line,end:line,patchHash:'hash-s'},'Add a test for 5.5 min/km.'),includeFullPatches:false,provenance:[]}).text
+  const added=packet('new',25)
+  assert.match(added,/\+    whole, seconds = divmod/)
+  assert.match(added,/-    whole = int\(pace\)/)
+  assert.match(added,/     km = sum/)
+  assert.match(added,/return f"/)
+  assert.equal(added.includes('minutes = sum'),false,'new line 22 is outside the two-line window')
+  const removed=packet('old',25)
+  assert.match(removed,/-    whole = int\(pace\)/)
+  assert.match(removed,/-    seconds = round/)
+  assert.match(removed,/return f"/)
+})
+

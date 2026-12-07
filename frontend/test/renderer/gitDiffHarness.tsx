@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import { GitDiffView } from '../../src/GitDiffView'
 import { GitReviewModal } from '../../src/GitReviewModal'
 import type { AnnotationAnchor, GitAnnotation } from '../../src/gitReview'
+import { SendToAgentPicker, type SendToAgentRequest } from '../../src/SendToAgentPicker'
 import type { Project } from '../../src/types'
 import '../../src/deviceMode'
 import '../../src/style.css'
@@ -23,7 +24,8 @@ function Harness(){
   const [clicked,setClicked]=useState('')
   const [selected,setSelected]=useState<AnnotationAnchor|null>(null)
   const [modal,setModal]=useState(false)
-  return <><button id="toggle" onClick={()=>setView(value=>value==='unified'?'split':'unified')}>{view}</button><button id="open-modal" onClick={()=>setModal(true)}>modal</button><output id="clicked">{clicked}</output><GitDiffView patch={patch} viewType={view} wrap={false} annotations={[annotation]} selectedAnchor={selected} onGutter={(side,line)=>{setClicked(`${side}:${line}`);setSelected({path:'example.ts',side,start:line,end:line,patchHash:'hash'})}} renderWidget={(items,anchor)=><div class="test-widget">{items.map(item=>item.text).join(',')}{anchor?' composer':''}</div>}/>{modal&&<GitReviewModal project={project} repositoryRoot="/repo" files={[file]} locator={{scope:'unstaged',worktree:'/repo',commit:null,parent:null,comparisonRef:null}} initialPath="example.ts" truncated={false} onClose={()=>setModal(false)} onOpenFile={()=>undefined} onSendToAgent={()=>undefined}/>}</>
+  const [sending,setSending]=useState<SendToAgentRequest|null>(null)
+  return <><button id="toggle" onClick={()=>setView(value=>value==='unified'?'split':'unified')}>{view}</button><button id="open-modal" onClick={()=>setModal(true)}>modal</button><output id="clicked">{clicked}</output><GitDiffView patch={patch} viewType={view} wrap={false} annotations={[annotation]} selectedAnchor={selected} onGutter={(side,line)=>{setClicked(`${side}:${line}`);setSelected({path:'example.ts',side,start:line,end:line,patchHash:'hash'})}} renderWidget={(items,anchor)=><div class="test-widget">{items.map(item=>item.text).join(',')}{anchor?' composer':''}</div>}/>{modal&&<GitReviewModal project={project} repositoryRoot="/repo" files={[file]} locator={{scope:'unstaged',worktree:'/repo',commit:null,parent:null,comparisonRef:null}} initialPath="example.ts" truncated={false} onClose={()=>setModal(false)} onOpenFile={()=>undefined} onSendToAgent={setSending}/>}{sending&&<SendToAgentPicker request={sending} projects={[project]} sessions={[]} onClose={()=>setSending(null)} onSend={async()=>({status:'done'})}/>}</>
 }
 
 render(<Harness/>,document.querySelector('#root')!)

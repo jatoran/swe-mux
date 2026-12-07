@@ -36,6 +36,10 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 - **The Agent tab no longer reports Claude Code's synced skills as unreadable, and lists them.**
   Every Claude session showed "1 skill entries could not be read" wherever Claude Code syncs skills from your claude.ai account, because the folder it keeps them in was taken for a broken skill.
   Those skills now appear under Skills and commands, as `/anthropic-skills:<name>`, for the account Claude Code is signed in as and no other.
+- **Send to agent from a commit review works again.**
+  The agent picker opened behind the review, so nothing seemed to happen and every click landed on the review; it now opens on top.
+- **A review comment reaches the agent with the line it is about.**
+  The excerpt sent with a comment on a changed line stopped at the first removed line, so the agent got the lines above your comment and not the line itself; it now gets the line, the lines it replaced and two lines either side.
 
 ## [0.4.3] - 2026-12-06
 

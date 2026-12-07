@@ -19,6 +19,21 @@ test('react-diff-view runs through Preact with layouts, gutters, widgets, and se
   expect(selected.length).toBeGreaterThan(0)
 })
 
+test('the agent picker a review opens is the one that takes the click',async({page})=>{
+  // The review stays open under the picker, and the picker's layer once sat below it: the
+  // picker was mounted but hidden, and a click on its Cancel landed on the review instead.
+  await page.setViewportSize({width:1400,height:900})
+  await page.goto('/git-diff-harness.html')
+  await page.locator('#open-modal').click()
+  await expect(page.locator('.git-review-modal .diff')).toBeVisible()
+  await page.locator('.git-review-modal').getByRole('button',{name:'Send to agent…'}).click()
+  const picker=page.locator('.send-agent-modal')
+  await expect(picker).toBeVisible()
+  await picker.getByRole('button',{name:'Cancel'}).click({timeout:3000})
+  await expect(picker).toHaveCount(0)
+  await expect(page.locator('.git-review-modal')).toBeVisible()
+})
+
 test('review modal adapts, preserves manual split, traps focus, and fills mobile',async({page})=>{
   await page.setViewportSize({width:1400,height:900})
   await page.goto('/git-diff-harness.html')

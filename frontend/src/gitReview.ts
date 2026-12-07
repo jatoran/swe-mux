@@ -87,19 +87,28 @@ export function patchRequestQuery(projectId:string,locator:ReviewLocator,path:st
   return query.toString()
 }
 
+/**
+ * The patch lines around an annotation: the anchored side's lines from two before its range to
+ * two after, with the other side's lines that sit among them, so a comment on an added line
+ * reaches the agent beside the lines it replaced. Only leaving the window ends the excerpt;
+ * ending at the first other-side line dropped the annotated line itself whenever removals
+ * preceded it, which is the ordinary shape of a modified line.
+ */
 function lineExcerpt(patch:string,anchor:AnnotationAnchor):string {
   const lines=patch.split('\n')
   let oldLine=0,newLine=0
   const picked:string[]=[]
   let within=false
+  const first=Math.max(1,anchor.start-2),last=anchor.end+2
   for(const line of lines){
     const header=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
     if(header){oldLine=Number(header[1]);newLine=Number(header[2]);within=false;continue}
     if(line.startsWith('---')||line.startsWith('+++'))continue
+    // For a line of the other side, the anchored side's counter already names the next line
+    // of the anchored side, so "still inside the window" is the same test for both.
     const sideLine=anchor.side==='old'?oldLine:newLine
-    const belongs=anchor.side==='old'?line[0]!=='+' : line[0]!=='-'
-    if(belongs&&sideLine>=Math.max(1,anchor.start-2)&&sideLine<=anchor.end+2){picked.push(line);within=true}
-    else if(within&&picked.length)break
+    if(sideLine>=first&&sideLine<=last){picked.push(line);within=true}
+    else if(within)break
     if(line[0]!=='+'&&line[0]!=='\\')oldLine+=1
     if(line[0]!=='-'&&line[0]!=='\\')newLine+=1
     if(picked.length>=40)break

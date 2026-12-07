@@ -1116,10 +1116,10 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       </div>
       <div class="relgroups">
         <div><span class="k">Changed</span> <span class="sep">1 entry</span></div>
-        <div><span class="k">Fixed</span> <span class="sep">4 entries</span></div>
+        <div><span class="k">Fixed</span> <span class="sep">6 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 5 entries</summary>
+        <summary>all 7 entries</summary>
         <div class="changetype">Changed</div>
         <ul class="bullets">
           <li><span><b>A Resume later message now sends itself.</b> The message you write under "Then say" goes to the conversation when it reopens, wherever that conversation has auto-delivery, as the editor always said; before, it waited in the Queue for you to press Send even with auto-delivery on. Without auto-delivery it waits in the Queue, ready to send. The Queue now names the schedule a message came from instead of calling it an observer.</span></li>
@@ -1130,6 +1130,8 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
           <li><span><b>A dev server an agent started in the background shows up again.</b> Claude Code's background shells, like Codex's, now leave a server they start with no live parent, so it had no sidebar row, no route and no Preview. swe-mux now recognises a loopback server by the session it was started from, and keeps showing it after that session ends.</span></li>
           <li><span><b>swe-mux no longer passes one session's identity to the programs it starts.</b> An app updated or redeployed from inside a session kept that session's id and hook secret and handed them to everything it launched outside a session.</span></li>
           <li><span><b>The Agent tab no longer reports Claude Code's synced skills as unreadable, and lists them.</b> Every Claude session showed "1 skill entries could not be read" wherever Claude Code syncs skills from your claude.ai account, because the folder it keeps them in was taken for a broken skill. Those skills now appear under Skills and commands, as <code>/anthropic-skills:&lt;name&gt;</code>, for the account Claude Code is signed in as and no other.</span></li>
+          <li><span><b>Send to agent from a commit review works again.</b> The agent picker opened behind the review, so nothing seemed to happen and every click landed on the review; it now opens on top.</span></li>
+          <li><span><b>A review comment reaches the agent with the line it is about.</b> The excerpt sent with a comment on a changed line stopped at the first removed line, so the agent got the lines above your comment and not the line itself; it now gets the line, the lines it replaced and two lines either side.</span></li>
         </ul>
       </details>
     </div>

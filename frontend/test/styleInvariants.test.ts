@@ -49,3 +49,19 @@ test('the one rule that sizes ticks and dots still covers both', () => {
     'the shared sizing rule for checkboxes and radios is gone or no longer sizes them',
   )
 })
+
+/**
+ * A commit review's Send to agent opens the agent picker while the review stays open, so the
+ * picker's layer has to draw above the review's. It sat at 90 under the review's 120: the
+ * picker was mounted and invisible, and every click meant for it landed on the review.
+ * `test/renderer/git-diff-view.spec.ts` proves the click; this catches the rule the day it
+ * changes, without a browser.
+ */
+test('the agent picker draws above the commit review that opens it', () => {
+  const zIndex = (selector: string) => {
+    const rule = new RegExp(`(?:^|\\n)${selector.replace(/\./g, '\\.')}\\{[^}]*z-index:(\\d+)`).exec(rules)
+    if (!rule) throw new Error(`style.css has no z-index rule for ${selector}`)
+    return Number(rule[1])
+  }
+  assert.ok(zIndex('.send-agent-layer') > zIndex('.git-review-backdrop'))
+})

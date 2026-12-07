@@ -501,8 +501,11 @@ uncommitted work together.
 - Local Git events mark an open local review stale without replacing frozen patches or moving annotations.
 - Commit reviews are immutable by full commit and parent OID.
 - Review packets include Project and repository identity, scope, comparison or commit identity, local `HEAD`, available session provenance, patch hashes, ordered annotations, and bounded hunk excerpts.
+- An annotation's excerpt is the anchored side's lines from two before its range to two after, with the other side's lines that sit among them, capped at 40 lines (`lineExcerpt` in `frontend/src/gitReview.ts`).
+  A comment on an added line therefore reaches the agent beside the lines it replaced; only leaving that window ends the excerpt, because a modified line is removals followed by additions and stopping at the first removal drops the annotated line itself.
 - Copying review packets or raw patches bypasses clipboard-history capture.
 - Sending opens the existing explicit agent picker and never writes directly to a PTY.
+- The review stays open beneath the picker, so the picker's layer (`.send-agent-layer`) draws above the review's (`.git-review-backdrop`); `test/renderer/git-diff-view.spec.ts` proves the picker takes the click.
 
 ### Refresh and mutation boundary
 

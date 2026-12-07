@@ -193,7 +193,7 @@ export function SendToAgentPicker({ request, projects, sessions, onClose, onSend
 
   return (
     <div
-      class="modal-layer control-plane-modal-layer"
+      class="modal-layer control-plane-modal-layer send-agent-layer"
       role="dialog"
       aria-modal="true"
       aria-label={t("SendToAgentPicker.1909a1d3b2")}
