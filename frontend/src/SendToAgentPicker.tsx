@@ -179,7 +179,12 @@ export function SendToAgentPicker({ request, projects, sessions, onClose, onSend
         value={value}
         checked={target === value}
         disabled={busy}
-        onChange={() => setTarget(value)}
+        onChange={event => {
+          setTarget(value)
+          // Focus scrolls only the radio into view, which can leave the chosen row's name
+          // clipped at the edge of the list; the whole row is what says who receives this.
+          event.currentTarget.closest('label')?.scrollIntoView({ block: 'nearest' })
+        }}
       />
       <span class="send-agent-option-body">
         <strong>

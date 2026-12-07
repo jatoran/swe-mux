@@ -38,6 +38,7 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   Those skills now appear under Skills and commands, as `/anthropic-skills:<name>`, for the account Claude Code is signed in as and no other.
 - **Send to agent from a commit review works again.**
   The agent picker opened behind the review, so nothing seemed to happen and every click landed on the review; it now opens on top.
+  In any Send to agent picker, the session you choose is now scrolled fully into view instead of being left half hidden at the edge of the list.
 - **A review comment reaches the agent with the line it is about.**
   The excerpt sent with a comment on a changed line stopped at the first removed line, so the agent got the lines above your comment and not the line itself; it now gets the line, the lines it replaced and two lines either side.
 - **Recent in the Files tab lists the file you just edited first.**
