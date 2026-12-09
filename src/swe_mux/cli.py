@@ -931,9 +931,8 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=prog or invoked_as(),
         description=(
-            "Control the swe-mux daemon. `swemux` and `mux` are the same command; "
-            "`swemuxd` and `muxd` start the daemon itself, and `swe-mux` opens the "
-            "desktop app rather than printing anything."
+            "Control the swe-mux daemon. `swemuxd` starts the daemon itself, and "
+            "`swe-mux` opens the desktop app rather than printing anything."
         ),
     )
     # herdr's `--skill` shape: the binary carries its own agent instructions, so

@@ -43,6 +43,8 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   The excerpt sent with a comment on a changed line stopped at the first removed line, so the agent got the lines above your comment and not the line itself; it now gets the line, the lines it replaced and two lines either side.
 - **Recent in the Files tab lists the file you just edited first.**
   An edited file that Git had not yet seen staged was dropped from the top of the list and shown by its last commit instead, often weeks old; it now leads the list as modified.
+- **`swemux --help` no longer names `mux` and `muxd`.**
+  Its first line called them the same commands as `swemux` and `swemuxd`, but swe-mux has not installed those names since August, so the help pointed at commands that do not exist.
 
 ## [0.4.3] - 2026-12-06
 

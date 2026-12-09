@@ -4,14 +4,33 @@
 
 **面向所有智能体会话的终端复用器，针对手机使用做了大量优化。**
 
-swe-mux 在你自己的计算机上，通过真实终端运行 Claude Code、Codex、pi、oh-my-pi、opencode 或任意 Shell，每个智能体使用相同的按键和操作方式；手机通过你自己的 Tailscale 网络打开整个工作区，语音和项目笔记都包含在内。
+swe-mux 在你自己的计算机上，通过真实终端运行 Claude Code、Codex、Antigravity CLI、pi、oh-my-pi、opencode 或任意 Shell，每个智能体使用相同的按键和操作方式；手机通过你自己的 Tailscale 网络打开整个工作区，语音和项目笔记都包含在内。
 我平时会在不同项目里同时开着几个 Claude Code 和 Codex 会话，觉得之前用过的工具在手机端和项目笔记上都不够用，所以做了 swe-mux。
 项目采用 Apache-2.0 开源许可证，无需 swe-mux 账号，不使用中继，也不收集使用遥测；Windows 提供原生桌面应用，Linux 和 macOS 使用浏览器，手机端可安装为 Web 应用。
 
-[![swe-mux 工作区中的智能体和预览窗格](site/img/showcase-panes.webp?v=e8ebca109a98)](https://swemux.dev/demo/)
+[![同一组智能体会话同时显示在桌面和手机上：其中一个停下来提问时两边都会显示，在任意一边都可以答复（录制自演示）](https://raw.githubusercontent.com/jatoran/swe-mux/master/.github/readme/desk-and-phone.webp)](https://swemux.dev/demo/)
 
-[试用交互式演示](https://swemux.dev/demo/)，或[阅读安装指南（英文）](https://swemux.dev/docs/install/)。
-演示使用真实界面和模拟智能体活动，无需连接模型提供商。
+```sh
+uv tool install swe-mux   # 或：pipx install swe-mux
+swe-mux                   # Windows：打开桌面应用和托盘
+swemux start              # Linux 和 macOS：然后打开 http://127.0.0.1:8765
+```
+
+[交互式演示](https://swemux.dev/demo/)无需安装任何东西：它使用真实界面和模拟智能体活动，无需连接模型提供商。
+[安装指南（英文）](https://swemux.dev/docs/install/)介绍手机和 Tailscale 的设置，[安装](#安装)一节有完整说明。
+
+## 用途
+
+- **在手机上工作。**
+  手机运行的是和桌面相同的工作区，功能一致，不是配套应用：实时终端（附带手机键盘上没有的额外按键）、审批、Git 差异审查、文件、项目笔记、提示词队列和推送通知。
+  可从浏览器安装为 Web 应用，通过你自己的 Tailscale 网络访问计算机，无需应用商店或中继。
+- **每个智能体使用相同的操作方式。**
+  在所有已识别的智能体输入框中，Shift+Enter 换行，Ctrl+Backspace 删除一个词，点击即可定位光标，粘贴和文本选择的方式也相同；从 Codex 换到 Claude Code 再换到 pi，操作方式都不会变。
+  工作区键位提供 swe-mux、tmux、VS Code、Vim 和 Emacs 预设，支持图像的智能体可以直接粘贴图像。
+- **用语音管理项目。**
+  对话模式可以免手持收听：唤醒词加命令短语可以发送或追加听写内容、中断智能体、朗读最后一条回复、切换到某个会话，或在某个项目中启动新的智能体，这些命令不需要等待模型调用。
+  命令覆盖不到的内容会交给助手，它可以告诉你哪些会话需要处理，或向某个会话排入消息，执行重要操作前会先确认。
+  语音识别在你自己的计算机上运行；助手使用你配置的模型端点。语音识别和语音命令目前仍为英语。
 
 手机端：答复等待中的智能体，然后打开它正在构建的应用。视频长 50 秒，录制自演示。
 
@@ -21,22 +40,12 @@ https://github.com/user-attachments/assets/87d1c12c-8cfc-4632-a3bf-8d8c11f364a5
 
 https://github.com/user-attachments/assets/1f964770-bee4-4823-a341-4c123b40605b
 
-## 功能
+## 其他功能
 
-- **在手机上工作。**
-  手机运行的是和桌面相同的工作区，功能一致，不是配套应用：实时终端（附带手机键盘上没有的额外按键）、审批、Git 差异审查、文件、项目笔记、提示词队列和推送通知。
-  可从浏览器安装为 Web 应用，通过你自己的 Tailscale 网络访问计算机，无需应用商店或中继。
-- **每个智能体使用相同的操作方式。**
-  在所有已识别的智能体输入框中，Shift+Enter 换行，Ctrl+Backspace 删除一个词，点击即可定位光标，粘贴和文本选择的方式也相同；从 Codex 换到 Claude Code 再换到 pi，操作方式都不会变。
-  工作区键位提供 swe-mux、tmux、VS Code、Vim 和 Emacs 预设，支持图像的智能体可以直接粘贴图像。
 - **运行任意智能体 CLI 或 Shell。**
-  支持识别 Claude Code、Codex、pi、oh-my-pi 和 opencode；其他 CLI 或 Shell 也能在真实终端中运行。
+  支持识别 Claude Code、Codex、Antigravity CLI、pi、oh-my-pi 和 opencode；其他 CLI 或 Shell 也能在真实终端中运行。
   在任意窗格输入 `claude` 或 `codex`，即可原地转为受跟踪的会话。
   可以恢复会话、从任意消息处分叉 Claude 对话，以及重启智能体并继续同一对话。
-- **用语音管理项目。**
-  对话模式可以免手持收听：唤醒词加命令短语可以发送或追加听写内容、中断智能体、朗读最后一条回复、切换到某个会话，或在某个项目中启动新的智能体，这些命令不需要等待模型调用。
-  命令覆盖不到的内容会交给助手，它可以告诉你哪些会话需要处理，或向某个会话排入消息，执行重要操作前会先确认。
-  语音识别在你自己的计算机上运行；助手使用你配置的模型端点。语音识别和语音命令目前仍为英语。
 - **每个项目都有自己的笔记。**
   每个项目的笔记使用边输入边渲染的 Markdown 编辑器（标题、嵌套列表、复选框、表格、代码块和可跳转的大纲），桌面和手机都能使用，选中的内容可以直接作为提示词发给智能体。
   Scratchpad 是一条独立于所有项目之外的全局笔记。
@@ -46,6 +55,7 @@ https://github.com/user-attachments/assets/1f964770-bee4-4823-a341-4c123b40605b
   侧边栏还显示活动会话、CPU 和内存。
 - **了解配额用在了哪里，并切换账号。**
   每个已保存的 Claude 和 Codex 账号都显示 5 小时及每周配额窗口，用量区分为 swe-mux 会话使用、会话之外的账号使用，以及其他设备使用，并提供历史记录和重置提醒。
+  登录 `agy` 后，Antigravity 的配额也会显示在旁边。
   在你自己拥有的账号之间切换系统登录只需一次点击。
 
 其余功能都是可选的，不需要的可以不用：

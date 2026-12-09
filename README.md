@@ -4,14 +4,26 @@
 
 **A terminal multiplexer for all your agent sessions, highly optimized for mobile use.**
 
-swe-mux runs Claude Code, Codex, pi, oh-my-pi, opencode or any shell in real terminals on your own machine, with the same keys and controls in every agent, and your phone gets the whole workspace over your own Tailscale network, voice and project notes included.
+swe-mux runs Claude Code, Codex, Antigravity CLI, pi, oh-my-pi, opencode or any shell in real terminals on your own machine, with the same keys and controls in every agent, and your phone gets the whole workspace over your own Tailscale network, voice and project notes included.
 I usually have several Claude Code and Codex sessions going across different projects, and I built swe-mux because I found the phone experience and the project notes lacking in the tools I had tried.
 It is open source (Apache-2.0), with no account, relay or telemetry, and it runs as a native desktop app on Windows, in the browser on Linux and macOS, and as an installable web app on your phone.
 
-[![Agents and a preview arranged in the swe-mux workspace](site/img/showcase-panes.webp?v=e8ebca109a98)](https://swemux.dev/demo/)
+[![The same agent sessions on a desktop and a phone: one stops to ask a question, both show it, and it is answered from either (recorded from the demo)](https://raw.githubusercontent.com/jatoran/swe-mux/master/.github/readme/desk-and-phone.webp)](https://swemux.dev/demo/)
 
-[Try the interactive demo](https://swemux.dev/demo/) or [read the setup guide](https://swemux.dev/docs/install/).
-The demo runs the real interface with simulated agent activity and needs no provider connection.
+```sh
+uv tool install swe-mux   # or: pipx install swe-mux
+swe-mux                   # Windows: opens the desktop app and tray
+swemux start              # Linux and macOS: then open http://127.0.0.1:8765
+```
+
+The [interactive demo](https://swemux.dev/demo/) needs nothing installed: it runs the real interface with simulated agent activity and no provider connection.
+[The setup guide](https://swemux.dev/docs/install/) covers the phone and Tailscale, and [Install](#install) has the details.
+
+## What it is for
+
+- **Work from your phone.** The phone runs the same workspace as the desktop, with the same features, not a companion app: the live terminal with a row of extra keys for the ones a phone keyboard lacks, approvals, git diff review, files, project notes, a queue for your next prompt, and push notifications. It installs from the browser as a web app and reaches your machine over your own Tailscale network, with no app store and no relay.
+- **Use the same controls in every agent.** Shift+Enter inserts a new line and Ctrl+Backspace deletes a word in every recognized agent's prompt, clicking places the cursor, and paste and text selection work the same way, so moving from Codex to Claude Code to pi changes nothing about how you drive it. Workspace keymaps come in swe-mux, tmux, VS Code, Vim and Emacs presets, and images paste straight into agents that take them.
+- **Run your projects by voice.** Conversation mode listens hands-free: a wake word followed by a command phrase sends or appends what you dictated, interrupts an agent, reads its last reply aloud, goes to a session or starts a new agent in a project, and those commands never wait on a model call. Anything the commands do not cover goes to an assistant that can tell you what needs you or queue a message to a session, and it asks before anything consequential. Speech-to-text runs on your own machine; the assistant uses a model endpoint you configure.
 
 On the phone: answer a waiting agent, then open the app it is building (50 seconds, recorded from the demo).
 
@@ -21,15 +33,12 @@ Desktop and phone together, agents asking for agents, and the land queue (85 sec
 
 https://github.com/user-attachments/assets/1f964770-bee4-4823-a341-4c123b40605b
 
-## What you can do
+## What else it does
 
-- **Work from your phone.** The phone runs the same workspace as the desktop, with the same features, not a companion app: the live terminal with a row of extra keys for the ones a phone keyboard lacks, approvals, git diff review, files, project notes, a queue for your next prompt, and push notifications. It installs from the browser as a web app and reaches your machine over your own Tailscale network, with no app store and no relay.
-- **Use the same controls in every agent.** Shift+Enter inserts a new line and Ctrl+Backspace deletes a word in every recognized agent's prompt, clicking places the cursor, and paste and text selection work the same way, so moving from Codex to Claude Code to pi changes nothing about how you drive it. Workspace keymaps come in swe-mux, tmux, VS Code, Vim and Emacs presets, and images paste straight into agents that take them.
-- **Run any agent CLI or shell.** Claude Code, Codex, pi, oh-my-pi, opencode and Antigravity CLI are recognized, and any other CLI or shell runs in a real terminal. Type `claude` or `codex` in any pane and it becomes a tracked session in place. Resume any of them, branch a Claude conversation from any message, and restart an agent onto the same conversation.
-- **Run your projects by voice.** Conversation mode listens hands-free: a wake word followed by a command phrase sends or appends what you dictated, interrupts an agent, reads its last reply aloud, goes to a session or starts a new agent in a project, and those commands never wait on a model call. Anything the commands do not cover goes to an assistant that can tell you what needs you or queue a message to a session, and it asks before anything consequential. Speech-to-text runs on your own machine; the assistant uses a model endpoint you configure.
+- **Run any agent CLI or shell.** Claude Code, Codex, Antigravity CLI, pi, oh-my-pi and opencode are recognized, and any other CLI or shell runs in a real terminal. Type `claude` or `codex` in any pane and it becomes a tracked session in place. Resume any of them, branch a Claude conversation from any message, and restart an agent onto the same conversation.
 - **Keep notes per project.** Each project has its own notes in a Markdown editor that renders as you type (headings, nested lists, checkboxes, tables, code blocks and an outline to jump through), on the desktop and the phone, and a selection can go to an agent as a prompt. The Scratchpad is one more note, outside every project.
 - **See every project and session in one sidebar.** Each session shows whether it is working, idle or waiting on you, read from the agent's hooks, its transcript, the terminal and the process tree rather than the screen alone, and waiting names its reason: an approval, a question, a rate limit, a login. An agent that is idle with subagents or background tasks still running looks different from one that is done. The sidebar also shows live sessions, CPU and RAM.
-- **Know where your quota went, and switch accounts.** Each saved Claude and Codex account shows its 5-hour and weekly windows, split into what swe-mux sessions used, what the account used outside them, and what was used on another device, with history and reset alerts. Switching the system-wide login between accounts you own is one click.
+- **Know where your quota went, and switch accounts.** Each saved Claude and Codex account shows its 5-hour and weekly windows, split into what swe-mux sessions used, what the account used outside them, and what was used on another device, with history and reset alerts. Antigravity's quota shows beside them once `agy` is signed in. Switching the system-wide login between accounts you own is one click.
 
 The rest is optional, and you can leave any of it alone:
 
