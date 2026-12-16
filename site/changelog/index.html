@@ -1115,12 +1115,24 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <span class="fill"></span>
       </div>
       <div class="relgroups">
-        <div><span class="k">Fixed</span> <span class="sep">1 entry</span></div>
+        <div><span class="k">Added</span> <span class="sep">1 entry</span></div>
+        <div><span class="k">Changed</span> <span class="sep">2 entries</span></div>
+        <div><span class="k">Fixed</span> <span class="sep">2 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 1 entry</summary>
+        <summary>all 5 entries</summary>
+        <div class="changetype">Added</div>
+        <ul class="bullets">
+          <li><span><b>Send feedback.</b> The app menu, the command palette, Settings → General, Getting started and the end of setup open a new GitHub issue with the swe-mux version and the kind of device filled in. swe-mux sends nothing itself: you read, edit and submit it on GitHub.</span></li>
+        </ul>
+        <div class="changetype">Changed</div>
+        <ul class="bullets">
+          <li><span><b>The last setup page fits on one screen.</b> The way forward stays at the foot of every setup page, the shortcut presets are short again, and the keys a preset takes over fold behind one line for the one you chose. Setup opens on its question rather than on Continue later, and the language row lines up with the rest.</span></li>
+          <li><span><b>Getting started leads to your phone.</b> After Start working it shows how far you are instead of "Setup paused", with Connect your phone as the first suggestion.</span></li>
+        </ul>
         <div class="changetype">Fixed</div>
         <ul class="bullets">
+          <li><span><b>A Codex or Claude Code installed with npm is found.</b> Setup said "Install needed" for a CLI that had never run and whose command is <code>codex.cmd</code>, although a session could start it, and <code>swemux doctor</code> found it "at None". Doctor now also says so when a CLI was used here once and its command is gone.</span></li>
           <li><span><b>Ctrl+clicking a link in Claude Code opens it once.</b> swe-mux opened the link and Claude Code, which had been sent the same click, opened it again. From a phone or another computer the second copy opened on the machine running swe-mux.</span></li>
         </ul>
       </details>

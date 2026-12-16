@@ -20,28 +20,20 @@ from .bundle_swap import (
 from .config import Config
 from .harness import agent_harnesses
 from .host_platform import IS_WINDOWS
-from .shim_paths import SHIM_MARKER, path_without_shim_dirs, which_real
+from .shim_paths import SHIM_MARKER, path_without_shim_dirs, which_real_cli
 
 
 def resolve_command(command: str) -> str:
     """Resolve configured commands, including npm-style PATHEXT shims.
 
     Older configs commonly contain ``codex.exe`` even though npm installs
-    ``codex.cmd``. If the explicit value is not found, retry its basename so
-    Windows PATHEXT can select the installed command. Resolution never returns
-    one of our own ``~/.mux/bin`` agent shims: a daemon whose PATH inherited a
-    session's shim directory would otherwise wire ``MUX_*_EXE`` back at the
-    shim and every launch would recurse through itself.
+    ``codex.cmd``, which :func:`which_real_cli` recovers from; detection and the version
+    probe resolve through the same call, so they cannot disagree with a launch.
+    Resolution never returns one of our own ``~/.mux/bin`` agent shims: a daemon whose
+    PATH inherited a session's shim directory would otherwise wire ``MUX_*_EXE`` back at
+    the shim and every launch would recurse through itself.
     """
-    resolved = which_real(command)
-    if resolved:
-        return resolved
-    path = Path(command)
-    if path.suffix.casefold() == ".exe" and path.parent == Path("."):
-        resolved = which_real(path.stem)
-        if resolved:
-            return resolved
-    return command
+    return which_real_cli(command) or command
 
 
 def _npm_shim_targets(shim: Path) -> list[str]:

@@ -20,6 +20,9 @@ See [UI localization](localization.md) for detection, fallback, and persistence.
 3. Projects: background history suggestions, filtering, multi-selection, or a manual folder.
 4. Keymap: cards for the shipped presets, an optional shortcut-editor detour, and Start working.
 
+Each page takes focus on its heading, so a keyboard or a screen reader starts at the question and not at Continue later, the first control in the header.
+The page's actions stay at the foot of the panel while its content scrolls, because the way forward has to be visible however long the page is.
+
 Retained installations first choose Keep settings, Review setup, or Back up and start fresh.
 A preset records ordinary settings; it never gates capabilities by its name.
 The stable configuration ids remain `terminal`, `deterministic`, and `automations`.
@@ -65,7 +68,8 @@ Existing Project files and explicit Project automation choices remain intact.
 
 ## Keymap and optional permissions
 
-Keymap cards carry short descriptions and preset-specific warnings.
+Keymap cards carry one short description each.
+The keys a preset takes from what runs in a pane are named for the chosen preset only, folded behind one line; in the cards they were long enough to push Start working off the page.
 Customize applies the chosen preset and opens the existing Settings shortcut editor.
 Closing Settings resumes Keymap without reapplying the preset over customized bindings.
 
@@ -131,6 +135,18 @@ It uses an existing Project where available and lets users skip any action step.
 Its current step and active, deferred, or completed state persist on the daemon.
 Completion, dismissal, collapse, and hiding Getting started remain separate operations.
 
+Getting started reads "Setup paused" only until Start working.
+From then on it shows progress, whether or not the optional pages were visited, because `core_complete` and not the setup status is what says the workspace is ready.
+While it is collapsed it still offers one step, Connect your phone, until that is completed or dismissed; a phone-layout client never sees the offer.
+
+## Feedback
+
+Send feedback opens a new issue on the project's GitHub repository with a question to answer, the swe-mux version, and the kind of device it was opened from.
+A browser or phone client is asked where swe-mux runs, because its own platform does not say.
+Nothing is sent by swe-mux: the text is a URL parameter the person reads, edits, and submits on GitHub.
+It must never carry a path, a Project or session name, or terminal content.
+It is reachable from the app menu, the command palette (`feedback.open`), Settings → General, Getting started, and the last setup pages.
+
 ## Persistence and recovery
 
 `onboarding.json` stores version, revision, installation identity, current page, setup status, tour progress, task lists, section visibility, and a closed non-secret draft.
@@ -167,6 +183,7 @@ Credentials are excluded.
 - `frontend/src/ProviderSetup.tsx`, `frontend/src/SetupModelSummary.tsx`, `frontend/src/setupActivation.ts`: connection, concise model choices, and narrow activation.
 - `frontend/src/VoiceSetup.tsx`: acquisition, provider detour, and functional voice checks.
 - `frontend/src/GettingStarted.tsx`, `frontend/src/GuidedTutorial.tsx`: ongoing setup and learning.
+- `frontend/src/feedback.ts`: the prefilled GitHub issue.
 - `tests/test_onboarding.py`, `frontend/test/renderer/onboarding.spec.ts`: persistence, prerequisites, and user-flow regressions.
 
 ## Relates to

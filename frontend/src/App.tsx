@@ -38,6 +38,7 @@ import { ContinuityBanner } from './ContinuityBanner'
 import { DaemonStallBanner } from './DaemonStallBanner'
 import { RecoveryBanner } from './RecoveryBanner'
 import { UpdateBanner } from './UpdateBanner'
+import { openFeedback } from './feedback'
 import { Dropdown } from './Dropdown'
 import { agentTargetName } from './agentTargets'
 import { runDisplayName, sessionDisplayName } from './sessionNames'
@@ -6411,6 +6412,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     { id: 'help.open', get label() { return t("App.f2d7da0b55") }, category: 'view', available: true, run: () => openHelp(''), voice:{
       phrases:['open help','show help','open the help panel','how does this work','explain this app'],
     } },
+    { id: 'feedback.open', get label() { return t("feedback.send") }, category: 'view', available: true, run: () => { setMainMenuOpen(false); openFeedback() } },
     // The tour's own entry. `resetTutorial` first, because the walk is armed by the absence
     // of the completion mark - running it without clearing that leaves the next reload
     // offering it again, and completing it re-marks it either way.
@@ -9448,10 +9450,11 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
       <button class="menu-row" onClick={() => { setMainMenuOpen(false); runNamedCommand('palette.open') }}><span class="menu-row-icon" aria-hidden="true"><SearchIcon/></span><span class="menu-row-label">{t("App.0347f794d6")}</span><span class="menu-hint">{t("App.febb49b77e")}</span></button>
       <div class="context-rule"/>
       <button class="menu-row" onClick={() => runNamedCommand('settings.open')}><span class="menu-row-icon" aria-hidden="true"><CogIcon/></span><span class="menu-row-label">{t("App.74a883a037")}</span></button>
-      {/* Last row, and the only one that answers "what is any of this". It is repeated
+      {/* The only row that answers "what is any of this". It is repeated
           as a palette command and a voice phrase rather than living only here, because
           the person who needs it is the person who does not know this menu exists. */}
       <button class="menu-row" onClick={() => runNamedCommand('help.open')}><span class="menu-row-icon" aria-hidden="true"><HelpIcon/></span><span class="menu-row-label">{t("App.b79cac926e")}</span></button>
+      <button class="menu-row" onClick={() => runNamedCommand('feedback.open')}><span class="menu-row-icon" aria-hidden="true"><MailIcon/></span><span class="menu-row-label">{t("feedback.send")}</span></button>
     </div>}
 
     {sidebarOpen && <button class="sidebar-scrim" aria-label={t("App.99904db30d")} onClick={() => setSidebarOpen(false)} />}

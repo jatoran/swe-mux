@@ -225,7 +225,8 @@
     "leader d l": "drawer.moveRight",
     "leader / /": "help.open",
     "leader / t": "tutorial.start",
-    "leader / c": "configurator.open"
+    "leader / c": "configurator.open",
+    "leader / f": "feedback.open"
   },
   "description_message": "keybinding.preset.leader-tree.description"
 }

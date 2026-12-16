@@ -14,10 +14,10 @@ environment wants the CLI's own line (`claude 1.2.3 (Claude Code)`) because it i
 shown to a person and used as part of an MCP catalog's cache key. Collapsing those
 would have changed a displayed string and a cache key for no gain.
 
-Resolution goes through `which_real` and never `shutil.which`: the daemon prepends
-`~/.mux/bin` to PATH and writes a shim for every harness, so a plain `which` finds
-a shim on a machine with no CLI installed - and probing the shim would invoke the
-shim, which invokes the agent launcher.
+Resolution goes through `which_real_cli`, as a launch does, and never
+`shutil.which`: the daemon prepends `~/.mux/bin` to PATH and writes a shim for every
+harness, so a plain `which` finds a shim on a machine with no CLI installed - and
+probing the shim would invoke the shim, which invokes the agent launcher.
 """
 
 from __future__ import annotations
@@ -88,12 +88,12 @@ def probe(executable: str, *, refresh: bool = False) -> CliVersion | None:
     is a different answer from "it ran and said nothing", and the two must not be
     collapsed: the first means no such CLI is installed here.
     """
-    from .shim_paths import which_real
+    from .shim_paths import which_real_cli
 
     candidate = executable.strip()
     if not candidate:
         return None
-    resolved = which_real(candidate)
+    resolved = which_real_cli(candidate)
     if not resolved:
         return None
     now = time.monotonic()

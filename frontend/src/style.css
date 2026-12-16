@@ -6787,6 +6787,11 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .onboarding-flow>header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .onboarding-flow>header>div{display:flex;align-items:center;gap:10px;min-width:0}
 .onboarding-flow>header strong{font-size:13px}
+.onboarding-flow h2:focus{outline:none}
+.onboarding-flow>.language-picker{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;padding:8px 20px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px}
+.onboarding-flow>.language-picker label{display:flex;align-items:center;gap:8px;color:var(--text)}
+.onboarding-flow>.language-picker select{padding:5px 8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;font:inherit}
+.onboarding-flow>.language-picker p{margin:0}
 .setup-progress{display:flex;gap:12px;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px}
 .setup-progress>span:last-child{display:flex;gap:5px}
 .setup-progress i{display:block;width:32px;height:3px;background:var(--line)}
@@ -6800,12 +6805,13 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .setup-card strong{font-size:13px;display:block}
 .setup-card small{display:block;font-size:12px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
 .setup-card .setup-recommended{color:var(--accent);font-size:11px}
-.setup-card .setup-warning{color:var(--text)}
 .setup-shell-row,.setup-inline-actions,.setup-project-heading{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
 .setup-shell-row{padding:12px;border:1px solid var(--line);border-radius:6px;justify-content:space-between}
 .setup-shell-row span,.setup-project-heading span,.harness-setup .setup-hint{font-size:12px;color:var(--muted)}
 .setup-inline-actions a{font-size:12px;color:var(--accent)}
-.harness-setup .setup-step-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:22px;padding-top:14px}
+/* Stuck to the foot of the page, so the way forward is on screen however long the page is.
+   A sticky box stops at the body's padding, so the offset and margin take it past that. */
+.harness-setup .setup-step-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:22px 0 -14px;padding:14px 0;position:sticky;bottom:-14px;background:var(--panel);z-index:1}
 .harness-setup .setup-step-actions button{margin:0;min-height:36px}
 .setup-select,.setup-manual>label{display:flex;flex-direction:column;gap:6px;margin:14px 0;color:var(--text)}
 .setup-select select,.setup-manual input,.setup-search{width:100%;min-width:0;padding:10px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;font:inherit;box-sizing:border-box}
@@ -6840,7 +6846,7 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 :where(:root[data-workspace-layout="mobile"]) .setup-model-row small{text-align:left;max-width:none}
 :where(:root[data-workspace-layout="mobile"]) .setup-project-list{max-height:32dvh}
 :where(:root[data-workspace-layout="mobile"]) .setup-inline-actions button,:where(:root[data-workspace-layout="mobile"]) .setup-shell-row button{min-height:36px}
-:where(:root[data-workspace-layout="mobile"]) .setup-step-actions{position:relative}
+:where(:root[data-workspace-layout="mobile"]) .onboarding-flow>.language-picker{padding:8px 12px}
 .setup-limits input{width:90px;max-width:100%;padding:6px;background:var(--bg);color:var(--text);border:1px solid var(--line);font:inherit}
 .harness-setup .setup-fields{border:0;padding:0;margin:0;min-width:0;font:inherit}
 

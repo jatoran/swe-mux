@@ -715,6 +715,36 @@ def test_detection_uses_which_real_and_the_data_home_signal(
     assert detect_installation("codex") == HarnessInstallation(installed=True, resolved_path=None)
 
 
+def test_an_npm_codex_is_found_everywhere_a_launch_would_find_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """npm installs `codex.cmd` and the registry names `codex.exe`; both must agree.
+
+    A launch always retried the name without its suffix. Detection did not, so setup told
+    someone whose Codex worked that it needed installing, and doctor found it "at None".
+    """
+    from swe_mux import cli_version
+    from swe_mux.harness import detect_installation
+    from swe_mux.launchers import resolve_command
+
+    installed = {"codex": "C:/npm/codex.cmd"}
+    monkeypatch.setattr("swe_mux.shim_paths.which_real", lambda command: installed.get(command))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "never-run"))
+
+    found = detect_installation("codex")
+    assert found.installed
+    assert found.resolved_path == resolve_command("codex.exe") == "C:/npm/codex.cmd"
+
+    cli_version.clear_cache()
+    monkeypatch.setattr(
+        cli_version, "_run", lambda resolved: cli_version.CliVersion(resolved, 0, "0.178.0")
+    )
+    probed = cli_version.probe("codex.exe")
+    assert probed is not None
+    assert probed.executable == "C:/npm/codex.cmd"
+    cli_version.clear_cache()
+
+
 def test_enabled_backends_resolves_the_three_state_rule(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

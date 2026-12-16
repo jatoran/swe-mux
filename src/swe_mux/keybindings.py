@@ -107,6 +107,7 @@ KEYBINDING_COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("processes.all", ui_message("keybinding.command.processes.all"), "view"),
     ("preview.file", ui_message("keybinding.command.preview.file"), "view"),
     ("help.open", ui_message("keybinding.command.help.open"), "view"),
+    ("feedback.open", ui_message("keybinding.command.feedback.open"), "view"),
     ("tutorial.start", ui_message("keybinding.command.tutorial.start"), "view"),
     ("configurator.open", ui_message("keybinding.command.configurator.open"), "view"),
     ("actions.configure", ui_message("keybinding.command.actions.configure"), "view"),

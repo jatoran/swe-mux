@@ -1,0 +1,26 @@
+# Short on purpose: every extra required field is a person who closes the tab.
+# The app's own "Send feedback" opens a blank issue with the version filled in, so
+# blank issues stay enabled in config.yml.
+name: Something went wrong
+description: A step that failed, a crash, or something that does not work as it says
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what it did instead. One sentence is fine.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: swe-mux version and system
+      description: "Settings shows the version, and so does `swemux doctor`."
+      placeholder: swe-mux 0.4.4, Windows 11, phone over Tailscale
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything that helps
+      description: >-
+        A screenshot, the error text, or the output of `swemux doctor`. Issues are public, so
+        leave out keys, email addresses and private paths.

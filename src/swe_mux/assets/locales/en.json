@@ -1359,6 +1359,7 @@
   "keybinding.command.processes.all": "Open the unified process viewer",
   "keybinding.command.preview.file": "Preview the focused HTML file in a pane",
   "keybinding.command.help.open": "Open help (how swe-mux works)",
+  "keybinding.command.feedback.open": "Send feedback (opens a GitHub issue)",
   "keybinding.command.tutorial.start": "Take the guided tour",
   "keybinding.command.configurator.open": "Ask an agent about this install",
   "keybinding.command.actions.configure": "Configure Actions",
@@ -1595,5 +1596,6 @@
   "agent_authority.schedule_grant": "Schedule runs here",
   "project_files.schedule_grant_invalid": "schedule_grant must be draft or granted",
   "config.agent_schedule_budget": "must be between 0 and 1000 schedule requests per hour",
-  "schedules.rearm_expired": "This schedule has passed its end date; move or clear the end date before arming it again."
+  "schedules.rearm_expired": "This schedule has passed its end date; move or clear the end date before arming it again.",
+  "doctor.harnessWithoutCommand": "{value1} has been used on this machine, but its command was not found on PATH, so a session cannot start it."
 }

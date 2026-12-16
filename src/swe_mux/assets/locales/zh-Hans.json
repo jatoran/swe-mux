@@ -1345,6 +1345,7 @@
   "keybinding.command.fleetActivity.open": "打开全部会话活动遥测",
   "keybinding.command.preview.file": "在窗格中预览聚焦的 HTML 文件",
   "keybinding.command.help.open": "打开帮助（swe-mux 的工作原理）",
+  "keybinding.command.feedback.open": "发送反馈（打开 GitHub issue）",
   "keybinding.command.tutorial.start": "开始使用导览",
   "keybinding.command.configurator.open": "向智能体询问此安装实例",
   "keybinding.command.actions.configure": "配置操作",
@@ -1595,5 +1596,6 @@
   "agent_authority.schedule_grant": "在此安排计划运行",
   "project_files.schedule_grant_invalid": "schedule_grant 必须为 draft 或 granted",
   "config.agent_schedule_budget": "每小时计划请求次数必须介于 0 和 1000 之间",
-  "schedules.rearm_expired": "此计划已过结束日期；请先修改或清除结束日期，再重新启用。"
+  "schedules.rearm_expired": "此计划已过结束日期；请先修改或清除结束日期，再重新启用。",
+  "doctor.harnessWithoutCommand": "此计算机上使用过 {value1}，但在 PATH 中找不到它的命令，因此无法为它启动会话。"
 }

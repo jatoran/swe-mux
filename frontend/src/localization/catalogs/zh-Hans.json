@@ -8186,5 +8186,14 @@
   "QuotaAnalytics.inactiveNote": "停用期间不轮询；以下为最后一次读数。",
   "providerAccountDisplay.inactiveCount": "{count} 个停用账号{one, select, yes {} other {}}",
   "usageAnalytics.inactiveAccount": "{name}（已停用）",
-  "usageAnalytics.removedAccount": "{name}（已移除）"
+  "usageAnalytics.removedAccount": "{name}（已移除）",
+  "feedback.send": "发送反馈",
+  "feedback.prompt": "发生了什么？或者你想问什么、建议什么？",
+  "Settings.feedback": "反馈",
+  "Settings.feedbackNote": "在 GitHub 上打开一个新的公开 issue，并填好 swe-mux 版本和当前设备。在那里提交之前，不会发送任何内容。",
+  "SetupKeymap.emacsNote": "C-x 前缀和 M-x。",
+  "SetupKeymap.vimNote": "hjkl 移动，Ctrl+W 管理窗口。",
+  "SetupKeymap.takesOver": "{title} 预设会占用的按键",
+  "GettingStarted.nextStep": "下一步：{title}",
+  "GettingStarted.moreSetup": "更多设置选项"
 }

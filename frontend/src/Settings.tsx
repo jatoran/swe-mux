@@ -3,6 +3,7 @@ import { codeLabel } from './localization/codeLabels.ts'
 import { sourceText, applyLanguagePreference } from './localization/index.ts'
 import { catalogRevision, rich, t, locale as uiLocale } from './localization/index.ts'
 import { LanguagePicker } from './LanguagePicker'
+import { openFeedback } from './feedback'
 import { deviceMode, watchDeviceMode } from './deviceMode'
 import { ProviderConnectionFields, providerKeyOperation } from './ProviderSetup'
 import { ExperiencePreview } from './ExperiencePreview'
@@ -1910,6 +1911,10 @@ export function Settings({ activeUiScale, onUiScalePreview, onClose, onOpenUsage
 
           <section><h3 data-heading-message="Settings.12f2e0cbaf">{t("Settings.12f2e0cbaf")}</h3>
             <div class="settings-tutorial-reset"><div><p>{t("Settings.3d59314e38")}</p></div><button onClick={()=>requestClose('tutorial')}>{t("Settings.708bf8b65a")}</button></div>
+          </section>
+
+          <section><h3 data-heading-message="Settings.feedback">{t("Settings.feedback")}</h3>
+            <div class="settings-tutorial-reset"><div><p>{t("Settings.feedbackNote")}</p></div><button onClick={openFeedback}>{t("feedback.send")}</button></div>
           </section>
 
           {/* Config-file actions live here rather than in the footer: they act on the

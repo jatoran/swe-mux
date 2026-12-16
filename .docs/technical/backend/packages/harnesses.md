@@ -7,7 +7,7 @@ Each entry lists what the module owns, then **Not:** what it deliberately does n
 
 ## `harness.py`
 
-Declared harness identity, capability axes, derived display level, delivery etiquette, tool catalogs, hook event sets, per-machine installation detection (`detect_installation`/`detect_installations`, via `shim_paths.which_real` plus the data-home signal), and the three-state launcher filter (`enabled_backends`).
+Declared harness identity, capability axes, derived display level, delivery etiquette, tool catalogs, hook event sets, per-machine installation detection (`detect_installation`/`detect_installations`, via `shim_paths.which_real_cli` plus the data-home signal), and the three-state launcher filter (`enabled_backends`).
 
 `probe_cli_version` is the registry's *presentation* of the shared probe in `cli_version.py`: the version token, so `version_is_untested` can compare it against a tested bound, with the CLI's own first line as the fallback when nothing in the banner parses as a version, and the exit status deliberately not consulted.
 
@@ -73,6 +73,7 @@ The one resolver for "what would this host actually launch under that name", and
 - `is_mux_shim` (content marker, per-host extension gate), `path_without_shim_dirs`, and the two memoizations that keep a PATH scan off the hot enablement path.
 - `resolve_executable(command) -> ExecutableResolution`: the launchable path, or one of three *distinct* refusals - `not_found`, `mux_shim`, `windows_interop` - each with the path it refused and a `describe()` sentence naming what was searched, what was found, and what to do.
 - `which_real` is that same call with the reason dropped, so there is exactly one resolver and no second implementation to disagree with it.
+- `which_real_cli` is `which_real` for an agent CLI's configured name, retried without a stale `.exe`. Anything asking whether a CLI is installed, which version it is, or how to start it goes through it: `launchers.resolve_command`, `harness.detect_installation`, `cli_version.probe`, and `model_catalog`.
 - `combine_resolutions` ranks two attempts at one logical command (`found` > `windows_interop` > `mux_shim` > `not_found`, ties to the caller's spelling) and carries every name either attempt covered onto `also_tried`, so a message describes the whole search rather than half of it.
 
 The rule the three reasons exist to enforce: **a deliberate refusal and an absence must not be the same answer.**

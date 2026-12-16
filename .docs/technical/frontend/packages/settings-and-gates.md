@@ -248,7 +248,8 @@ Design: `../../../design/features/configurator.md`.
 `VoiceSetup.tsx` reuses acquisition panels and the ordinary capture/transcription path, and completion requires functional confirmation.
 `useSetupDraft` in `onboarding.ts` merges optimistic non-secret edits with serialized progress writes.
 `ExperiencePreview.tsx` renders the daemon-owned preset assignments in both setup and Settings.
-`GettingStarted.tsx` distinguishes task completion, dismissal, section collapse, and hiding.
+`GettingStarted.tsx` distinguishes task completion, dismissal, section collapse, and hiding, and takes `draft.core_complete` as "setup is done".
+`feedback.ts` builds the prefilled GitHub issue and opens it synchronously from the press; the version comes from `knownRunningVersion` in `updateCheck.ts`, which the update banner's own read fills, so no press waits on a request.
 `GuidedTutorial.tsx` accepts a saved step and reports progress through its host, omitting account setup after onboarding.
 `ConnectPhone.tsx` renders the same remote connection components as Settings with guided actions and user-confirmed completion.
 Design: `../../../design/features/first-run.md`.

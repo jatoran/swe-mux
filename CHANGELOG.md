@@ -15,8 +15,25 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ## [Unreleased]
 
+### Added
+
+- **Send feedback.**
+  The app menu, the command palette, Settings → General, Getting started and the end of setup open a new GitHub issue with the swe-mux version and the kind of device filled in.
+  swe-mux sends nothing itself: you read, edit and submit it on GitHub.
+
+### Changed
+
+- **The last setup page fits on one screen.**
+  The way forward stays at the foot of every setup page, the shortcut presets are short again, and the keys a preset takes over fold behind one line for the one you chose.
+  Setup opens on its question rather than on Continue later, and the language row lines up with the rest.
+- **Getting started leads to your phone.**
+  After Start working it shows how far you are instead of "Setup paused", with Connect your phone as the first suggestion.
+
 ### Fixed
 
+- **A Codex or Claude Code installed with npm is found.**
+  Setup said "Install needed" for a CLI that had never run and whose command is `codex.cmd`, although a session could start it, and `swemux doctor` found it "at None".
+  Doctor now also says so when a CLI was used here once and its command is gone.
 - **Ctrl+clicking a link in Claude Code opens it once.**
   swe-mux opened the link and Claude Code, which had been sent the same click, opened it again.
   From a phone or another computer the second copy opened on the machine running swe-mux.

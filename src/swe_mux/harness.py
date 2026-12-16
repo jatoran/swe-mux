@@ -2755,16 +2755,18 @@ def detect_installation(name: str, executable: str | None = None) -> HarnessInst
     which is what makes detection agree with what the launcher would actually run;
     it falls back to the descriptor default.
 
-    Resolution goes through ``which_real`` and never ``shutil.which``: the daemon
+    Resolution goes through ``which_real_cli`` and never ``shutil.which``: the daemon
     prepends ``~/.mux/bin`` to PATH and writes a shim for every harness, so a plain
-    ``which`` succeeds on a machine with no such CLI installed. The data-home check
+    ``which`` succeeds on a machine with no such CLI installed. It is the same call a
+    launch resolves through, npm's ``codex.cmd`` behind a configured ``codex.exe``
+    included, so a CLI that would start is never reported as missing. The data-home check
     is the second, independent signal.
     """
-    from .shim_paths import which_real
+    from .shim_paths import which_real_cli
 
     harness = HARNESSES[name]
     override = executable.strip() if executable and executable.strip() else ""
-    resolved = which_real(override or harness.executable)
+    resolved = which_real_cli(override or harness.executable)
     try:
         home_exists = harness.data_home().exists()
     except OSError:

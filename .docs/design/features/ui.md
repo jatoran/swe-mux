@@ -1410,6 +1410,7 @@ Its rules, and what each one is defending:
 ## Help
 
 The app-wide answer to "what is this", and the recovery path for the tour.
+Send feedback is the row below Help in the app menu and the command `feedback.open`; `first-run.md` (Feedback) owns what it opens.
 
 - **It is a registered command before it is a control.** `help.open` opens the index,
   `tutorial.start` runs the tour, and `help.topic.<id>` opens one topic - each with spoken

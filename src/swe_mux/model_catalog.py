@@ -15,7 +15,7 @@ refuses: a model absent from it still spawns.
 Three properties keep it honest.
 
 **The command is the harness's own** (`HarnessDescriptor.model_selection.catalog`),
-resolved through `which_real` like every other CLI probe - the daemon prepends
+resolved through `which_real_cli` like every other CLI probe - the daemon prepends
 `~/.mux/bin` to PATH and writes a shim for every harness, so a plain `which`
 finds the shim, and probing the shim invokes the agent launcher.
 
@@ -228,7 +228,7 @@ async def catalog_for(harness: str, *, refresh: bool = False) -> CatalogResult:
     caller makes at most a handful of times, and two of the three CLIs spend their
     first second reading a shared on-disk catalogue.
     """
-    from .shim_paths import which_real
+    from .shim_paths import which_real_cli
 
     name = str(harness or "").strip()
     if name not in agent_harnesses():
@@ -250,7 +250,7 @@ async def catalog_for(harness: str, *, refresh: bool = False) -> CatalogResult:
         cached = _cache.get(name)
         if not refresh and cached is not None and now - cached.at < CACHE_TTL_SECONDS:
             return cached.result
-        result = await _probe(name, catalog, command, which_real(descriptor(name).executable))
+        result = await _probe(name, catalog, command, which_real_cli(descriptor(name).executable))
         _cache[name] = _CacheEntry(now, result)
         return result
 

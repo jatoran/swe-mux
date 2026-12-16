@@ -50,9 +50,11 @@ The frontend accepts versions 1 and 2 during rolling upgrades.
 ## Detection and enablement
 
 Detection is machine state, kept out of the descriptor because a `HarnessDescriptor` is identical on every host while installation differs per machine and per configured executable.
-`detect_installation(name, executable)` resolves the harness through `shim_paths.which_real`, never `shutil.which`: the daemon prepends `~/.mux/bin` to PATH and writes a shim for every harness, so a plain `which` succeeds on a machine with no such CLI installed, and `which_real` strips those shim directories.
+`detect_installation(name, executable)` resolves the harness through `shim_paths.which_real_cli`, the same call a launch resolves through, never `shutil.which`: the daemon prepends `~/.mux/bin` to PATH and writes a shim for every harness, so a plain `which` succeeds on a machine with no such CLI installed, and `which_real` strips those shim directories.
 `installed` is the union of two independent signals: the executable resolves, or the harness `data_home()` exists.
 `resolved_path` is the real executable the launcher would run, or `null`.
+Detection, the version probe, the model catalog and a launch must resolve one configured name identically, npm's `codex.cmd` behind a configured `codex.exe` included; when only the launch retried without the suffix, setup reported a working npm Codex as missing.
+A harness present by its data home alone has no command to run, and `swemux doctor` warns about it rather than reporting it as found.
 
 Detection rides the payload only when the daemon supplies it: `GET /api/harnesses` computes `detect_installations_with_versions(config.harness_exe)` off the event loop and passes it to `public_harness_registry(installations)`, which adds `installed`, `resolved_path`, and a best-effort `cli_version` per harness.
 Every browser re-reads this endpoint with each fleet refresh, so it goes through `reused_installations_with_versions`, which reuses a detection up to `DETECTION_REUSE_SECONDS` (10s) old, keyed by the executable overrides and `PATH`.

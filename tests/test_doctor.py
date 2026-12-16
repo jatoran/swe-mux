@@ -151,6 +151,19 @@ def test_absent_optional_prerequisite_is_unavailable_optional() -> None:
     assert report["ok"] is True
 
 
+def test_a_harness_known_only_by_its_data_home_is_not_reported_as_found() -> None:
+    """It ran here once and its command is gone: "detected at None" said neither."""
+    sources = _healthy_sources()
+    sources["harnesses"]["harnesses"][0].update(resolved_path=None, cli_version=None)
+    report = doctor.build_doctor_report(**sources)
+    check = next(c for c in report["checks"] if c["id"] == f"harness.{_AGENT}")
+    assert check["status"] == "warn"
+    assert check["severity"] == "info"
+    assert "None" not in check["detail"] and "PATH" in check["detail"]
+    assert check["remedy"]
+    assert report["ok"] is True
+
+
 def test_untested_harness_version_warns_at_info_severity() -> None:
     sources = _healthy_sources()
     sources["harnesses"]["harnesses"][0]["version_untested"] = True

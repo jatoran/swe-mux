@@ -329,3 +329,18 @@ def which_real(command: str) -> str | None:
     reach them as one.
     """
     return resolve_executable(command).path
+
+
+def which_real_cli(command: str) -> str | None:
+    """:func:`which_real` for an agent CLI's configured name, stale ``.exe`` included.
+
+    The registry and older configs name ``codex.exe``, and npm installs ``codex.cmd`` on
+    Windows or a bare ``codex`` elsewhere, so the name is retried without its suffix.
+    Everything that asks whether a CLI is *there* must ask it this way, because starting
+    a session always has (``launchers.resolve_command``): a plain ``which_real`` told a
+    user whose npm Codex launched perfectly well that Codex was not installed.
+    """
+    resolved = which_real(command)
+    if resolved is None and command.casefold().endswith(".exe"):
+        resolved = which_real(command[: -len(".exe")])
+    return resolved

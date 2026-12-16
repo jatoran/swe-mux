@@ -279,6 +279,54 @@ test('retained settings, optional tour, and restoring hidden setup remain availa
   await expect(page.getByRole('region',{name:'Getting started',exact:true}).getByRole('button',{name:/^[▾▸] Getting started/})).toBeVisible()
 })
 
+test('setup opens on its heading, and the last page keeps Start working on screen', async({page})=>{
+  for(const viewport of [{width:1280,height:700},{width:390,height:664}]){
+    await page.setViewportSize(viewport)
+    await daemon(page)
+    await core(page)
+    await page.getByRole('button',{name:'Add a Project later'}).click()
+    await expect(page.getByRole('heading',{name:'Choose familiar shortcuts.'})).toBeFocused()
+    await expect(page.getByRole('button',{name:'Start working',exact:true})).toBeInViewport({ratio:1})
+  }
+  // A preset's conflicts fold behind one line, and only the chosen preset has one.
+  await expect(page.getByText('Reserves Ctrl+B.')).toHaveCount(0)
+  await page.getByRole('radio',{name:/tmux/}).check()
+  await expect(page.getByText('Reserves Ctrl+B.')).toBeHidden()
+  await page.getByText('Keys the tmux preset takes over').click()
+  await expect(page.getByText('Reserves Ctrl+B.')).toBeVisible()
+})
+
+test('finished setup reads as progress and leads to the phone', async({page})=>{
+  const app=await daemon(page)
+  await core(page)
+  await page.getByRole('button',{name:'Add a Project later'}).click()
+  const started=page.locator('.getting-started')
+  await expect(started).toContainText('Setup paused')
+  await page.getByRole('button',{name:'Start working',exact:true}).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(app.state().status).toBe('deferred')
+  await expect(started).not.toContainText('Setup paused')
+  await expect(started.getByRole('button',{name:/Next: Connect your phone/})).toBeVisible()
+  await started.getByRole('button',{name:'Dismiss Connect your phone'}).click()
+  await expect(started.getByRole('button',{name:/Connect your phone/})).toHaveCount(0)
+  expect(app.state().dismissed).toEqual(['phone'])
+})
+
+test('Send feedback opens a prefilled GitHub issue and sends nothing itself', async({page,context})=>{
+  const app=await daemon(page,{step:'finish'})
+  await context.route('https://github.com/**',route=>route.fulfill({status:200,contentType:'text/html',body:'issue form'}))
+  await page.goto('/onboarding-harness.html')
+  const opened=context.waitForEvent('page')
+  await page.getByRole('dialog').getByRole('button',{name:'Send feedback'}).click()
+  const issue=await opened
+  await issue.waitForURL('https://github.com/**')
+  const url=new URL(issue.url())
+  expect(url.origin+url.pathname).toBe('https://github.com/jatoran/swe-mux/issues/new')
+  expect([...url.searchParams.keys()]).toEqual(['body'])
+  expect(url.searchParams.get('body')).toContain('Opened from: ')
+  expect(app.writes).toHaveLength(0)
+})
+
 test('core pages and optional guides stay within the phone viewport',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await daemon(page)

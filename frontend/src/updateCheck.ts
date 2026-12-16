@@ -136,9 +136,17 @@ export function lastCheckedLabel(status: UpdateStatus | null): string | null {
   return new Date(seconds * 1000).toLocaleString(uiLocale.value)
 }
 
+let lastRunningVersion: string | null = null
+
+/** The running version as last reported, for a caller that cannot wait for a request. */
+export const knownRunningVersion = (): string | null => lastRunningVersion
+
 /** The passive read. Never reaches the network past the daemon. */
-export const fetchUpdateStatus = (): Promise<UpdateStatus> =>
-  api<UpdateStatus>('GET', '/api/update', undefined, { timeoutMs: 10_000 })
+export async function fetchUpdateStatus(): Promise<UpdateStatus> {
+  const status = await api<UpdateStatus>('GET', '/api/update', undefined, { timeoutMs: 10_000 })
+  lastRunningVersion = runningVersionLabel(status) ?? lastRunningVersion
+  return status
+}
 
 /** The explicit press. The daemon refuses this without the gesture header. */
 export async function requestUpdateCheck(): Promise<UpdateStatus> {

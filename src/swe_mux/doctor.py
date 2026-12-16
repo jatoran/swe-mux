@@ -388,7 +388,21 @@ def _harness_checks(harnesses: dict[str, Any]) -> list[dict[str, Any]]:
             installed_any = True
             version = entry.get("cli_version")
             untested = entry.get("version_untested")
-            if untested:
+            if not entry.get("resolved_path"):
+                # Present by its data home alone: the CLI ran here once and is gone, or is
+                # somewhere PATH does not reach. "Detected at None" said neither.
+                checks.append(
+                    _check(
+                        id=f"harness.{name}",
+                        category="harness",
+                        title=ui_message("doctor.e1a3551b59", value1=label),
+                        status="warn",
+                        severity="info",
+                        detail=ui_message("doctor.harnessWithoutCommand", value1=label),
+                        remedy=f"Install the {label} CLI, or set its path in Settings.",
+                    )
+                )
+            elif untested:
                 checks.append(
                     _check(
                         id=f"harness.{name}",

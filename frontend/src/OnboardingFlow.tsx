@@ -1,5 +1,6 @@
 import { rich, t } from './localization/index.ts'
 import { LanguagePicker } from './LanguagePicker'
+import { openFeedback } from './feedback'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useModalFocus } from './modalFocus'
 import { api } from './api'
@@ -37,7 +38,17 @@ export function OnboardingFlow({state,save,onTour,onLaunch,onDone,onCustomizeKey
   const go=async(step:SetupStep)=>{await flush();await save({step,status:'active'});setError('')}
   const defer=async()=>{await flush();await save({status:'deferred'});onDone()}
   useModalFocus(dialog,()=>{if(!locked)void perform(defer)},state.step!=='phone','onboarding')
-  useEffect(()=>{dialog.current?.querySelector<HTMLElement>('h2')?.focus()},[state.step])
+  useEffect(()=>{
+    // The page's heading, so a keyboard starts at its first choice. A frame later than
+    // `useModalFocus`, whose own frame lands on the first control, "Continue later".
+    const frame=requestAnimationFrame(()=>{
+      const heading=dialog.current?.querySelector<HTMLElement>('h2')
+      if(!heading)return
+      heading.tabIndex=-1
+      heading.focus({preventScroll:true})
+    })
+    return()=>cancelAnimationFrame(frame)
+  },[state.step])
   const noteRestart=(result:{restart_required?:string[]})=>{if(result.restart_required?.length)setNotice(t("OnboardingFlow.e527ae4d7f"))}
   const chooseExperience=async()=>{
     await flush()
@@ -107,8 +118,8 @@ export function OnboardingFlow({state,save,onTour,onLaunch,onDone,onCustomizeKey
       {state.step==='provider' && <ProviderSetup savedDraft={draft.provider} onDraft={provider=>update({provider})} onBusy={setChildBusy} onReady={async()=>{await flush();await completeSetupModels(currentState.current,save);await go(draft.provider_return==='voice'?'voice':'extras');onDone()}} onLater={async()=>{await go(draft.provider_return==='voice'?'voice':'extras');onDone()}}/>}
       {state.step==='voice' && <VoiceSetup embedded providerDraft={draft.provider} onProviderDraft={provider=>update({provider})} draft={draft.voice} onDraft={voice=>update({voice})} onBusy={setChildBusy} onClose={()=>void perform(()=>go('extras'))} onComplete={async()=>{await flush();await save(current=>({completed:[...new Set([...current.completed,'voice'])],step:'extras'}));onDone()}}/>}
       {state.step==='desktop' && <DesktopSetup onContinue={async(done)=>{await save(current=>({step:'extras',completed:done?[...new Set([...current.completed,'desktop'])]:current.completed}));onDone()}}/>}
-      {state.step==='extras' && <section><h2 data-heading-message="OnboardingFlow.e1116677c0">{t("OnboardingFlow.e1116677c0")}</h2><p class="setup-lede">{t("OnboardingFlow.866b157a68")}</p><div class="setup-cards">{([{id:'voice',get title() { return t("OnboardingFlow.87bf2bc085") },get note() { return t("OnboardingFlow.ec714d66cc") }},{id:'desktop',get title() { return t("OnboardingFlow.9bd88f2485") },get note() { return t("OnboardingFlow.7dd49fc165") }},{id:'phone',get title() { return t("OnboardingFlow.63dceb8800") },get note() { return t("OnboardingFlow.963724a5ed") }}] as const).map(item=><button class="setup-card" key={item.id} disabled={locked} onClick={()=>void perform(()=>go(item.id))}><span><strong>{item.title}</strong><small>{item.note}</small><small>{state.completed.includes(item.id) ? t("OnboardingFlow.0c19dea64c") : t("OnboardingFlow.ab61723e9b")}</small></span></button>)}</div>{draft.model_features_pending && <p class="setup-hint">{rich("OnboardingFlow.af2ed2472a", { value1: <button onClick={()=>void perform(async()=>{update({provider_return:'extras'});await go('provider')})}>{t("OnboardingFlow.28bc47218d")}</button> })}</p>}<footer class="setup-step-actions"><button disabled={locked} onClick={()=>void perform(()=>leave({tour:true}))}>{t("OnboardingFlow.e2c028ba36")}</button><button class="primary" disabled={locked} onClick={()=>void perform(()=>leave({launch:true}))}>{t("OnboardingFlow.597bf9ec78")}</button></footer></section>}
-      {(state.step==='finish'||state.step==='complete') && <section><h2 data-heading-message="OnboardingFlow.272c31f99e">{t("OnboardingFlow.272c31f99e")}</h2><p class="setup-lede">{t("OnboardingFlow.11cee33310")}</p><div class="setup-inline-actions"><button class="primary" disabled={locked} onClick={()=>void perform(()=>leave({launch:true}))}>{t("OnboardingFlow.597bf9ec78")}</button><button disabled={locked} onClick={()=>void perform(()=>leave({tour:true}))}>{t("OnboardingFlow.e2c028ba36")}</button><button disabled={locked} onClick={()=>void perform(()=>leave())}>{t("OnboardingFlow.f253576d61")}</button></div></section>}
+      {state.step==='extras' && <section><h2 data-heading-message="OnboardingFlow.e1116677c0">{t("OnboardingFlow.e1116677c0")}</h2><p class="setup-lede">{t("OnboardingFlow.866b157a68")}</p><div class="setup-cards">{([{id:'voice',get title() { return t("OnboardingFlow.87bf2bc085") },get note() { return t("OnboardingFlow.ec714d66cc") }},{id:'desktop',get title() { return t("OnboardingFlow.9bd88f2485") },get note() { return t("OnboardingFlow.7dd49fc165") }},{id:'phone',get title() { return t("OnboardingFlow.63dceb8800") },get note() { return t("OnboardingFlow.963724a5ed") }}] as const).map(item=><button class="setup-card" key={item.id} disabled={locked} onClick={()=>void perform(()=>go(item.id))}><span><strong>{item.title}</strong><small>{item.note}</small><small>{state.completed.includes(item.id) ? t("OnboardingFlow.0c19dea64c") : t("OnboardingFlow.ab61723e9b")}</small></span></button>)}</div>{draft.model_features_pending && <p class="setup-hint">{rich("OnboardingFlow.af2ed2472a", { value1: <button onClick={()=>void perform(async()=>{update({provider_return:'extras'});await go('provider')})}>{t("OnboardingFlow.28bc47218d")}</button> })}</p>}<footer class="setup-step-actions"><button disabled={locked} onClick={()=>void perform(()=>leave({tour:true}))}>{t("OnboardingFlow.e2c028ba36")}</button><button class="primary" disabled={locked} onClick={()=>void perform(()=>leave({launch:true}))}>{t("OnboardingFlow.597bf9ec78")}</button></footer><button class="link" onClick={openFeedback}>{t("feedback.send")}</button></section>}
+      {(state.step==='finish'||state.step==='complete') && <section><h2 data-heading-message="OnboardingFlow.272c31f99e">{t("OnboardingFlow.272c31f99e")}</h2><p class="setup-lede">{t("OnboardingFlow.11cee33310")}</p><div class="setup-inline-actions"><button class="primary" disabled={locked} onClick={()=>void perform(()=>leave({launch:true}))}>{t("OnboardingFlow.597bf9ec78")}</button><button disabled={locked} onClick={()=>void perform(()=>leave({tour:true}))}>{t("OnboardingFlow.e2c028ba36")}</button><button disabled={locked} onClick={()=>void perform(()=>leave())}>{t("OnboardingFlow.f253576d61")}</button></div><button class="link" onClick={openFeedback}>{t("feedback.send")}</button></section>}
       {state.backup && <p class="setup-hint">{rich("OnboardingFlow.787dbd4132", { value1: <code>{state.backup}</code> })}</p>}
       {notice && <p class="setup-hint" role="status">{notice}</p>}
       {(error||draftError) && <p role="alert">{error || draftError}</p>}
