@@ -750,6 +750,22 @@ async def test_client_diagnostic_persists_allowlisted_repairs_rate_limited() -> 
             "multiline": True,
             "targetTag": "TEXTAREA",
         }
+
+        # A Ctrl+click the pane opened itself and kept from the application. It is the
+        # one press a pane deliberately does not deliver, so it has to leave a trace.
+        await ws.send_json(
+            {
+                "type": "client_diagnostic",
+                "phase": "terminal_link_press_withheld",
+                "detail": {"backend": "claude", "mouseTracking": "any"},
+            }
+        )
+        withheld_event = await _next_event_of(events, "terminal_input_diagnostic")
+        assert withheld_event.payload["phase"] == "terminal_link_press_withheld"
+        assert json.loads(withheld_event.payload["detail"]) == {
+            "backend": "claude",
+            "mouseTracking": "any",
+        }
         await ws.close()
 
 

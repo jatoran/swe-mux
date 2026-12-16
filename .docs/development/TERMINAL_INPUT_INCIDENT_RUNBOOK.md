@@ -78,6 +78,9 @@ Related events:
 - `terminal_paste_unclaimed`: a native text paste reached xterm's own textarea handler, so the pane's capture-phase claim was bypassed and the payload went out with whatever xterm's mode mirror decided.
   Content-free (length, mode, multiline flag, target tag).
   This is the one event that separates "Ctrl+V went out wrong" from "Ctrl+V behaved exactly like the button": the trace fires from `onData`, downstream of both, and cannot see which DOM listener produced the bytes.
+- `terminal_input_diagnostic` with phase `terminal_link_press_withheld`: a Ctrl or Cmd press on a link the pane opened itself, kept from an application holding the mouse.
+  Content-free (backend, mouse mode).
+  A link that opened twice without this event means the press reached the application, so look at whether xterm considered the pointer to be on a link.
 
 ## Adjudication
 

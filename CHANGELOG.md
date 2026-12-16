@@ -15,6 +15,12 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ## [Unreleased]
 
+### Fixed
+
+- **Ctrl+clicking a link in Claude Code opens it once.**
+  swe-mux opened the link and Claude Code, which had been sent the same click, opened it again.
+  From a phone or another computer the second copy opened on the machine running swe-mux.
+
 ## [0.4.4] - 2026-12-08
 
 ### Changed

@@ -68,6 +68,7 @@ import { registerRailClearance, remeasureRailClearance } from './railClearance'
 import { canHover, currentProfile, currentRailBlob, loadRailConfig, loadResolvedRail, saveRailBlob } from './deviceSettings'
 import { APP_TAIL_KEY, VIEWPORT_MEASURE_RETRY_FRAMES, VIEWPORT_SETTLE_MS, appOffTailByDistance, appOwnsTail, attachRegistersViewport, createSurfaceRepairScheduler, createViewportScheduler, effectiveViewportCost, inputResetsAppTail, redrawVisibleTerminal, reflowVisibleTerminalRenderer, restoreTerminalScrollAnchor, scrollTerminalToTail, terminalHostIsVisible, terminalRowsAboveTail, terminalSurface, terminalSurfaceChanged, terminalWidthPolicyFontSize, trackAppTailDistance, claudeHostMaxWidth, claudeWidthCap, claudeWidthCapClamping, type SurfaceRepairScheduler, type TerminalSurface } from './terminalViewport'
 import { createWheelPacer, isWheelReportBurst } from './terminalWheelPacing'
+import { LINK_PRESS_WITHHELD_PHASE, withholdLinkPress } from './terminalLinkPress'
 import { terminalRenderControl } from './terminalRenderPause'
 import { adoptsOwnGeometryOnReveal, geometryMatchesFit, letterboxFontSize } from './terminalLetterbox'
 import { scaledFontSize } from './uiScale'
@@ -1030,13 +1031,18 @@ function TerminalPaneImpl({ session, onState, onStartupTiming, startupOrigin, br
       }
       window.open(uri,'_blank','noopener,noreferrer')
     }
-    term.loadAddon(new WebLinksAddon(openUri))
+    // Whether the pointer is on a link xterm would activate, kept by xterm itself: both
+    // callbacks fire as its current link changes, including when a repaint removes it.
+    let pointerOverLink=false
+    const enterLink=()=>{pointerOverLink=true}
+    const leaveLink=()=>{pointerOverLink=false}
+    term.loadAddon(new WebLinksAddon(openUri,{hover:enterLink,leave:leaveLink}))
     // WebLinksAddon only matches URLs that appear as literal text. An OSC 8
     // hyperlink carries its destination out of band and renders as a label, so a
     // loopback server announced that way had no clickable route to a Preview at
     // all — which is exactly how a Codex TUI renders `[label](http://127.0.0.1:…)`.
     // Both link kinds now resolve through the same handler.
-    term.options.linkHandler={activate:openUri}
+    term.options.linkHandler={activate:openUri,hover:enterLink,leave:leaveLink}
     term.loadAddon(new ClipboardAddon(undefined,new ResilientClipboardProvider(
       prepareClipboardFallback,
       reportError,
@@ -1302,7 +1308,9 @@ function TerminalPaneImpl({ session, onState, onStartupTiming, startupOrigin, br
       diagnoseRender?.(phase, detail)
       if (socket?.readyState !== WebSocket.OPEN) return
       const now = performance.now()
-      if (now - (lastInputDiagnosticReportAt.get(phase) ?? 0) < 1000) return
+      // Never reported is not "reported at time zero": `now` counts from page load, so a
+      // zero default dropped every first report in the page's opening second.
+      if (now - (lastInputDiagnosticReportAt.get(phase) ?? -Infinity) < 1000) return
       lastInputDiagnosticReportAt.set(phase, now)
       socket.send(JSON.stringify({
         type: 'client_diagnostic',
@@ -3561,6 +3569,23 @@ function TerminalPaneImpl({ session, onState, onStartupTiming, startupOrigin, br
     }
     host.current.addEventListener('pointerdown', pointerClaim)
     host.current.addEventListener('mousedown',mobileMouseClaim,true)
+    // On xterm's screen element: its link handler listens there and its mouse reporting on
+    // the parent, so stopping the press here keeps the link and drops the report. The
+    // release goes with it, because xterm only listens for one after reporting a press.
+    const withholdLinkPressReport=(event:MouseEvent)=>{
+      if(!withholdLinkPress(event,{
+        overLink:pointerOverLink,
+        applicationHoldsMouse:term.modes.mouseTrackingMode!=='none',
+      }))return
+      event.preventDefault();event.stopPropagation()
+      term.focus()
+      reportInputDiagnostic(LINK_PRESS_WITHHELD_PHASE,{
+        backend:backendRef.current,
+        mouseTracking:term.modes.mouseTrackingMode,
+      })
+    }
+    term.element?.querySelector<HTMLElement>('.xterm-screen')
+      ?.addEventListener('mousedown',withholdLinkPressReport)
     host.current.addEventListener('keydown', terminalKeyCapture, true)
     host.current.addEventListener('beforeinput', terminalBeforeInputCapture, true)
     window.addEventListener('pointermove', pointerMove)

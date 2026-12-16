@@ -14,6 +14,10 @@ import '../../src/style.css'
  * daemon (same-origin `/pty/`) - and answered the way that process is told to answer:
  * serve it, close it with a code, or never open at all. A served socket replays one
  * line naming who served it, so a spec can read off the screen which process it reached.
+ *
+ * `terminal-link-click.spec.ts` drives the same pane as an application would: `__feed`
+ * writes live output, `__inputs` reads back what the pane sent the child, and `__opened`
+ * lists what it asked the browser to open.
  */
 
 type Kind = 'gateway' | 'daemon'
@@ -26,6 +30,9 @@ const SESSION_ID = 'transport-session'
 const behaviors: { gateway: Behavior; daemon: Behavior } = { gateway: 'serve', daemon: 'serve' }
 const sockets: Record[] = []
 const live = new Set<ScriptedSocket>()
+const inputs: string[] = []
+const opened: string[] = []
+const diagnostics: string[] = []
 
 const kindOf = (url: string): Kind => {
   const parsed = new URL(url)
@@ -89,8 +96,10 @@ class ScriptedSocket {
 
   send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
     if (this.readyState !== 1 || typeof data !== 'string') return
-    let frame: { type?: string; cols?: number; rows?: number }
+    let frame: { type?: string; cols?: number; rows?: number; data?: string; phase?: string }
     try { frame = JSON.parse(data) } catch { return }
+    if (frame.type === 'input') inputs.push(String(frame.data))
+    if (frame.type === 'client_diagnostic') diagnostics.push(String(frame.phase))
     if (frame.type === 'attach_ready') {
       this.json({ type: 'geometry', cols: Number(frame.cols) || 80, rows: Number(frame.rows) || 24 })
       this.json({ type: 'input_owner', active: true, epoch: 1 })
@@ -104,7 +113,7 @@ class ScriptedSocket {
     this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(frame) }))
   }
 
-  private bytes(text: string): void {
+  bytes(text: string): void {
     const encoded = encoder.encode(text)
     this.onmessage?.(new MessageEvent('message', {
       data: encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength),
@@ -134,12 +143,15 @@ class ScriptedSocket {
 
 window.WebSocket = ScriptedSocket as unknown as typeof WebSocket
 
+window.open = (url?: string | URL) => { opened.push(String(url)); return null }
+
 // Every request answers an empty object; `/api/health` answers whatever transport the
 // spec says the daemon would report, which is how a 4012 learns where the gateway is.
 let healthTransport: object | null = null
 window.fetch = async (input: RequestInfo | URL) => {
   const url = String(input instanceof Request ? input.url : input)
-  const body = url.includes('/api/health') ? { ok: true, terminal_transport: healthTransport } : {}
+  const body = url.includes('/api/health') ? { ok: true, terminal_transport: healthTransport }
+    : url.includes('/api/plugins/link-handlers') ? [] : {}
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 }
 
@@ -167,6 +179,10 @@ Object.assign(globalThis, {
   __setBehavior: (kind: Kind, behavior: Behavior) => { behaviors[kind] = behavior },
   __setHealthTransport: (value: object | null) => { healthTransport = value },
   __closeLive: (code: number) => { for (const socket of [...live]) socket.serverClose(code) },
+  __feed: (text: string) => { for (const socket of [...live]) socket.bytes(text) },
+  __inputs: () => [...inputs],
+  __opened: () => [...opened],
+  __diagnostics: () => [...diagnostics],
   __screen: () => document.querySelector('.xterm-rows')?.textContent ?? '',
 })
 

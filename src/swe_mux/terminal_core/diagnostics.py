@@ -48,6 +48,11 @@ CLIENT_INPUT_DIAGNOSTIC_PHASES = frozenset(
         # produced the bytes, so this is the only thing that can distinguish the two.
         # Content-free - a length and two booleans - hence its place among these phases.
         "terminal_paste_unclaimed",
+        # A Ctrl/Cmd press on a link the pane opens itself, kept from an application that
+        # holds the mouse and would open the same link again. Recorded because it is the
+        # one click a pane deliberately does not deliver: 'my Ctrl+click did nothing' and
+        # 'it opened twice' are told apart by whether this fired. Carries no URL.
+        "terminal_link_press_withheld",
     }
 )
 

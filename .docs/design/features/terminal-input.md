@@ -85,6 +85,22 @@ If the movement crosses the target it switches to single-key precision; popup he
 The operation stops on user input, selection, resize, replay, ownership loss, buffer changes, hidden panes, missing progress, or a changed composer.
 The hidden mobile textarea is not used as a document mirror: it remains an end-pinned IME delta bridge and cannot represent the agent's whole draft.
 
+### Pressing a link
+
+A Ctrl or Cmd press on a link opens it once, in the browser the person is using, and is not reported to the application.
+
+xterm answers one press twice: its link handler opens the URL, and an application holding the mouse is sent the same press.
+Claude Code's fullscreen renderer opens a Ctrl+clicked URL itself unless the terminal answers XTVERSION as `xterm.js`, which xterm.js 6.0 does not, so every such link opened twice.
+`withholdLinkPress` decides, and the pane stops the press on xterm's screen element, below the element that reports it; the release is never reported either, because xterm only listens for one after reporting a press.
+
+- **The pane wins, not the application.**
+  The application runs on the daemon's host, so its copy of the link opens there even when the click came from a phone or another computer, and only the pane routes a link to a plugin or a Preview.
+- **Only a press the pane will act on is withheld.**
+  xterm refuses hyperlinks that are not HTTP(S), so a Ctrl+click on a `file://` link still reaches Claude, which opens it in the file manager.
+- **A plain press on a link is still reported**, because it can be the start of the application's own drag selection.
+  Shift is left alone too: it is xterm's gesture for selecting over an application that holds the mouse.
+- Each withheld press is recorded as a `terminal_input_diagnostic` with phase `terminal_link_press_withheld`, the backend and the mouse mode, and no URL.
+
 ### Wheel scroll to an application-owned viewport
 
 When the application holds the mouse, a scroll gesture becomes a run of SGR scroll reports, and each report is a full repaint by the CLI (~2-20 KB of output).
@@ -531,6 +547,8 @@ None user-facing.
 - Client ownership model (pure): `frontend/src/inputOwnership.ts`
 - Letterbox math and the reveal-adoption rule (pure): `frontend/src/terminalLetterbox.ts`
 - Wheel-report pacing to an application-owned viewport (pure): `frontend/src/terminalWheelPacing.ts`
+- Which link presses are kept from the application (pure): `frontend/src/terminalLinkPress.ts`;
+  the real-browser proof: `frontend/test/renderer/terminal-link-click.spec.ts`
 - Viewport pass scheduling and the resize-sending cost charge (pure): `frontend/src/terminalViewport.ts`
 - Socket, DOM, take-over strip: `frontend/src/TerminalPane.tsx`
 - Mouse-mode tap routing, the per-harness caret resolver registry, and steering math (pure): `frontend/src/terminalCaretPlacement.ts`
