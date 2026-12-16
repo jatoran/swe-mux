@@ -149,6 +149,49 @@ def test_a_banner_with_no_parseable_version_falls_back_to_its_first_line(
     assert harness.probe_cli_version("claude") == "nightly build"
 
 
+# What each CLI printed on 2026-12-16, and the one that was misread that day: Codex warns
+# about a missing CODEX_HOME before its version, and the folder's name had a version in it.
+CODEX_WARNING = (
+    'WARNING: proceeding, even though we could not create PATH aliases: CODEX_HOME points to '
+    '"D:\\testpypi-0.4.5\\home\\.codex", but that path does not exist\ncodex-cli 0.178.0'
+)
+
+
+@pytest.mark.parametrize(
+    ("output", "token", "line"),
+    [
+        ("2.1.349 (Claude Code)", "2.1.349", "2.1.349 (Claude Code)"),
+        ("codex-cli 0.178.0", "0.178.0", "codex-cli 0.178.0"),
+        ("omp/18.1.16", "18.1.16", "omp/18.1.16"),
+        ("0.84.1", "0.84.1", "0.84.1"),
+        ("v1.2.3 (build 77)", "1.2.3", "v1.2.3 (build 77)"),
+        (CODEX_WARNING, "0.178.0", "codex-cli 0.178.0"),
+        ("Note: Node 18.20 is deprecated\nopencode 1.18.18", "1.18.18", "opencode 1.18.18"),
+        ("installed under C:/tools/1.2.3/bin\ntool 4.5.6", "4.5.6", "tool 4.5.6"),
+        ("build 20261216", "20261216", "build 20261216"),
+    ],
+)
+def test_the_version_is_the_one_the_cli_printed_about_itself(
+    output: str, token: str, line: str
+) -> None:
+    result = cli_version.CliVersion("C:/bin/cli.exe", 0, output)
+    assert result.token == token
+    assert result.version_line == line
+
+
+def test_a_warning_never_becomes_the_inventory_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The inventory shows a person the CLI's own line, and caches on it."""
+    monkeypatch.setattr(
+        "swe_mux.shim_paths.which_real",
+        lambda command: "C:/npm/codex.cmd" if "codex" in command.casefold() else None,
+    )
+    monkeypatch.setattr(
+        cli_version, "_run", lambda resolved: cli_version.CliVersion(resolved, 0, CODEX_WARNING)
+    )
+    assert harness.probe_cli_version("codex") == "0.178.0"
+    assert agent_environment.probe_cli_version("codex", "C:/npm/codex.cmd") == "codex-cli 0.178.0"
+
+
 def test_the_inventory_refuses_a_binary_the_session_did_not_call_its_harness(
     probed: list[str],
 ) -> None:

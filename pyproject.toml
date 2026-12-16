@@ -15,11 +15,10 @@ requires-python = ">=3.12"
 # The operating-system entries are the honest half. Windows is the proving
 # platform - it is where the frozen desktop app ships, where ConPTY is the PTY
 # backend, and where the full CI gate runs. Linux runs the daemon and the suite
-# from source on the POSIX seam, so it is claimed. macOS is implemented,
-# typechecked, and now exercised - its leg runs the whole suite and the install
-# smoke - but that leg is `continue-on-error`, so it is not *required* to pass
-# and the classifier stays off: a claim an installer can check has to rest on a
-# check that can fail the build. `Operating System :: OS Independent` would be
+# from source on the POSIX seam, so it is claimed. macOS is claimed on the same
+# grounds since 0.4.5: its leg runs the whole suite, the install smoke and the
+# live daemon tier, and it is required - a claim an installer can check has to
+# rest on a check that can fail the build, and that one can. `Operating System :: OS Independent` would be
 # false about all three, which is a different point and still holds: the wheel
 # is pure Python and installs anywhere, while the product is not equally proven
 # anywhere.
@@ -36,6 +35,7 @@ classifiers = [
   "Environment :: Console",
   "Environment :: Web Environment",
   "Intended Audience :: Developers",
+  "Operating System :: MacOS",
   "Operating System :: Microsoft :: Windows",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",

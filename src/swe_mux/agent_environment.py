@@ -508,7 +508,7 @@ def probe_cli_version(backend: str, executable: str, *, refresh: bool = False) -
     result = probe(executable, refresh=refresh)
     if result is None or result.exit_code != 0:
         return None
-    return result.first_line[:120] or None
+    return result.version_line[:120] or None
 
 
 def _config_sources(backend: Backend, cwd: Path, args: list[str]) -> list[ConfigSource]:

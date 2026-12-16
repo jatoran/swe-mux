@@ -45,7 +45,15 @@ CACHE_TTL_SECONDS = 300.0
 #: A CLI banner, not a document. Anything past this is not a version string.
 MAX_OUTPUT_CHARS = 4096
 
-_VERSION_TOKEN = re.compile(r"\d+(?:\.\d+)*")
+#: A version as a CLI prints one: dotted numbers, optionally after a `v`, standing alone
+#: rather than inside a word or a path segment - `codex-cli 0.178.0`, `omp/18.1.16` and
+#: `2.1.349 (Claude Code)` qualify, `testpypi-0.4.5\home` in a warning does not.
+_VERSION_TOKEN = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+)+)(?![\w./\\])")
+#: The undotted fallback, for a CLI that prints a bare build number and nothing else.
+_ANY_NUMBER = re.compile(r"\d+(?:\.\d+)*")
+#: A line a CLI writes about its surroundings rather than about itself. Codex prints one
+#: before its version when `CODEX_HOME` names a folder that does not exist.
+_DIAGNOSTIC_LINE = re.compile(r"\s*\[?(?:warn(?:ing)?|err(?:or)?|note|notice|deprecat\w*)\b", re.I)
 
 _lock = threading.Lock()
 _cache: dict[str, tuple[float, CliVersion]] = {}
@@ -68,11 +76,40 @@ class CliVersion:
     def first_line(self) -> str:
         return self.output.splitlines()[0].strip() if self.output else ""
 
+    def _lines(self) -> list[str]:
+        """Every non-empty line, the CLI's own ahead of its warnings and errors."""
+        lines = [line.strip() for line in self.output.splitlines() if line.strip()]
+        return [line for line in lines if not _DIAGNOSTIC_LINE.match(line)] + [
+            line for line in lines if _DIAGNOSTIC_LINE.match(line)
+        ]
+
+    def _version(self) -> tuple[str, str] | None:
+        for pattern, group in ((_VERSION_TOKEN, 1), (_ANY_NUMBER, 0)):
+            for line in self._lines():
+                match = pattern.search(line)
+                if match:
+                    return match.group(group), line
+        return None
+
     @property
     def token(self) -> str | None:
-        """The `1.2.3` inside the banner, if there is one."""
-        match = _VERSION_TOKEN.search(self.output)
-        return match.group() if match else None
+        """The `1.2.3` the CLI printed about itself, if there is one.
+
+        Not simply the first number in the output: a warning printed ahead of the version
+        can carry one of its own, and a path such as `testpypi-0.4.5\\home` was once
+        reported as Codex's version.
+        """
+        found = self._version()
+        return found[0] if found else None
+
+    @property
+    def version_line(self) -> str:
+        """The line the version is on, or the CLI's first line of its own when none is."""
+        found = self._version()
+        if found:
+            return found[1]
+        lines = self._lines()
+        return lines[0] if lines else ""
 
 
 def clear_cache() -> None:

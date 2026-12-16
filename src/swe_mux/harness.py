@@ -2734,8 +2734,8 @@ def probe_cli_version(name: str, executable: str | None = None) -> str | None:
     The probe itself is `cli_version.py`, shared with the agent-environment
     inventory. What stays here is the shape the registry wants: the version *token*,
     because :func:`version_is_untested` compares it against a tested bound, with the
-    CLI's own first line as the fallback when nothing in the banner parses as a
-    version. The exit status is deliberately not consulted - a CLI that prints its
+    CLI's own version line as the fallback when nothing in the banner parses
+    as a version. The exit status is deliberately not consulted - a CLI that prints its
     version and exits nonzero has still told us its version.
     """
     from .cli_version import probe
@@ -2745,7 +2745,7 @@ def probe_cli_version(name: str, executable: str | None = None) -> str | None:
     result = probe(override or harness.executable)
     if result is None:
         return None
-    return result.token or (result.first_line or None)
+    return result.token or (result.version_line or None)
 
 
 def detect_installation(name: str, executable: str | None = None) -> HarnessInstallation:

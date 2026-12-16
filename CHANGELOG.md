@@ -15,6 +15,13 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ## [Unreleased]
 
+### Fixed
+
+- **An agent CLI's version is read from its own version line.**
+  A warning printed ahead of the version could carry a number of its own, and doctor and the agent inventory then showed that number: Codex, warning about a missing folder named `testpypi-0.4.5`, was reported as Codex 0.4.5.
+- **PyPI lists macOS.**
+  macOS has run the full test suite as a required check for some time, and the package page now says it runs there.
+
 ## [0.4.5] - 2026-12-16
 
 ### Added

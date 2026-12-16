@@ -111,6 +111,7 @@ A failure to *resume* a suspended child raises after releasing the job, which en
 ## `cli_version.py`
 
 One `<cli> --version` probe: `which_real_cli` resolution, one subprocess per resolved executable per TTL, and a `CliVersion` carrying the exit code and the merged banner with no judgement about what it means.
+`CliVersion.token` and `version_line` read the version from the CLI's own lines before any warning or error line, and only as a standalone dotted number, never one inside a word or a path segment: Codex warns about a missing `CODEX_HOME` before printing its version, and the first number in that warning was once reported as its version.
 
 The two former implementations disagreed on timeout (6 s against 2 s), TTL (5 minutes against an hour), and resolution (`which_real` against none), so one binary could be probed twice in a request and answer differently.
 What deliberately stays with each caller is the *presentation*: `harness.probe_cli_version` returns the version token, because `version_is_untested` compares it against a tested bound; `agent_environment.probe_cli_version` returns the CLI's own line and requires a zero exit, because it is shown to a person and used as part of an MCP catalog's cache key.

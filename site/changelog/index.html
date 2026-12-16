@@ -1114,7 +1114,17 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <h2><a href="https://github.com/jatoran/swe-mux/compare/v0.4.5...HEAD">Unreleased</a></h2>
         <span class="fill"></span>
       </div>
-      <p class="prose">Nothing yet.</p>
+      <div class="relgroups">
+        <div><span class="k">Fixed</span> <span class="sep">2 entries</span></div>
+      </div>
+      <details class="relmore">
+        <summary>all 2 entries</summary>
+        <div class="changetype">Fixed</div>
+        <ul class="bullets">
+          <li><span><b>An agent CLI's version is read from its own version line.</b> A warning printed ahead of the version could carry a number of its own, and doctor and the agent inventory then showed that number: Codex, warning about a missing folder named <code>testpypi-0.4.5</code>, was reported as Codex 0.4.5.</span></li>
+          <li><span><b>PyPI lists macOS.</b> macOS has run the full test suite as a required check for some time, and the package page now says it runs there.</span></li>
+        </ul>
+      </details>
     </div>
     <div class="rel">
       <div class="relhead">
