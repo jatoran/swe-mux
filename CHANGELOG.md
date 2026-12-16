@@ -15,6 +15,8 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-16
+
 ### Added
 
 - **Send feedback.**
@@ -32,7 +34,7 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 ### Fixed
 
 - **A Codex or Claude Code installed with npm is found.**
-  Setup said "Install needed" for a CLI that had never run and whose command is `codex.cmd`, although a session could start it, and `swemux doctor` found it "at None".
+  Setup said "Install needed" for a CLI that had never run and whose command is `codex.cmd` or `claude.cmd`, although a session could start it, and `swemux doctor` found it "at None".
   Doctor now also says so when a CLI was used here once and its command is gone.
 - **Ctrl+clicking a link in Claude Code opens it once.**
   swe-mux opened the link and Claude Code, which had been sent the same click, opened it again.
@@ -1363,7 +1365,8 @@ macOS is implemented and typechecked but has never been executed.
   resolved dependency closure that runs in the test suite, and a payload check over the built
   desktop bundle. No GPL or AGPL code ships; the two LGPL libraries ship as replaceable source.
 
-[Unreleased]: https://github.com/jatoran/swe-mux/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/jatoran/swe-mux/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.5
 [0.4.4]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.4
 [0.4.3]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.3
 [0.4.2]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.2
