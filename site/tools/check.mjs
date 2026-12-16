@@ -568,10 +568,10 @@ await p.goto(url(PAGES[0]), { waitUntil: 'networkidle' })
 // per-method set a weak assertion on its own, which is why the two below it are
 // the ones carrying weight now.
 const EXPECT = {
-  uv: ['windows', 'linux'],
-  pipx: ['windows', 'linux'],
-  pip: ['windows', 'linux'],
-  source: ['windows', 'linux'],
+  uv: ['windows', 'linux', 'macos'],
+  pipx: ['windows', 'linux', 'macos'],
+  pip: ['windows', 'linux', 'macos'],
+  source: ['windows', 'linux', 'macos'],
   // The one method that is not a command you paste: it opens the releases page,
   // and it is the only entry carrying a qualifier.
   installer: ['windows'],
@@ -609,19 +609,19 @@ for (const [method, os] of Object.entries(EXPECT)) {
   lastCmd = r.cmd
 }
 
-// macOS is deliberately not shown in this callout as of 2026-08-30. The wheel does
-// install there and CI smokes it every push, so the light is *understating* a
-// platform that works - that is an accepted editorial call, not an oversight, and
-// it is asserted here so it stays a decision rather than becoming a drift. If
-// macOS is ever restored to the callout it must come back lit and qualified
-// together: lit alone overstates a leg that is still `continue-on-error`, and
-// qualified alone understates one that genuinely installs. README.md and
-// `docs/` remain the place the platform claim is made in full.
-const macos = await p.evaluate(() =>
-  document.querySelector('.ic-os span[data-os="macos"]') !== null
+// macOS came back on 2026-12-16, lit and qualified together. It had been left out since
+// 2026-08-30 because its CI leg was still `continue-on-error`; that leg has been required
+// and green since, starts a real daemon and serves a terminal from it. Linux and macOS
+// both run the daemon with a browser and have no desktop app, so both carry the same
+// qualifier, and lit without it would promise a window neither has.
+const browserHosts = await p.evaluate(() =>
+  ['linux', 'macos'].map((os) => {
+    const span = document.querySelector(`.ic-os span[data-os="${os}"]`)
+    return span ? `${os}:${span.querySelector('em')?.textContent.trim() ?? ''}` : `${os}:missing`
+  }),
 )
-if (macos) {
-  fail('macos is back in the install callout; restore its qualifier assertion with it')
+if (browserHosts.join() !== 'linux:browser,macos:browser') {
+  fail(`install callout: expected Linux and macOS qualified as browser hosts, got ${browserHosts}`)
 }
 // Phrased as what was inspected rather than as a verdict: `fail()` only counts,
 // it does not stop, so a summary that claimed "no foreign install hosts" would

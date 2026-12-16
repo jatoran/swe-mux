@@ -4,11 +4,11 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>swe-mux</title>
-<meta name="description" content="swe-mux is a terminal multiplexer for all your agent sessions, highly optimized for mobile use, with the same controls in Claude Code, Codex, pi and opencode and the whole workspace on your phone. Open source." />
+<meta name="description" content="swe-mux runs Claude Code, Codex and other coding agents side by side on your own machine, and opens the same terminals on your phone over your own Tailscale network. Open source, no account." />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="swe-mux" />
 <meta property="og:title" content="swe-mux - a terminal multiplexer for all your agent sessions, highly optimized for mobile use" />
-<meta property="og:description" content="Claude Code, Codex, pi and opencode run in real terminals on your own machine with the same controls in every agent, and your phone gets the whole workspace over your own Tailscale, voice and project notes included. Open source, no account." />
+<meta property="og:description" content="Claude Code and Codex side by side on your own machine, with Antigravity CLI, pi, opencode or any shell next to them, and the same terminals on your phone over your own Tailscale network. Open source, no account." />
 <meta property="og:url" content="https://swemux.dev/" />
 <meta property="og:image" content="https://swemux.dev/img/social-preview.png" />
 <meta property="og:image:width" content="1280" />
@@ -765,16 +765,15 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
 <!-- ================================================================== HERO -->
 <section class="hero">
   <div class="wrap">
-    <div class="kick">Open source, for Claude Code, Codex, pi, opencode and any shell</div>
+    <div class="kick">Open source, for Claude Code, Codex, Antigravity CLI, pi, opencode and any shell</div>
     <h1>A terminal multiplexer for all your agent sessions, highly optimized for mobile use.<span class="cur"></span></h1>
-    <p class="sub">swe-mux runs your agent CLIs in real terminals on your own machine, with the same keys
-    and controls in every agent, and your <b>phone</b> gets the whole workspace over your own Tailscale
-    network: the terminals, approvals, diffs, project notes and your running dev server, with voice
-    commands that work without looking at the screen.</p>
+    <p class="sub">swe-mux runs <b>Claude Code and Codex side by side</b> on your own machine, with any other
+    agent CLI or shell next to them, and your <b>phone</b> opens the same terminals over your own Tailscale
+    network.</p>
     <p class="lede">I usually have several Claude Code and Codex sessions going across different projects.
     I found the phone experience and the project notes lacking in the tools I had tried, so I built swe-mux,
     and I use it from my phone constantly.</p>
-    <p class="hero-facts">No account, relay or telemetry, and everything runs on your own machine.</p>
+    <p class="hero-facts">No account, no swe-mux server in between and no telemetry. Runs on Windows, Linux and macOS.</p>
     <div class="ic">
       <div class="ic-head">
         <div class="ic-tabs" role="tablist" aria-label="Install method">
@@ -786,7 +785,8 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
         </div>
         <div class="ic-os" aria-hidden="true">
           <span data-os="windows" class="on">WINDOWS</span>
-          <span data-os="linux" class="on">LINUX</span>
+          <span data-os="linux" class="on qual">LINUX <em>browser</em></span>
+          <span data-os="macos" class="on qual">MACOS <em>browser</em></span>
         </div>
       </div>
       <div class="ic-body">
@@ -847,8 +847,15 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
   </div>
 
 </section>
+<section class="sec" id="workbench"><div class="wrap">
+    <div class="head"><span class="n">01</span><h2>Claude Code and Codex, side by side</h2><span class="fill"></span></div>
+    <p class="intro">Claude Code, Codex, Antigravity CLI, pi, oh-my-pi and opencode are recognized, and any other CLI or shell runs in a real terminal. Type <code>claude</code> or <code>codex</code> in any pane and it becomes a tracked session in place. Split them next to each other, next to your notes, a file or the app they are building.</p>
+    <figure class="feature-shot"><a class="feature-image" href="img/frontpage/pair.webp?v=5b25a58731b6" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/pair.webp?v=5b25a58731b6" width="1970" height="1360" loading="lazy" decoding="async" alt="Two terminals side by side. On the left Claude Code has received a review from the Codex session and says it found no issues; on the right Codex shows the request it got, the git diff it ran and its reply." /></a><figcaption><strong>One writes, the other checks.</strong> Claude Code fixed the bug, asked the Codex session to check the diff, and got its answer back. Real sessions, not the demo.</figcaption></figure>
+    <p class="note">A message to another session waits in its queue until you send it, or goes in by itself once you turn on automatic delivery.
+    Resume any recognized agent, branch a Claude conversation from any message, and restart an agent onto the same conversation. <a href="docs/workspace/">Workspace guide</a></p>
+  </div></section>
 <section class="sec" id="mobile"><div class="wrap">
-    <div class="head"><span class="n">01</span><h2>The whole workspace on your phone</h2><span class="fill"></span></div>
+    <div class="head"><span class="n">02</span><h2>The same terminals on your phone</h2><span class="fill"></span></div>
     <p class="intro">The phone runs the same application as the desktop, with the same features, not a companion app: the live terminal with a row of extra keys for the ones a phone keyboard lacks, approvals, diffs, files, project notes, a queue for your next prompt and your running dev server. It installs from the browser, with its own touch layout, and your desktop arrangement stays as you left it.</p>
     <p class="note">Select an image to view it at full size.</p>
     <div class="showcase-pair"><figure class="feature-shot feature-phone"><a class="feature-image" href="img/frontpage/phone.webp?v=775e03d1a944" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/phone.webp?v=775e03d1a944" width="780" height="566" loading="lazy" decoding="async" alt="A waiting agent question, editable prompt and touch controls for arrows, Ctrl+C and sending, cropped from the phone layout." /></a><figcaption>The question, the prompt and touch controls, within reach.</figcaption></figure>
@@ -856,11 +863,27 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
       <li><span><b>The same sessions.</b> Continue a conversation from either device. Input ownership keeps two devices from typing over each other.</span></li>
       <li><span><b>The tools you use at your desk.</b> Terminals, Git review, notes, files, queued prompts and previews.</span></li>
       <li><span><b>Your dev server, on the phone.</b> A server on the host's 127.0.0.1 opens in a Preview pane through swe-mux, hot reload and WebSockets included, without exposing another port. Tap a URL an agent printed to open it.</span></li>
-      <li><span><b>Your own connection.</b> Reach your machine over Tailscale. No app store, no swe-mux account and no relay.</span></li>
+      <li><span><b>Your own connection.</b> Reach your machine over Tailscale. No app store, no swe-mux account and no swe-mux server in between.</span></li>
     </ul></div><p class="note"><a href="docs/phone/">Connect your phone</a>. HTTPS enables microphone and clipboard APIs; push also needs browser permission.</p>
   </div></section>
+<section class="sec" id="why"><div class="wrap">
+    <div class="head"><span class="n">03</span><h2>Why not just use Remote Control?</h2><span class="fill"></span></div>
+    <p class="intro">Claude Code and Codex can both be driven from a phone now. If you only use one of them, start with its own version, since there is nothing extra to run. swe-mux is for running several agents from different companies in one place, in their real terminals.</p>
+    <div class="tablewrap"><table class="why">
+      <thead><tr><th></th><th>Claude Code Remote Control</th><th>Codex in the ChatGPT app</th><th>swe-mux</th></tr></thead>
+      <tbody>
+        <tr><th>Agents</th><td>Claude Code</td><td>Codex</td><td>Claude Code, Codex, Antigravity CLI, pi, oh-my-pi, opencode and any shell, together</td></tr>
+        <tr><th>On the phone</th><td>The conversation; commands that need the terminal, such as <code>/plugin</code> and <code>/resume</code>, stay at the desk</td><td>Chats, approvals, diffs and terminal output</td><td>The same live terminal as on the desktop, with diffs, files, notes and your dev server beside it</td></tr>
+        <tr><th>How it connects</th><td>Through the Anthropic API</td><td>Through OpenAI's relay</td><td>Over your own Tailscale network</td></tr>
+        <tr><th>Your computer</th><td>Any machine running Claude Code</td><td>A Mac or Windows PC running the ChatGPT desktop app</td><td>Windows, Linux or macOS</td></tr>
+        <tr><th>Account</th><td>A Claude subscription; no API keys</td><td>The same ChatGPT account on both</td><td>Whatever each CLI is already logged in with</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">Read on 2026-12-16 from <a href="https://code.claude.com/docs/en/remote-control">Anthropic's</a> and <a href="https://learn.chatgpt.com/docs/remote-connections">OpenAI's</a> own documentation.
+    tmux with an SSH app over the same Tailscale network works too. <a href="docs/phone-options/">All four ways, step by step</a> · <a href="compare/">Compared with Orca, herdr and tmux</a></p>
+  </div></section>
 <section class="sec" id="normalize"><div class="wrap">
-    <div class="head"><span class="n">02</span><h2>The same controls in every agent</h2><span class="fill"></span></div>
+    <div class="head"><span class="n">04</span><h2>The same controls in every agent</h2><span class="fill"></span></div>
     <p class="intro">Every recognized agent CLI takes the same keys in its prompt, so moving from Codex to Claude Code to pi changes nothing about how you drive it. Shift+Enter inserts a new line, Ctrl+Backspace deletes a word, clicking places the cursor, and paste and text selection work the same way in each.</p>
     <div class="feature-inputs"><figure class="feature-shot"><a class="feature-image" href="img/frontpage/input.webp?v=1d029a7579bf" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/input.webp?v=1d029a7579bf" width="660" height="134" loading="lazy" decoding="async" alt="An agent composer with the unsent draft Review the checkout code and an editable cursor position." /></a><figcaption><strong>Your prompt stays editable.</strong><span class="feature-keys"><span><kbd>Shift+Enter</kbd> new line</span><span><kbd>Ctrl+Backspace</kbd> delete word</span></span></figcaption></figure><figure class="feature-shot"><a class="feature-image" href="img/frontpage/attachment.webp?v=cf998224b26a" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/attachment.webp?v=cf998224b26a" width="660" height="134" loading="lazy" decoding="async" alt="An image reference for cart.png pasted into the agent prompt, followed by a question." /></a><figcaption><strong>Paste an image.</strong> Attach the screenshot and add your question.</figcaption></figure></div>
     <ul class="flat">
@@ -868,16 +891,10 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
       <li><b>Image paste</b><span>Paste a screenshot from your clipboard into an agent that supports image attachments. You can also attach a file.</span></li>
       <li><b>Shared clipboard history</b><span>Reuse text copied inside swe-mux from desktop or phone. Pin entries and optionally retain history across restarts.</span></li>
     </ul><p class="note">Workspace keymaps and agent text editing are separate features. Browser-reserved shortcuts and individual CLI capabilities still apply.
-    Clipboard history records in-app text copies; it does not synchronize the system clipboard. <a href="docs/keyboard/">Keyboard reference</a></p><figure class="feature-shot"><a class="feature-image" href="img/frontpage/clipboard.webp?v=abd114432469" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/clipboard.webp?v=abd114432469" width="1204" height="588" loading="lazy" decoding="async" alt="Shared clipboard history with a full command expanded, Insert and Copy controls, and a pinned entry." /></a><figcaption><strong>Keep useful text close.</strong> Read, insert, copy or pin a saved entry.</figcaption></figure>
-  </div></section>
-<section class="sec" id="workbench"><div class="wrap">
-    <div class="head"><span class="n">03</span><h2>Every agent CLI in one workspace</h2><span class="fill"></span></div>
-    <p class="intro">Claude Code, Codex, pi, oh-my-pi and opencode are recognized, and any other CLI or shell runs in a real terminal. Type <code>claude</code> or <code>codex</code> in any pane and it becomes a tracked session in place, same pane and same scrollback. Split agents, notes, files and previews into panes, with tabs inside each.</p>
-    <figure class="feature-shot"><a class="feature-image" href="img/frontpage/panes.webp?v=1f19744a0bf6" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/panes.webp?v=1f19744a0bf6" width="2112" height="840" loading="lazy" decoding="async" alt="Two pane stacks, with agent tabs on the left and shell and checkout preview tabs on the right." /></a><figcaption><strong>Two panes, separate tab stacks.</strong> Keep the agent beside its running preview.</figcaption></figure>
-    <p class="note">Resume any recognized agent, branch a Claude conversation from any message, and restart an agent onto the same conversation. <a href="docs/workspace/">Workspace guide</a></p>
+    Clipboard history records in-app text copies; it does not synchronize the system clipboard. <a href="docs/keyboard/">Keyboard reference</a></p>
   </div></section>
 <section class="sec" id="voice"><div class="wrap">
-    <div class="head"><span class="n">04</span><h2>Run your projects and sessions by voice</h2><span class="fill"></span></div>
+    <div class="head"><span class="n">05</span><h2>Run your projects and sessions by voice</h2><span class="fill"></span></div>
     <p class="intro">Conversation mode listens hands-free on the desktop and the phone. A wake word followed by a command phrase sends or appends what you dictated, interrupts an agent, reads its last reply aloud, goes to a session or starts a new agent in a project, and those commands match a fixed grammar, so they never wait on a model call. I use it while jogging, without looking at the screen.</p>
     <figure class="feature-shot"><a class="feature-image" href="img/frontpage/voice.webp?v=50b5e465dd9c" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/voice.webp?v=50b5e465dd9c" width="1372" height="560" loading="lazy" decoding="async" alt="Assistant chat with talk, chat and text-to-speech modes, a reply identifying a waiting agent, and a proposed message with Run now and Cancel controls." /></a><figcaption><strong>Ask what needs you.</strong> Read the answer and review the proposed action.</figcaption></figure>
 
@@ -889,73 +906,35 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
     experimental Edge speech is a separate opt-in. <a href="docs/voice/">Voice setup</a></p>
   </div></section>
 <section class="sec" id="notes"><div class="wrap">
-    <div class="head"><span class="n">05</span><h2>Notes for every project</h2><span class="fill"></span></div>
+    <div class="head"><span class="n">06</span><h2>Notes for every project</h2><span class="fill"></span></div>
     <p class="intro">Each project has its own notes in a Markdown editor that renders as you type: headings, nested lists, checkboxes, tables, code blocks and an outline to jump through. Notes belong to the project rather than to whichever session was focused, they open on the phone the same way, and a selection can go to an agent, into a new session or onto a running session's queue.</p>
     <p class="note">The Scratchpad is one more note, outside every project and repository. Deleting a note moves it to the project's trash rather than unlinking it. <a href="docs/notes-files/">Notes and files</a></p>
   </div></section>
 <section class="sec" id="fleet"><div class="wrap">
-    <div class="head"><span class="n">06</span><h2>Every project and session in one sidebar</h2><span class="fill"></span></div>
+    <div class="head"><span class="n">07</span><h2>Every project and session in one sidebar</h2><span class="fill"></span></div>
     <p class="intro">The sidebar lists every project with its sessions under it, and each session says whether it is working, idle or waiting on you, read from the agent's own hooks, its transcript, the terminal and the process tree rather than the screen alone.
     Waiting always names its reason, whether that is an approval, a question, a rate limit or a login, and an agent that is idle with subagents or background tasks still running looks different from one that is done.</p>
     <div class="feature-fleet"><figure class="feature-shot"><a class="feature-image" href="img/frontpage/fleet.webp?v=94a071433f7c" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/fleet.webp?v=94a071433f7c" width="680" height="886" loading="lazy" decoding="async" alt="Session rows with blue working, green idle and amber waiting indicators, model names and worktree branches." /></a><figcaption>Live status, context usage and branches in the session list.</figcaption></figure><div><ul class="feature-states"><li>Working</li><li>Needs you</li><li>Idle</li></ul><figure class="feature-shot"><a class="feature-image" href="img/frontpage/alert.webp?v=98f772d87dad" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/alert.webp?v=98f772d87dad" width="1168" height="200" loading="lazy" decoding="async" alt="An alert asks who should own cache invalidation, with Open session and Dismiss controls." /></a><figcaption><strong>A reason to look.</strong> Read the decision, then jump to the session.</figcaption></figure></div></div>
-    <p class="note">Alerts and push notifications name the session and the reason, and reach a locked phone. A "ready" alert waits two minutes, because 89 of 211 measured idle moments went back to working inside that window.
+    <p class="note">Alerts and push notifications name the session and the reason, and reach a locked phone. A "ready" alert waits two minutes, since agents often go back to work by themselves inside that window.
     Choose a sound per event, set quiet hours, and keep separate Desktop and Mobile preferences. <a href="docs/status/">Status and alerts</a></p>
 
   </div></section>
-<section class="sec" id="quota"><div class="wrap">
-    <div class="head"><span class="n">07</span><h2>Quota for every account, and where it went</h2><span class="fill"></span></div>
-    <p class="intro">Each saved Claude and Codex account shows its 5-hour and weekly windows, read every 15 minutes, in the sidebar and on the phone's toolbar. Every window is split by where its usage came from, so a jump you did not cause shows up as one.</p>
+<section class="sec" id="more"><div class="wrap">
+    <div class="head"><span class="n">08</span><h2>And when you want it</h2><span class="fill"></span></div>
+    <p class="intro">Everything below is optional, and you can leave any of it alone.</p>
     <ul class="flat">
-      <li><b>Here or elsewhere</b><span>What swe-mux sessions used, the rises those sessions do not explain, and the rises while this computer was not using the account at all, such as another device or the web app.</span></li>
-      <li><b>History</b><span>Every account's percentage over the last week, the time each reading was true, and when the window resets.</span></li>
-      <li><b>Unexpected resets</b><span>A drop of 20 points or more to 10% or less, confirmed minutes later, can sound and push like any other alert.</span></li>
-      <li><b>Named accounts</b><span>Switch the system-wide Claude or Codex login in one click, and give each account a name that replaces its email everywhere.</span></li>
-    </ul><p class="note">Readings come from the providers' own CLI endpoints, which are undocumented and can change. Switching is always explicit and meant for accounts you own. <a href="docs/usage/">Usage and quota</a></p>
-  </div></section>
-<section class="sec" id="history"><div class="wrap">
-    <div class="head"><span class="n">08</span><h2>See what each agent loaded and did</h2><span class="fill"></span></div>
-    <p class="intro">The Agent tab lists the tools, skills, MCP servers, plugins and hooks a Claude Code or Codex session can see, where each came from, and what changed after the CLI started. Read CLAUDE.md, AGENTS.md and Claude's memory in one place, follow the transcript, and search every agent's past conversations at once.</p>
-    <figure class="feature-shot"><a class="feature-image" href="img/frontpage/history.webp?v=9adacc549b81" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/history.webp?v=9adacc549b81" width="1204" height="522" loading="lazy" decoding="async" alt="Transcript search for test highlights matching messages in the recorded conversation." /></a><figcaption><strong>Find the relevant exchange.</strong> Search the transcript and read the matching messages.</figcaption></figure>
-    <p class="note">Resume from any search result. Optional evidence capture records observed tool activity and attributes commits to contributing sessions.
-    The Agent tab is what the CLI can see, not proof that an MCP server connected; asking a server for its tools is a separate press. <a href="docs/history/">History and auditing</a></p>
-  </div></section>
-<section class="sec" id="processes"><div class="wrap">
-    <div class="head"><span class="n">09</span><h2>Find what your agents leave running</h2><span class="fill"></span></div>
-    <p class="intro">Every process and listening port is attributed to the session that started it. A process still running after its session ended, one that escaped the session's tree, or one using 90% of a core or 2 GiB of memory is flagged where you can see it.</p>
-    <ul class="flat">
-      <li><b>One press to end it</b><span>Interrupt, terminate, or terminate the whole tree. Ownership is checked again right before acting, and nothing is ended automatically.</span></li>
-      <li><b>Resources at a glance</b><span>The sidebar shows live sessions, system CPU and RAM. Each process shows its CPU, memory and network, each session its totals, and a language server duplicated across sessions is named.</span></li>
-      <li><b>Ghost windows</b><span>On Windows, invisible headless-browser windows that agents leave over the screen are moved off it.</span></li>
-    </ul><p class="note">swe-mux reports what it observes and never guesses that a process is hung. <a href="docs/notes-files/">Files, previews and processes</a></p>
-  </div></section>
-<section class="sec" id="communication"><div class="wrap">
-    <div class="head"><span class="n">10</span><h2>Let agents coordinate</h2><span class="fill"></span></div>
-    <p class="intro">Sessions can exchange messages, read each other's progress and request help within the permissions you set. See who asked, what they requested and where the response went.</p>
-    <figure class="feature-shot"><a class="feature-image" href="img/frontpage/communication.webp?v=bbf1bb9a6e9e" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/communication.webp?v=bbf1bb9a6e9e" width="1204" height="682" loading="lazy" decoding="async" alt="The requesting agent queue holds replies from coupon readers and coupon writers, identifying who sent each message." /></a><figcaption><strong>Replies return to the requester.</strong> Each queued message keeps its sender and result.</figcaption></figure>
-    <p class="note">Messages can wait in a session's queue until it is ready. Spawn and control requests require approval by default.
-    Project permissions govern what agents can read and do. <a href="docs/queue/">Queues and communication</a></p>
-  </div></section>
-<section class="sec" id="git"><div class="wrap">
-    <div class="head"><span class="n">11</span><h2>Land finished branches behind your checks</h2><span class="fill"></span></div>
-    <p class="intro">A branch takes its turn in the queue, updates from master, and runs the checks you approved. Passed checks allow a fast-forward; a conflict or failed check stops the request.</p>
-    <figure class="feature-shot"><a class="feature-image" href="img/frontpage/land.webp?v=cb5501df2825" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/land.webp?v=cb5501df2825" width="1204" height="482" loading="lazy" decoding="async" alt="Expanded landing queue shows the approved verification gate running for agent/coupon-table." /></a><figcaption><strong>The check is the gate.</strong> See which branch is being verified and what happens next.</figcaption></figure>
-    <p class="note">A failed request returns to the agent that owns the branch. An agent cannot approve its own verification command.
-    Enable the required Project permissions before allowing agents to request landing. <a href="demo/?scenario=landfailure">Try the failed-check walkthrough</a> · <a href="docs/git/">Git and landing</a></p><figure class="feature-shot"><a class="feature-image" href="img/frontpage/landfailure.webp?v=633389ca5515" title="View full-size image" aria-label="View full-size feature image"><img src="img/frontpage/landfailure.webp?v=633389ca5515" width="1204" height="462" loading="lazy" decoding="async" alt="The branch owner receives a queued failure message: the coupon expiry test failed and landing stopped." /></a><figcaption><strong>A failed check stops the landing.</strong> The reason returns to the agent that owns the branch.</figcaption></figure>
-  </div></section>
-<section class="sec" id="persistence"><div class="wrap">
-    <div class="head"><span class="n">12</span><h2>Keep your sessions through an app restart</h2><span class="fill"></span></div>
-    <p class="intro">A separate supervisor holds the terminals while the daemon restarts or the app updates, and a terminal gateway keeps your typing reaching them through the restart. Reconnect to the working sessions and their scrollback.</p>
-    <p class="note">The supervisor cannot survive its own death or a power loss. Cold recovery restores affected sessions as readable, resumable records.
-    <a href="docs/sessions/">Session recovery</a></p>
-    <ul class="flat">
-      <li><b>Local data</b><span>Projects, history and settings live on your machine. No swe-mux account or usage telemetry.</span></li>
-      <li><b>Your providers</b><span>Agent CLIs use your existing subscriptions. Optional model features use your endpoint and budget.</span></li>
-      <li><b>Optional automation</b><span>Evidence capture, attention analysis and agent control have explicit Project permissions. Start with the workspace and enable what you use.</span></li>
-    </ul><p class="note">The update check fetches a static version manifest and can be disabled. See <a href="privacy/">what crosses the network</a>.</p>
+      <li><b>Quota and accounts</b><span>Each saved Claude and Codex account shows its 5-hour and weekly windows, split into what swe-mux sessions used and what was used elsewhere. Switch between accounts you own in one click. <a href="docs/usage/">Usage and quota</a></span></li>
+      <li><b>What each agent loaded</b><span>The tools, skills, MCP servers, plugins and hooks a Claude Code or Codex session can see, and a search across every agent's past conversations. <a href="docs/history/">History and auditing</a></span></li>
+      <li><b>What agents leave running</b><span>Every process and port is tied to the session that started it, and what outlives its session is flagged. Nothing is ended automatically. <a href="docs/notes-files/">Files, previews and processes</a></span></li>
+      <li><b>Queues and schedules</b><span>Write the next prompt while an agent works, and let an agent schedule its own follow-up within the permissions you set. <a href="docs/queue/">Queues and communication</a></span></li>
+      <li><b>Landing branches</b><span>A finished branch updates from master, runs the checks you approved, and lands only if they pass. <a href="docs/git/">Git and landing</a></span></li>
+      <li><b>Restarts and updates</b><span>A separate supervisor holds the terminals, so sessions keep going while swe-mux restarts or updates. They do not survive a reboot or a power loss; what comes back then is a readable record you can resume from. <a href="docs/sessions/">Session recovery</a></span></li>
+    </ul>
+    <p class="note">Projects, history and settings live on your machine. The agents still talk to their own providers, and the daily update check can be turned off. See <a href="privacy/">what crosses the network</a>.</p>
   </div></section>
 <section class="sec" id="install">
   <div class="wrap">
-    <div class="head"><span class="n">13</span><h2>Install</h2><span class="fill"></span></div>
+    <div class="head"><span class="n">09</span><h2>Install</h2><span class="fill"></span></div>
     <p class="intro">You need at least one agent CLI already installed and logged in. swe-mux does
     not install, manage, or proxy them. It runs the ones you already have, on the subscription you
     already pay for.</p>
@@ -988,6 +967,8 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
     <p class="note">The Windows app includes its tray and native window. First-run setup offers shortcuts.
     Linux and macOS use the daemon with a browser. All three platforms have required CI checks, including a source-daemon smoke test;
     that does not replace testing a published release on a clean machine.</p>
+    <p class="note">If you try it, I would greatly appreciate hearing how it went, even one line about where you got stuck:
+    <a href="https://github.com/jatoran/swe-mux/issues/new">open an issue</a> for anything, questions and ideas included.</p>
     <p class="note"><a href="docs/install/">Installation, source builds and upgrades</a> ·
     <a href="docs/first-session/">Start your first session</a> · <a href="docs/troubleshooting/">Troubleshooting</a></p>
   </div>
@@ -1001,7 +982,7 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
       <img class="brandmark dark" src="img/logo.png" width="640" height="73" alt="swe-mux" />
       <img class="brandmark lite" src="img/logo-light.png" width="640" height="73" alt="swe-mux" />
       <p>A terminal multiplexer for all your agent sessions, highly optimized for mobile use.<br />
-      Runs on your own machine, with no account and no relay.</p>
+      Runs on your own machine, with no account and no swe-mux server in between.</p>
     </div>
     <div class="fcols">
       <div class="fcol">
@@ -1019,9 +1000,7 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
         <h4>source</h4>
         <ul>
           <li><a href="https://github.com/jatoran/swe-mux">github.com/jatoran/swe-mux</a></li>
-          <li><a href="https://github.com/jatoran/swe-mux/discussions/categories/ideas">request
-          a feature</a></li>
-          <li><a href="https://github.com/jatoran/swe-mux/issues">report a bug</a></li>
+          <li><a href="https://github.com/jatoran/swe-mux/issues">questions, ideas and bugs</a></li>
         </ul>
       </div>
       <div class="fcol">
@@ -1038,13 +1017,6 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24h-6.66l-5.214-6.817-5.966 6.817H1.68l7.73-8.835L1.254 2.25h6.826l4.713 6.231ZM17.083 19.77h1.833L7.084 4.126H5.117Z"/></svg>
           </a>
         </div>
-      </div>
-      <div class="fcol">
-        <h4>cited</h4>
-        <ul>
-          <li>AgentLens (2026) · MAST (2025)</li>
-          <li>Olsen &amp; Goodrich, fan-out from neglect time</li>
-        </ul>
       </div>
     </div>
     <p class="colophon"><span class="h">#</span> swe-mux is not affiliated with, endorsed
@@ -1160,19 +1132,19 @@ footer .social svg { width: 15px; height: 15px; fill: currentColor; display: blo
   var M = {
     uv: {
       cmd: 'uv tool install swe-mux',
-      os: ['windows', 'linux'],
+      os: ['windows', 'linux', 'macos'],
     },
     pipx: {
       cmd: 'pipx install swe-mux',
-      os: ['windows', 'linux'],
+      os: ['windows', 'linux', 'macos'],
     },
     pip: {
       cmd: 'pip install swe-mux',
-      os: ['windows', 'linux'],
+      os: ['windows', 'linux', 'macos'],
     },
     source: {
       cmd: 'git clone https://github.com/jatoran/swe-mux',
-      os: ['windows', 'linux'],
+      os: ['windows', 'linux', 'macos'],
     },
     installer: {
       cmd: 'https://github.com/jatoran/swe-mux/releases/latest',

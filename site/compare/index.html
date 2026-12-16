@@ -5,7 +5,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Compared · swe-mux</title>
-<meta name="description" content="swe-mux against Herdr, tmux, Orca, Conductor, Superset, and Warp. Every cell is sourced and dated, and the rows where swe-mux loses are marked." />
+<meta name="description" content="swe-mux against Orca, Herdr and tmux, and beside Claude Code&#x27;s and Codex&#x27;s own phone access. Every cell is sourced and dated, and the rows where swe-mux loses are marked." />
 <meta name="color-scheme" content="dark" />
 <meta name="darkreader-lock" />
 <script>
@@ -1173,6 +1173,16 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       left standing.</p>
     </div>
 
+    <div class="rel" id="vendors">
+      <div class="relhead"><h2>Claude Code's and Codex's own phone access</h2><span class="fill"></span></div>
+      <p class="prose">Each covers its own agent. Claude Code's Remote Control connects the
+      Claude app to a session on your machine through the Anthropic API, and the ChatGPT app
+      does the same for Codex through OpenAI's relay, with the ChatGPT desktop app running on
+      a Mac or a Windows PC. If you use one agent, start there. swe-mux is one place for
+      several of them, in their real terminals, over your own Tailscale network.
+      <a href="../docs/phone-options/">All four ways, step by step</a>.</p>
+    </div>
+
     <div class="rel" id="matrix">
       <div class="relhead"><h2>At a glance</h2><span class="when">sources read 2026-10-29</span><span class="fill"></span></div>
       <p class="prose">Markers only. Every one of them is a sentence with a source under it, in the section of the same name below, and a row label links straight there.</p>
@@ -1255,7 +1265,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
     <div class="rel" id="row-harnesses">
       <div class="relhead"><h2>Breadth of recognized agent CLIs</h2><span class="loseflag">swe-mux loses</span><span class="fill"></span></div>
       <ul class="cmprow">
-        <li class="self"><span class="m v-partial" title="partly">[~]</span><span class="who">swe-mux</span><span class="d">Five: Claude Code, Codex, pi, oh-my-pi and opencode. Any other CLI or shell runs unchanged in a real terminal, without the status layer.<span class="cite">source: <a href="https://github.com/jatoran/swe-mux/blob/master/README.md">swe-mux README</a></span></span></li>
+        <li class="self"><span class="m v-partial" title="partly">[~]</span><span class="who">swe-mux</span><span class="d">Six: Claude Code, Codex, Antigravity CLI, pi, oh-my-pi and opencode. Any other CLI or shell runs unchanged in a real terminal, without the status layer.<span class="cite">source: <a href="https://github.com/jatoran/swe-mux/blob/master/README.md">swe-mux README</a></span></span></li>
         <li><span class="m v-yes" title="yes">[x]</span><span class="who">Orca</span><span class="d">41 in its supported-agents table, and it states it works with any CLI agent.<span class="cite">source: <a href="https://www.onorca.dev/docs/agents/supported">Orca supported agents</a></span></span></li>
         <li><span class="m v-yes" title="yes">[x]</span><span class="who">Herdr</span><span class="d">23 detected, plus 4 that report their own state. Any CLI runs without a status.<span class="cite">source: <a href="https://herdr.dev/tui/docs/agents/">Herdr agents</a></span></span></li>
         <li><span class="m v-no" title="no">[ ]</span><span class="who">tmux</span><span class="d">None. It multiplexes terminals and does not read what is inside them.<span class="cite">source: <a href="https://github.com/tmux/tmux">tmux repository</a></span></span></li>
@@ -1386,7 +1396,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       <img class="brandmark dark" src="../img/logo.png" width="640" height="73" alt="swe-mux" />
       <img class="brandmark lite" src="../img/logo-light.png" width="640" height="73" alt="swe-mux" />
       <p>A terminal multiplexer for all your agent sessions, highly optimized for mobile use.<br />
-      Runs on your own machine, with no account and no relay.</p>
+      Runs on your own machine, with no account and no swe-mux server in between.</p>
     </div>
     <div class="fcols">
       <div class="fcol">
@@ -1405,8 +1415,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <h4>source</h4>
         <ul>
           <li><a href="https://github.com/jatoran/swe-mux">github.com/jatoran/swe-mux</a></li>
-          <li><a href="https://github.com/jatoran/swe-mux/discussions/categories/ideas">request a feature</a></li>
-          <li><a href="https://github.com/jatoran/swe-mux/issues">report a bug</a></li>
+          <li><a href="https://github.com/jatoran/swe-mux/issues">questions, ideas and bugs</a></li>
         </ul>
       </div>
       <div class="fcol">

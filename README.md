@@ -4,11 +4,13 @@
 
 **A terminal multiplexer for all your agent sessions, highly optimized for mobile use.**
 
-swe-mux runs Claude Code, Codex, Antigravity CLI, pi, oh-my-pi, opencode or any shell in real terminals on your own machine, with the same keys and controls in every agent, and your phone gets the whole workspace over your own Tailscale network, voice and project notes included.
-I usually have several Claude Code and Codex sessions going across different projects, and I built swe-mux because I found the phone experience and the project notes lacking in the tools I had tried.
-It is open source (Apache-2.0), with no account, relay or telemetry, and it runs as a native desktop app on Windows, in the browser on Linux and macOS, and as an installable web app on your phone.
+swe-mux runs Claude Code and Codex side by side on your own machine, with Antigravity CLI, pi, oh-my-pi, opencode or any shell next to them, and your phone opens the same terminals over your own Tailscale network.
+I usually have several Claude Code and Codex sessions going across different projects, and I built swe-mux because I found the phone experience and the project notes lacking in the tools I had tried (herdr, cmux and Orca).
+It is open source (Apache-2.0), with no account, no swe-mux server in between and no telemetry.
 
-[![The same agent sessions on a desktop and a phone: one stops to ask a question, both show it, and it is answered from either (recorded from the demo)](https://raw.githubusercontent.com/jatoran/swe-mux/master/.github/readme/desk-and-phone.webp)](https://swemux.dev/demo/)
+[![Claude Code fixes a bug, asks the Codex session beside it to check the diff, and reads its answer; then the same two terminals on a phone](https://raw.githubusercontent.com/jatoran/swe-mux/master/.github/readme/claude-code-and-codex.webp)](https://swemux.dev/#workbench)
+
+*Real sessions, sped up where marked: Claude Code fixes a bug and asks Codex to check it, then both on a phone.*
 
 ```sh
 uv tool install swe-mux   # or: pipx install swe-mux
@@ -16,60 +18,65 @@ swe-mux                   # Windows: opens the desktop app and tray
 swemux start              # Linux and macOS: then open http://127.0.0.1:8765
 ```
 
-The [interactive demo](https://swemux.dev/demo/) needs nothing installed: it runs the real interface with simulated agent activity and no provider connection.
-[The setup guide](https://swemux.dev/docs/install/) covers the phone and Tailscale, and [Install](#install) has the details.
+It needs at least one agent CLI you already use, and it runs on Windows (desktop app), Linux and macOS (in the browser).
+The [interactive demo](https://swemux.dev/demo/) needs nothing installed: it is the real interface with simulated agents.
+[The setup guide](https://swemux.dev/docs/install/) covers the phone and Tailscale.
+
+If you try it, I would greatly appreciate hearing how it went, even one line about where you got stuck: [open an issue](https://github.com/jatoran/swe-mux/issues/new) for anything, a question or an idea included.
+
+## Why not just use Remote Control?
+
+Claude Code and Codex can both be driven from a phone now.
+If you only use one of them, start with its own version, since there is nothing extra to run.
+swe-mux is for running several agents from different companies in one place, in their real terminals.
+
+| | Claude Code Remote Control | Codex in the ChatGPT app | swe-mux |
+|---|---|---|---|
+| Which agents | Claude Code | Codex | Claude Code, Codex, Antigravity CLI, pi, oh-my-pi and opencode together, and any shell |
+| On the phone | The conversation, in the Claude app or a browser; commands that need the terminal, such as `/plugin` and `/resume`, stay at the desk | Chats, approvals, diffs and terminal output, in the ChatGPT app | The same live terminal as on the desktop, with diffs, files, notes and your dev server beside it |
+| How the phone gets there | Through the Anthropic API | Through OpenAI's relay | Over your own Tailscale network |
+| The computer | Any machine running Claude Code | A Mac or Windows PC running the ChatGPT desktop app | Windows, Linux or macOS |
+| The account | A Claude subscription; API keys are not supported | The same ChatGPT account on both | Whatever each CLI is already logged in with |
+
+Theirs, read on 2026-12-16: [Remote Control](https://code.claude.com/docs/en/remote-control) and [remote connections](https://learn.chatgpt.com/docs/remote-connections).
+
+tmux with an SSH app over the same Tailscale network works too, and plenty of people run it.
+What swe-mux adds is a touch layout for the phone, the same editing keys in every agent, a status for each session, and notes, diffs and previews next to the terminal.
+[The compare page](https://swemux.dev/compare/) covers Orca, herdr and tmux, including the rows where swe-mux loses.
 
 ## What it is for
 
-- **Work from your phone.** The phone runs the same workspace as the desktop, with the same features, not a companion app: the live terminal with a row of extra keys for the ones a phone keyboard lacks, approvals, git diff review, files, project notes, a queue for your next prompt, and push notifications. It installs from the browser as a web app and reaches your machine over your own Tailscale network, with no app store and no relay.
-- **Use the same controls in every agent.** Shift+Enter inserts a new line and Ctrl+Backspace deletes a word in every recognized agent's prompt, clicking places the cursor, and paste and text selection work the same way, so moving from Codex to Claude Code to pi changes nothing about how you drive it. Workspace keymaps come in swe-mux, tmux, VS Code, Vim and Emacs presets, and images paste straight into agents that take them.
-- **Run your projects by voice.** Conversation mode listens hands-free: a wake word followed by a command phrase sends or appends what you dictated, interrupts an agent, reads its last reply aloud, goes to a session or starts a new agent in a project, and those commands never wait on a model call. Anything the commands do not cover goes to an assistant that can tell you what needs you or queue a message to a session, and it asks before anything consequential. Speech-to-text runs on your own machine; the assistant uses a model endpoint you configure.
+- **Run different agents side by side.** Split the window between Claude Code, Codex and anything else that runs in a terminal. A sidebar lists every project and its sessions, with which ones are working, finished or waiting on you. Sessions can message each other, so Claude Code can ask a Codex session to check its diff and get the answer back. A message waits in the other session's queue until you send it, or goes in by itself once you turn on automatic delivery.
+- **Open the same terminals on your phone.** The phone runs the same workspace as the desktop, not a companion app: the live terminal with a row of extra keys for the ones a phone keyboard lacks, approvals, git diffs, files, project notes, a queue for your next prompt, and push notifications. It installs from the browser as a web app, with no app store.
+- **Use the same controls in every agent.** Shift+Enter inserts a new line and Ctrl+Backspace deletes a word in every recognized agent's prompt, clicking places the cursor, and paste and text selection work the same way, so moving from Codex to Claude Code to pi changes nothing about how you drive it. Workspace keymaps come in swe-mux, tmux, VS Code, Vim and Emacs presets.
 
 On the phone: answer a waiting agent, then open the app it is building (50 seconds, recorded from the demo).
 
 https://github.com/user-attachments/assets/87d1c12c-8cfc-4632-a3bf-8d8c11f364a5
 
-Desktop and phone together, agents asking for agents, and the land queue (85 seconds, recorded from the demo).
-
-https://github.com/user-attachments/assets/1f964770-bee4-4823-a341-4c123b40605b
-
 ## What else it does
 
-- **Run any agent CLI or shell.** Claude Code, Codex, Antigravity CLI, pi, oh-my-pi and opencode are recognized, and any other CLI or shell runs in a real terminal. Type `claude` or `codex` in any pane and it becomes a tracked session in place. Resume any of them, branch a Claude conversation from any message, and restart an agent onto the same conversation.
-- **Keep notes per project.** Each project has its own notes in a Markdown editor that renders as you type (headings, nested lists, checkboxes, tables, code blocks and an outline to jump through), on the desktop and the phone, and a selection can go to an agent as a prompt. The Scratchpad is one more note, outside every project.
-- **See every project and session in one sidebar.** Each session shows whether it is working, idle or waiting on you, read from the agent's hooks, its transcript, the terminal and the process tree rather than the screen alone, and waiting names its reason: an approval, a question, a rate limit, a login. An agent that is idle with subagents or background tasks still running looks different from one that is done. The sidebar also shows live sessions, CPU and RAM.
-- **Know where your quota went, and switch accounts.** Each saved Claude and Codex account shows its 5-hour and weekly windows, split into what swe-mux sessions used, what the account used outside them, and what was used on another device, with history and reset alerts. Antigravity's quota shows beside them once `agy` is signed in. Switching the system-wide login between accounts you own is one click.
+All of it is optional, and you can leave any of it alone.
 
-The rest is optional, and you can leave any of it alone:
-
-- **Notifications.** Alerts and push notifications name the session and the reason, reach a locked phone, and respect quiet hours.
-- **Your dev server on your phone.** A server on the host's `127.0.0.1` opens in a Preview pane on the desktop or the phone, proxied through swe-mux with hot reload and WebSockets, so no extra port is exposed. Click a URL an agent printed to open it.
-- **What each agent loaded and did.** The Agent tab lists the tools, skills, MCP servers, plugins and hooks a Claude Code or Codex session can see, and flags configuration that changed after it started. Read CLAUDE.md, AGENTS.md and Claude's memory in one place, follow the transcript, and search every agent's past conversations at once.
-- **The processes agents leave behind.** Every process and listening port is attributed to the session that started it. Processes still running after their session ended, ones that escaped its tree, and anything over 90% CPU or 2 GiB of memory are flagged, with terminate-tree one press away. Nothing is killed automatically.
-- **Sessions that coordinate.** Queue a prompt behind a running turn, let a Codex session ask a Claude session something, and land a finished branch only after the checks you approved pass.
-- **Sessions that survive restarts and updates.** A separate supervisor holds every terminal, and typing keeps working while swe-mux restarts.
-
-## Interface language
-
-English and Simplified Chinese ship in the same app and installer.
-Choose **English** or **简体中文** during setup or in **Settings → General → Language**.
-Before you choose, the interface follows a supported browser language, with English as the fallback.
-Your saved choice applies to desktop and phone without restarting sessions or losing drafts.
-
-This translates swe-mux controls, help, status labels, and application messages.
-Terminal output, agent replies, your content, command syntax, and voice-command phrases keep their original language.
+- **Start, resume and branch sessions.** Type `claude` or `codex` in any pane and it becomes a tracked session in place. Resume any recognized agent's conversation, branch a Claude conversation from any message, and restart an agent onto the same conversation.
+- **Run your projects by voice.** A wake word and a command phrase send what you dictated, interrupt an agent, read its last reply aloud, or start a new agent in a project. Those commands never wait on a model call. Anything else goes to an assistant that can tell you what needs you, and it asks before anything consequential. Speech-to-text runs on your own machine; the assistant uses a model endpoint you configure.
+- **Keep notes per project.** Each project has its own notes in a Markdown editor that renders as you type, on the desktop and the phone, and a selection can go to an agent as a prompt.
+- **Know where your quota went, and switch accounts.** Each saved Claude and Codex account shows its 5-hour and weekly windows, split into what swe-mux sessions used and what was used elsewhere. Antigravity's quota shows beside them once `agy` is signed in. Switching the system-wide login between accounts you own is one click.
+- **Open your dev server on your phone.** A server on the host's `127.0.0.1` opens in a Preview pane on the desktop or the phone, with hot reload, and no extra port is exposed.
+- **See what each agent loaded and did.** The Agent tab lists the tools, skills, MCP servers, plugins and hooks a Claude Code or Codex session can see. Read CLAUDE.md, AGENTS.md and Claude's memory in one place, and search every agent's past conversations at once.
+- **Find what agents leave running.** Every process and listening port is attributed to the session that started it, and what outlives its session is flagged. Nothing is killed automatically.
+- **Queue, schedule and land.** Queue a prompt behind a running turn, let an agent schedule its own follow-up, and land a finished branch only after the checks you approved pass.
+- **Keep working through restarts and updates.** A separate supervisor holds every terminal, and typing keeps working while swe-mux restarts.
 
 ## What runs where
 
-Your agent CLIs run in real terminals under your existing subscriptions.
-Data stays on your machine, with no swe-mux account, vendor-operated backend or usage telemetry.
-Agent providers, optional integrations and update checks still use the network.
-The assistant uses your configured model endpoint and budget; speech recognition running locally is a separate capability.
+Your agent CLIs run in real terminals on your machine, under the logins and subscriptions you already have.
+Projects, history and settings stay there, with no swe-mux account, server or usage telemetry.
+The agents still talk to their own providers, and optional integrations and a daily update check use the network.
 
-A separate supervisor keeps sessions working through daemon restarts and app updates.
-Supervisor death and power loss end live processes; cold recovery restores readable, resumable records.
-Automation and agent control have explicit Project permissions.
-Clipboard history records in-app text copies and is memory-only unless persistence is enabled.
+Sessions survive a swe-mux restart or update, because a separate supervisor holds the terminals.
+They do not survive a reboot or a power loss; what comes back then is a readable record you can resume from.
+The interface comes in English and Simplified Chinese, in the same install (**Settings → General → Language**).
 
 ## Install
 
@@ -99,18 +106,10 @@ Elsewhere - or if you would rather just use the browser - `swemux start` puts th
 `swemuxd` still runs it in the foreground when you want the log in front of you.
 `swemux doctor` is a read-only health report covering the daemon, the supervisor, the frontend build, detected agent CLIs, the tailnet listener, and background loops.
 
-Every install writes three commands, one per program: **`swemux`** (the CLI), **`swemuxd`** (the daemon), and **`swe-mux`** (the desktop window and tray).
-There are no short aliases, deliberately: `mux` is shared with at least one unrelated tool, and shipping a launcher under a contested name is what creates the collision rather than what survives it.
-
 A **Windows installer** is published from v0.1.2 onward, alongside a portable archive, on the [releases page](https://github.com/jatoran/swe-mux/releases).
 It is **not code signed**, so SmartScreen warns on first run; the PyPI install avoids that prompt entirely.
 
-**No Python install of any kind creates a desktop shortcut.**
-Wheels have no post-install hook, so `uv` prints its own installation summary.
-Launch `swe-mux` on Windows or `swemuxd` for the browser UI to begin setup.
-`swemux install-shortcut --startup` also creates Start Menu, desktop, and sign-in shortcuts directly.
-Use Help → Restart setup or `swemux setup --restart` to choose retained settings or backed-up fresh global preferences.
-For isolated first-use testing, `swemuxd --new-user-profile test-one` uses separate data and a separate local port.
+A Python install cannot create a shortcut by itself; setup offers Start Menu, desktop and sign-in shortcuts, and `swemux install-shortcut --startup` creates them directly.
 
 Running from a checkout, upgrades, PATH troubleshooting and uninstall: [`.docs/development/OPERATOR_LIFECYCLE.md`](.docs/development/OPERATOR_LIFECYCLE.md).
 
@@ -153,7 +152,9 @@ What each claim rests on: [`.docs/development/CROSS_PLATFORM_FINDINGS.md`](.docs
 ## Remote access
 
 The daemon listens on localhost and on the machine's detected Tailscale IPv4 address; `swemuxd --local-only` keeps it local.
-**Tailscale policy is the access boundary**, and swe-mux has no separate remote login, so a tailnet peer your policy admits has terminal and code-execution authority.
+**Tailscale policy is the access boundary.**
+swe-mux has no login of its own, so any device your tailnet lets reach this machine gets its terminals; treat it like SSH.
+If other people share your tailnet, start with `swemuxd --local-only`, or limit who can reach the machine in your Tailscale policy first.
 
 Browsers restrict the clipboard and microphone over plain HTTP, so for those put Tailscale Serve in front: `tailscale serve --bg http://127.0.0.1:8765`.
 `0.0.0.0`, direct LAN binding, Funnel, port forwarding and public ingress are unsupported. ([detail](.docs/design/features/remote-access.md))
@@ -175,10 +176,14 @@ It is not account pooling and not a way around a usage limit: accounts are never
 Published docs: <https://swemux.dev/docs/>.
 The maintained design contract starts at [`.docs/design/00_OVERVIEW.md`](.docs/design/00_OVERVIEW.md), and [`.docs/CLAUDE.md`](.docs/CLAUDE.md) routes each subsystem to the document that owns it.
 
+## Questions, ideas and bugs
+
+[Issues](https://github.com/jatoran/swe-mux/issues) are for all three, and nothing is too small: a step that confused you is as useful as a crash.
+`swemux doctor` prints a read-only health report that helps with setup problems.
+
 ## Contributing
 
 Contributions are welcome.
-Feature requests are [Discussions in the Ideas category](https://github.com/jatoran/swe-mux/discussions/categories/ideas), where a thumbs-up is a vote and the most-voted open ideas are drawn on the [roadmap](https://swemux.dev/roadmap/); [issues](https://github.com/jatoran/swe-mux/issues) are for bugs.
 Describe the problem rather than the fix.
 [`CONTRIBUTING.md`](CONTRIBUTING.md) covers what a change has to satisfy; [`CLAUDE.md`](CLAUDE.md) covers the working rules; [`SECURITY.md`](SECURITY.md) is where a vulnerability report goes.
 

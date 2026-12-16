@@ -875,7 +875,7 @@ def shell(path: str, title: str, description: str, body: str, scripts: str = "")
       <img class="brandmark dark" src="{up}img/logo.png" width="640" height="73" alt="swe-mux" />
       <img class="brandmark lite" src="{up}img/logo-light.png" width="640" height="73" alt="swe-mux" />
       <p>A terminal multiplexer for all your agent sessions, highly optimized for mobile use.<br />
-      Runs on your own machine, with no account and no relay.</p>
+      Runs on your own machine, with no account and no swe-mux server in between.</p>
     </div>
     <div class="fcols">
       <div class="fcol">
@@ -894,8 +894,7 @@ def shell(path: str, title: str, description: str, body: str, scripts: str = "")
         <h4>source</h4>
         <ul>
           <li><a href="{REPO}">github.com/jatoran/swe-mux</a></li>
-          <li><a href="{IDEAS}">request a feature</a></li>
-          <li><a href="{REPO}/issues">report a bug</a></li>
+          <li><a href="{REPO}/issues">questions, ideas and bugs</a></li>
         </ul>
       </div>
       <div class="fcol">
@@ -2392,8 +2391,8 @@ BUILDERS = {
     "compare": (
         build_compare,
         "Compared · swe-mux",
-        "swe-mux against Herdr, tmux, Orca, Conductor, Superset, and Warp. Every cell is "
-        "sourced and dated, and the rows where swe-mux loses are marked.",
+        "swe-mux against Orca, Herdr and tmux, and beside Claude Code's and Codex's own phone "
+        "access. Every cell is sourced and dated, and the rows where swe-mux loses are marked.",
     ),
     # Commented out with its PAGES entry above, and for the same reason: the
     # builder works and the sources are here, there are just no posts yet.

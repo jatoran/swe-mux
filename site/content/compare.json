@@ -116,7 +116,7 @@
       "label": "Breadth of recognized agent CLIs",
       "loses": true,
       "cells": {
-        "swemux": { "v": "partial", "t": "Five: Claude Code, Codex, pi, oh-my-pi and opencode. Any other CLI or shell runs unchanged in a real terminal, without the status layer.", "src": ["swemux-readme"] },
+        "swemux": { "v": "partial", "t": "Six: Claude Code, Codex, Antigravity CLI, pi, oh-my-pi and opencode. Any other CLI or shell runs unchanged in a real terminal, without the status layer.", "src": ["swemux-readme"] },
         "orca": { "v": "yes", "t": "41 in its supported-agents table, and it states it works with any CLI agent.", "src": ["orca-supported"] },
         "herdr": { "v": "yes", "t": "23 detected, plus 4 that report their own state. Any CLI runs without a status.", "src": ["herdr-agents"] },
         "tmux": { "v": "no", "t": "None. It multiplexes terminals and does not read what is inside them.", "src": ["tmux-repo"] }

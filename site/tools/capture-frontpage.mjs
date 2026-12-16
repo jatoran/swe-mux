@@ -50,46 +50,6 @@ const jobs = [
       const box = await page.locator('.terminal-pane.focused .xterm-screen').boundingBox()
       return { x: box.x, y: box.y + box.height - 67, width: 330, height: 67 }
     } },
-  { name: 'clipboard', scenario: 'clipboard', beat: 1,
-    prepare: async page => {
-      await page.getByText('ALL CLIPBOARD HISTORY', { exact: false }).click()
-      await page.locator('.clipboard-entry-body').first().click()
-      await page.locator('.clipboard-entry-text').filter({ hasText: 'npm test' }).waitFor()
-    },
-    ready: '.clipboard-entry.expanded',
-    area: async page => {
-      const top = await page.locator('.clipboard-search').boundingBox()
-      const bottom = await page.locator('.clipboard-entries').boundingBox()
-      return { x: top.x, y: top.y - 28, width: top.width, height: bottom.y + bottom.height - top.y + 28 }
-    } },
-  { name: 'panes', scenario: 'preview', beat: 5, viewport: [1440, 420], ready: '.preview-frame',
-    prepare: async page => {
-      await page.locator('.preview-frame').waitFor()
-      await page.frameLocator('.preview-frame iframe').getByRole('heading', { name: 'Checkout preview' }).waitFor()
-    },
-    area: '.main-stage' },
-  { name: 'communication', scenario: 'orchestrate', beat: 9,
-    ready: '.queue-item',
-    area: queueArea },
-  { name: 'land', scenario: 'land', beat: 4,
-    prepare: async page => {
-      await page.locator('.git-land-pipeline-step.run').filter({ hasText: 'Verifying' }).waitFor()
-      await page.locator('.git-landing-summary').click()
-    },
-    ready: '.git-landing', area: '.git-landing' },
-  { name: 'landfailure', scenario: 'landfailure', beat: 6,
-    prepare: async page => { await page.locator('[data-sidebar-session-id="s-working"]').click() },
-    ready: '.queue-item', area: queueArea },
-  { name: 'history', scenario: 'history', beat: 2,
-    prepare: async page => {
-      const search = page.getByPlaceholder('Search transcript')
-      await search.fill('test')
-    },
-    ready: '.transcript-tab-body mark', area: async page => {
-      const top = await page.locator('.drawer-body-transcript').boundingBox()
-      const bottom = await page.locator('.transcript-tab-body article').last().boundingBox()
-      return { x: top.x, y: top.y, width: top.width, height: bottom.y + bottom.height - top.y + 8 }
-    } },
   { name: 'phone', scenario: 'status', beat: 3, viewport: [390, 640], mobile: true,
     prepare: async page => { await page.locator('.notification-toast').waitFor({ state: 'hidden' }) },
     ready: '.terminal-pane.focused .xterm-screen',

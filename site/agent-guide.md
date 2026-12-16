@@ -202,7 +202,7 @@ There is no analytics, no crash reporting, and no account.
 - `https://swemux.dev/docs/data/` - where every file goes, what is worth backing up, and what an uninstall leaves.
 - `https://swemux.dev/privacy/` - what the software and the website collect, stated precisely.
 - `https://swemux.dev/compare/` - how swe-mux differs from the neighbouring tools, including where it loses.
-- `https://github.com/jatoran/swe-mux/issues` for bugs, and the Ideas discussions for feature requests.
+- `https://github.com/jatoran/swe-mux/issues` for bugs, questions and ideas.
 
 ## 10. Rules for you
 

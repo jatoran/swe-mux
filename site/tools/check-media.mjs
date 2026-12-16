@@ -8,7 +8,7 @@ import { serveSite } from '../../frontend/scripts/capture-demo.mjs'
 
 try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL) } catch {}
 const manifest = JSON.parse(await readFile('site/img/frontpage/manifest.json', 'utf8'))
-assert.equal(manifest.assets.length, 12)
+assert.equal(manifest.assets.length, 7)
 for (const asset of manifest.assets) {
   assert.equal(asset.overlays, false, `${asset.name}: capture must exclude overlays`)
   assert.ok(asset.crop.width < asset.viewport.width || asset.crop.height < asset.viewport.height,
@@ -46,13 +46,13 @@ try {
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px ${theme}: no overflow`)
       // These capture the delivered layout, not the capture rig's raw application frames.
-      for (const section of ['fleet', 'mobile', 'voice', 'normalize', 'workbench', 'communication', 'git', 'history']) {
+      for (const section of ['workbench', 'mobile', 'why', 'normalize', 'voice', 'fleet', 'more']) {
         await page.locator(`#${section}`).screenshot({ path: `.tmp/frontpage/review/${section}-${width}-${theme}.png` })
       }
       assert.deepEqual(mediaRequests, [], 'no video or audio downloads on the frontpage')
       assert.deepEqual(failures, [])
       await page.close()
-      console.log(`${width}px ${theme}: 12 stills loaded, no playback media or overflow`)
+      console.log(`${width}px ${theme}: ${manifest.assets.length} stills loaded, no playback media or overflow`)
     }
   }
   console.log(`${manifest.assets.reduce((total, asset) => total + asset.bytes, 0)} bytes of focused feature images`)

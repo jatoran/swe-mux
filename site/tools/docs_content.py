@@ -246,14 +246,14 @@ INSTALL = Page(
                         "Linux",
                         "The daemon plus a browser, on a required CI leg. A daemon starts, serves "
                         "a real terminal, and exits cleanly there on every push.",
-                        "There is no Linux desktop app, by design.",
+                        "There is no Linux desktop app yet.",
                     ],
                     [
                         "macOS",
-                        "The wheel installs and the CLI runs, checked on every push. The suite "
-                        "runs there too.",
-                        "That CI leg is still allowed to fail, so treat macOS as unproven and "
-                        "expect to debug.",
+                        "The daemon plus a browser, on a required CI leg. A daemon starts, serves "
+                        "a real terminal, and exits cleanly there on every push.",
+                        "There is no macOS desktop app. The developer works on Windows and has "
+                        "not used it on a Mac day to day.",
                     ],
                 ],
             ),
@@ -283,14 +283,15 @@ INSTALL = Page(
             "page rather than an error until that build has run once. "
             '<a href="../troubleshooting/">Troubleshooting</a> covers the symptom.',
         ),
-        ("h2", "On-device speech is a separate extra"),
+        ("h2", "On-device speech is a separate download"),
         (
             "p",
-            "Local text-to-speech and local dictation are <code>--extra voice-local</code>, "
-            "roughly 400 MB of wheels and model machinery. The Windows desktop bundle always "
-            "carries it. Without it swe-mux speaks through the operating system's voice engine "
-            "and dictates through the browser, which is a working configuration rather than a "
-            "degraded one.",
+            "Local text-to-speech and local dictation need roughly 400 MB of libraries and models, "
+            "so nothing fetches them until you press the button in Settings, Voice. From a checkout "
+            "they are <code>uv sync --extra voice-local</code>. Until then swe-mux speaks through the "
+            "operating system's voice engine, and dictation uses Windows Speech Recognition on "
+            "Windows and is unavailable elsewhere. Audio is never sent to a browser or a cloud "
+            "service to be transcribed.",
         ),
     ],
 )
@@ -483,6 +484,145 @@ PHONE = Page(
             "A local dev server your session started is proxied through the daemon's own URL, hot "
             "module reload included, so the phone never needs to reach a raw port on the host. "
             '<a href="../notes-files/">Notes, files, and previews</a> covers the Preview tab.',
+        ),
+    ],
+)
+
+PHONE_OPTIONS = Page(
+    slug="phone-options",
+    title="Claude Code and Codex from your phone",
+    description=(
+        "Four ways to work Claude Code and Codex sessions from a phone: Remote Control, the "
+        "ChatGPT app, tmux over SSH, and swe-mux. What each needs, how to start it, and which fits."
+    ),
+    lede=(
+        "Anthropic and OpenAI each ship a way to drive their own agent from a phone, and a "
+        "terminal on a private network does it for any agent. Which one fits depends mostly on "
+        "how many different agents you run."
+    ),
+    blocks=[
+        ("h2", "Which one to use"),
+        (
+            "table",
+            (
+                ["What you run", "Start with", "Why"],
+                [
+                    [
+                        "Only Claude Code",
+                        "Remote Control",
+                        "It is built into Claude Code, so there is nothing else to install.",
+                    ],
+                    [
+                        "Only Codex, on a Mac or a Windows PC",
+                        "The ChatGPT app",
+                        "The desktop app pairs with your phone by QR code.",
+                    ],
+                    [
+                        "A session or two on a Linux server",
+                        "tmux and an SSH app",
+                        "It works with any program, and the server may already have both.",
+                    ],
+                    [
+                        "Claude Code and Codex together, across several projects",
+                        "swe-mux",
+                        "Every agent is in one place, in its real terminal, with the same keys.",
+                    ],
+                ],
+            ),
+        ),
+        ("h2", "Claude Code: Remote Control"),
+        (
+            "steps",
+            [
+                "In the project's folder, run <code>claude remote-control</code>. In a session "
+                "that is already open, type <code>/remote-control</code> instead.",
+                "Scan the QR code it shows, or open the Claude app on your phone, tap <b>Code</b> "
+                "and pick the session.",
+                "For alerts on the phone, run <code>/config</code> and turn on the push options.",
+            ],
+        ),
+        (
+            "p",
+            "It needs a Pro, Max, Ultra, Team or Enterprise plan; API keys are not supported. "
+            "Claude keeps running on your machine, and everything between the phone and the "
+            "session travels through the Anthropic API. The <code>claude</code> process has to "
+            "stay running, and commands that only exist in the terminal, such as "
+            "<code>/plugin</code> and <code>/resume</code>, work only at the desk.",
+        ),
+        ("h2", "Codex: the ChatGPT app"),
+        (
+            "steps",
+            [
+                "In the ChatGPT desktop app on your Mac or Windows PC, open <b>Settings</b>, "
+                "<b>Connections</b>, <b>Control this Mac or PC</b>, and choose <b>Set up</b>.",
+                "Scan the QR code with your phone.",
+                "Confirm the same ChatGPT account and workspace on both. The computer then "
+                "appears under <b>Codex</b> in the mobile app.",
+            ],
+        ),
+        (
+            "p",
+            "The computer has to stay awake, online and signed in, with the desktop app open. A "
+            "relay run by OpenAI connects the two. Setup starts in the desktop app; it cannot be "
+            "started from the Codex CLI, and Linux is not listed as a host.",
+        ),
+        ("h2", "Any agent: tmux and an SSH app"),
+        (
+            "p",
+            "Put the phone and the machine on one private network, such as Tailscale, and keep the "
+            "agent in tmux so it survives the connection dropping.",
+        ),
+        (
+            "code",
+            "# On the machine: start a named session, or return to it, and run your agent in it.\n"
+            "tmux new -A -s work\n"
+            "\n"
+            "# From an SSH app on the phone.\n"
+            "ssh you@your-machine -t tmux new -A -s work",
+        ),
+        (
+            "p",
+            "This is the least to install and works with everything. You get a terminal sized for a "
+            "desk on a phone's screen, a phone keyboard without Esc, Ctrl or arrow keys unless the "
+            "SSH app adds them, and no alert when an agent stops to ask you something. On Windows, "
+            "tmux needs WSL.",
+        ),
+        ("h2", "Several agents: swe-mux"),
+        (
+            "code",
+            "uv tool install swe-mux       # or: pipx install swe-mux\n"
+            "swe-mux                       # Windows: opens the desktop app\n"
+            "swemux start                  # Linux and macOS: then open http://127.0.0.1:8765",
+        ),
+        (
+            "steps",
+            [
+                "Install Tailscale on the machine and on the phone, on the same tailnet.",
+                "On the phone, open the machine's <code>.ts.net</code> address over HTTPS.",
+                "Add it to the home screen when the browser offers.",
+            ],
+        ),
+        (
+            "p",
+            "The phone then shows the same terminals as the desktop, Claude Code and Codex next "
+            "to each other, with a row of the keys a phone keyboard lacks, a push alert when an "
+            "agent needs you, and diffs, files and notes beside them. "
+            '<a href="../phone/">Reach it from your phone</a> has the details.',
+        ),
+        (
+            "note",
+            "<b>swe-mux has no login of its own.</b> Any device your Tailscale policy lets reach "
+            "the machine gets its terminals, exactly as with SSH.",
+        ),
+        ("h2", "Where this comes from"),
+        (
+            "p",
+            "Read on 2026-12-16 from "
+            '<a href="https://code.claude.com/docs/en/remote-control">Anthropic\'s Remote Control '
+            'page</a> and <a href="https://learn.chatgpt.com/docs/remote-connections">OpenAI\'s '
+            "remote connections page</a>. Both features change often, so check there before relying "
+            "on a detail. This page is written by the developer of swe-mux; "
+            f'<a href="{REPO}/issues">say so</a> if something on it is wrong.',
         ),
     ],
 )
@@ -2983,8 +3123,7 @@ TROUBLESHOOTING = Page(
         (
             "p",
             f'Bugs go to <a href="{REPO}/issues">the issue tracker</a>, with the export attached. '
-            f'Feature requests go to <a href="{REPO}/discussions/categories/ideas">the Ideas '
-            "discussions</a>, where a thumbs-up is a vote.",
+            "Questions and ideas are welcome there too.",
         ),
     ],
 )
@@ -3230,17 +3369,16 @@ CONTRIBUTING = Page(
         ("h2", "Reporting rather than contributing"),
         (
             "p",
-            f'<a href="{REPO}/issues">Issues</a> are for bugs. '
-            f'<a href="{REPO}/discussions/categories/ideas">Ideas discussions</a> are for feature '
-            "requests, where a thumbs-up is a vote and the most-voted open ideas are drawn on the "
-            '<a href="../../roadmap/">roadmap</a>. Describe the problem rather than the fix.',
+            f'<a href="{REPO}/issues">Issues</a> are for bugs, questions and ideas alike. '
+            "Describe the problem rather than the fix, and nothing is too small: a step that "
+            "confused you is as useful as a crash.",
         ),
     ],
 )
 
 
 SECTIONS: list[Section] = [
-    Section("Getting started", [INSTALL, FIRST_SESSION, PHONE, AGENT_SETUP]),
+    Section("Getting started", [INSTALL, FIRST_SESSION, PHONE, PHONE_OPTIONS, AGENT_SETUP]),
     Section("Concepts", [PROJECTS, SESSIONS, STATUS, CONTROL_PLANE]),
     Section(
         "Working in it",

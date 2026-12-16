@@ -9,7 +9,7 @@ This repository does not use a hosted application backend for the public demo.
 **A terminal multiplexer for all your agent sessions, highly optimized for mobile use.**
 
 That headline is the operator's own line, chosen on 2026-11-08 to replace the agent-written tagline "Run every coding agent in one workspace. Know which ones need you, from your desk or your phone."
-The landing page and the README follow the marketing kit brief's message order: the phone, the same controls in every agent CLI, voice, project notes, the sidebar with each session's status, quota and account switching, then the optional parts (history and the Agent tab, processes, coordination, landing) and session survival.
+Since 2026-12-16 the landing page and the README lead with what the vendors' own apps do not do: Claude Code, Codex and other agents side by side on your own machine, then the same terminals on the phone, then the answer to "why not Remote Control?", the same controls in every agent CLI, voice, project notes and the sidebar, with everything else in one optional list.
 Lead with what the visitor can do, then explain the mechanism that supports a claim.
 Detailed configuration belongs in `/docs/`.
 
@@ -65,7 +65,7 @@ Full architecture and capture contracts: [DEMO.md](DEMO.md).
 - Use “agent CLI” in introductory prose; technical documents may use “harness.”
 - No em dashes, hype vocabulary, jokes or stock motivational copy.
 
-The claim matrix is operator-private, in `../.private/marketing/POSITIONING_2026-10-29.md`, and every channel's copy is an item in the marketing kit, `../.private/marketing/kit/` (both gitignored; primary checkout only).
+The claim matrix is operator-private, in `../.private/marketing/POSITIONING.md`, and every channel's copy is an item in the marketing kit, `../.private/marketing/kit/` (both gitignored; primary checkout only).
 The operational copy checklist is [tools/COPY_CHECKLIST.md](tools/COPY_CHECKLIST.md).
 
 ## Visuals and media
@@ -77,7 +77,7 @@ Do not introduce remote fonts, analytics or third-party embeds.
 Below the interactive demo, the frontpage uses only static WebP images cropped to the relevant feature.
 Do not use full-workspace screenshots for a feature that fits in a panel, message or composer.
 Captures exclude tutorial cards, controls, callouts and transient notifications; the interactive demo keeps its guide.
-The landing examples separately show the verification gate and the failure returned to the agent.
+The first still, `pair.webp`, is a frame of real Claude Code and Codex sessions from the marketing video studio, not the demo; the capture tool leaves it alone.
 Feature examples remain visible without opening an expander or starting playback.
 `frontpage.css` holds homepage-only layout rules so its changes do not regenerate documentation pages.
 Audio features are described in prose; there are no audio samples or sound-preview buttons.

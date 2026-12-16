@@ -1123,6 +1123,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <a href="../install/" aria-current="page">Install</a>
         <a href="../first-session/">Your first session</a>
         <a href="../phone/">Reach it from your phone</a>
+        <a href="../phone-options/">Claude Code and Codex from your phone</a>
         <a href="../agent-setup/">Have an agent set it up</a>
         <div class="dsgroup">Concepts</div>
         <a href="../projects/">Projects and Groups</a>
@@ -1178,7 +1179,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <a href="#if-nothing-is-on-your-path-afterwards">if nothing is on your path afterwards</a>
         <a href="#platform-support-stated-exactly">platform support, stated exactly</a>
         <a href="#upgrading-and-from-a-checkout">upgrading, and from a checkout</a>
-        <a href="#on-device-speech-is-a-separate-extra">on-device speech is a separate extra</a>
+        <a href="#on-device-speech-is-a-separate-download">on-device speech is a separate download</a>
       </nav>
       <div class="docsec" id="before-you-start">
         <div class="head"><span class="n">#</span><h2>Before you start</h2><span class="fill"></span></div>
@@ -1244,8 +1245,8 @@ pip show -f swe-mux</pre></div>
           <thead><tr><th>Host</th><th>What is proven</th><th>What is not</th></tr></thead>
           <tbody>
             <tr><td>Windows 10 or 11</td><td>The proving platform. The full gate runs there in CI, including the real ConPTY integration tests and the browser renderer suite, and it is the only host the desktop app ships on.</td><td>-</td></tr>
-            <tr><td>Linux</td><td>The daemon plus a browser, on a required CI leg. A daemon starts, serves a real terminal, and exits cleanly there on every push.</td><td>There is no Linux desktop app, by design.</td></tr>
-            <tr><td>macOS</td><td>The wheel installs and the CLI runs, checked on every push. The suite runs there too.</td><td>That CI leg is still allowed to fail, so treat macOS as unproven and expect to debug.</td></tr>
+            <tr><td>Linux</td><td>The daemon plus a browser, on a required CI leg. A daemon starts, serves a real terminal, and exits cleanly there on every push.</td><td>There is no Linux desktop app yet.</td></tr>
+            <tr><td>macOS</td><td>The daemon plus a browser, on a required CI leg. A daemon starts, serves a real terminal, and exits cleanly there on every push.</td><td>There is no macOS desktop app. The developer works on Windows and has not used it on a Mac day to day.</td></tr>
           </tbody>
         </table></div>
         <p class="note">The honest boundary across all three: <b>no CI job on any host starts a daemon from the published wheel</b>. Installing and running the CLI is proven everywhere. That is not the same claim as working end to end.</p>
@@ -1263,9 +1264,9 @@ npm --prefix frontend run build # a fresh clone serves no UI until this runs onc
 uv run swe-mux</pre></div>
         <p class="note">The frontend bundle is git-ignored build output, so a fresh clone serves a blank page rather than an error until that build has run once. <a href="../troubleshooting/">Troubleshooting</a> covers the symptom.</p>
       </div>
-      <div class="docsec" id="on-device-speech-is-a-separate-extra">
-        <div class="head"><span class="n">#</span><h2>On-device speech is a separate extra</h2><span class="fill"></span></div>
-        <p class="prose">Local text-to-speech and local dictation are <code>--extra voice-local</code>, roughly 400 MB of wheels and model machinery. The Windows desktop bundle always carries it. Without it swe-mux speaks through the operating system's voice engine and dictates through the browser, which is a working configuration rather than a degraded one.</p>
+      <div class="docsec" id="on-device-speech-is-a-separate-download">
+        <div class="head"><span class="n">#</span><h2>On-device speech is a separate download</h2><span class="fill"></span></div>
+        <p class="prose">Local text-to-speech and local dictation need roughly 400 MB of libraries and models, so nothing fetches them until you press the button in Settings, Voice. From a checkout they are <code>uv sync --extra voice-local</code>. Until then swe-mux speaks through the operating system's voice engine, and dictation uses Windows Speech Recognition on Windows and is unavailable elsewhere. Audio is never sent to a browser or a cloud service to be transcribed.</p>
       </div>
       <nav class="dsstep" aria-label="Page navigation">
         <span class="gap"></span>
@@ -1283,7 +1284,7 @@ uv run swe-mux</pre></div>
       <img class="brandmark dark" src="../../img/logo.png" width="640" height="73" alt="swe-mux" />
       <img class="brandmark lite" src="../../img/logo-light.png" width="640" height="73" alt="swe-mux" />
       <p>A terminal multiplexer for all your agent sessions, highly optimized for mobile use.<br />
-      Runs on your own machine, with no account and no relay.</p>
+      Runs on your own machine, with no account and no swe-mux server in between.</p>
     </div>
     <div class="fcols">
       <div class="fcol">
@@ -1302,8 +1303,7 @@ uv run swe-mux</pre></div>
         <h4>source</h4>
         <ul>
           <li><a href="https://github.com/jatoran/swe-mux">github.com/jatoran/swe-mux</a></li>
-          <li><a href="https://github.com/jatoran/swe-mux/discussions/categories/ideas">request a feature</a></li>
-          <li><a href="https://github.com/jatoran/swe-mux/issues">report a bug</a></li>
+          <li><a href="https://github.com/jatoran/swe-mux/issues">questions, ideas and bugs</a></li>
         </ul>
       </div>
       <div class="fcol">
