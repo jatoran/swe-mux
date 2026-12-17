@@ -161,3 +161,142 @@ test('rows wear their state on the leading edge, and their marks without boxes',
   expect(mark.width).toBeGreaterThanOrEqual(26)
   expect(mark.height).toBeGreaterThanOrEqual(26)
 })
+
+// ------------------------------------------------------------------- send all
+
+const batchesOf = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __batches: () => { bodies: string[]; confirm: boolean }[] }).__batches())
+
+const WAITING = [
+  HEAD,
+  'Then land the branch if it is green.',
+  '[mux] from planner\nThe schema migration is merged; rebase before you touch sqlite.py.',
+  'Write the changelog entry.',
+  'Stop and summarise what you have so far.',
+]
+
+test('send all puts everything waiting into one request, in order', async ({ page }) => {
+  await page.goto('/queue-draft-harness.html?seed=demo&ready=blocked&width=380')
+  await page.waitForSelector('.queue-item')
+  const all = page.locator('.queue-send-all')
+  await expect(all).toHaveText('Send all (5)')
+  // Says what the press will do before it is pressed, like the row's own button.
+  await expect(all).toHaveClass(/queue-send-override/)
+  await expect(all).toHaveAttribute('title', /Sends anyway: .*Sends all 5 as one message/)
+  await all.click()
+  await expect.poll(() => batchesOf(page)).toEqual([{ bodies: WAITING, confirm: true }])
+  await expect.poll(async () => new Set(await statesOf(page))).toEqual(new Set(['sent']))
+  // Nothing went through the one-message path beside it, and the button has nothing left.
+  expect(await sendsOf(page)).toEqual([])
+  await expect(all).toHaveCount(0)
+  await expect(page.locator('.queue-notice')).toHaveCount(0)
+})
+
+test('send all appears with the second message and moves no row', async ({ page }) => {
+  await page.goto('/queue-draft-harness.html?ready=safe&width=300')
+  const all = page.locator('.queue-send-all')
+  await page.locator('.queue-new').click()
+  await page.locator('.queue-edit-field').fill('one')
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.locator('.queue-item-body')).toHaveText('one')
+  await expect(all).toHaveCount(0)
+  const firstTop = (await page.locator('.queue-item').first().boundingBox())!.y
+
+  await page.locator('.queue-new').click()
+  await page.locator('.queue-edit-field').fill('two')
+  await expect(all).toHaveText('Send all (2)')
+  expect((await page.locator('.queue-item').first().boundingBox())!.y).toBe(firstTop)
+  // Both controls fit on one line at the drawer's 300 px minimum.
+  const [send, compose] = [(await all.boundingBox())!, (await page.locator('.queue-new').boundingBox())!]
+  expect(Math.round(send.y)).toBe(Math.round(compose.y))
+  expect(Math.round(send.height)).toBe(Math.round(compose.height))
+  expect(compose.x + compose.width).toBeLessThanOrEqual(300)
+})
+
+test('send all takes the text on screen, not the text last saved', async ({ page }) => {
+  await page.goto('/queue-draft-harness.html?seed=demo&ready=safe&width=380')
+  await page.waitForSelector('.queue-item')
+  await page.locator('.queue-item').nth(1).getByRole('button', { name: 'Edit this message' }).click()
+  await page.locator('.queue-edit-field').fill('Then land it, whatever colour it is.')
+  await page.locator('.queue-send-all').click()
+  await expect.poll(async () => (await batchesOf(page))[0]?.bodies[1]).toBe('Then land it, whatever colour it is.')
+  // The message that was open went with the others, so its editor closes.
+  await expect(page.locator('.queue-edit-field')).toHaveCount(0)
+})
+
+test('send all will not send the old text of a message whose edit cannot be saved', async ({ page }) => {
+  await page.goto('/queue-draft-harness.html?seed=demo&ready=safe&width=380')
+  await page.waitForSelector('.queue-item')
+  await page.locator('.queue-item').nth(1).getByRole('button', { name: 'Edit this message' }).click()
+  await page.locator('.queue-edit-field').fill('')
+  await page.locator('.queue-send-all').click()
+  await expect(page.locator('.queue-notice')).toContainText('the message you are editing is not saved')
+  expect(await batchesOf(page)).toEqual([])
+  await expect(page.locator('.queue-edit-field')).toBeVisible()
+})
+
+test('a queue that changed elsewhere is not sent unseen, and the second press sends it', async ({ page }) => {
+  await page.goto('/queue-draft-harness.html?seed=demo&ready=safe&width=380')
+  await page.waitForSelector('.queue-item')
+  await page.evaluate(() => (window as unknown as { __editElsewhere: (id: string, body: string) => void })
+    .__editElsewhere('m2', 'Do not land the branch.'))
+  const all = page.locator('.queue-send-all')
+  await all.click()
+  await expect(page.locator('.queue-notice')).toContainText('the queue changed since you last saw it')
+  expect(await batchesOf(page)).toEqual([])
+  // The refusal refreshed the list, so what is on screen now is what will be sent.
+  await expect(page.locator('.queue-item-body').nth(1)).toHaveText('Do not land the branch.')
+  await all.click()
+  await expect.poll(async () => (await batchesOf(page))[0]?.bodies[1]).toBe('Do not land the branch.')
+})
+
+test('a protection refuses send all without moving a row or disabling the button', async ({ page }) => {
+  await page.goto('/queue-draft-harness.html?seed=demo&ready=protected&width=380')
+  await page.waitForSelector('.queue-item')
+  const all = page.locator('.queue-send-all')
+  await expect(all).toHaveClass(/queue-send-refused/)
+  await expect(all).toBeEnabled()
+  const tops = () => page.locator('.queue-item').evaluateAll(
+    items => items.map(item => Math.round(item.getBoundingClientRect().top)),
+  )
+  const before = await tops()
+  await all.click()
+  await expect(page.locator('.queue-notice')).toContainText('Nothing overrides this one')
+  expect(await tops()).toEqual(before)
+  await expect(all).toHaveText('Send all (5)')
+})
+
+test('while send all is in flight nothing in the queue can be acted on', async ({ page }) => {
+  await page.goto('/queue-draft-harness.html?seed=demo&ready=safe&width=380&sendDelay=1500')
+  await page.waitForSelector('.queue-item')
+  const all = page.locator('.queue-send-all')
+  await all.click()
+  await expect(all).toHaveText('Sending…')
+  await expect(all).toBeDisabled()
+  await expect(page.locator('.queue-send')).toBeDisabled()
+  await expect(page.locator('.queue-item').nth(1).getByRole('button', { name: 'Delete this message' })).toBeDisabled()
+  await expect.poll(async () => new Set(await statesOf(page)), { timeout: 5000 }).toEqual(new Set(['sent']))
+})
+
+test('a refusal never covers the button it says to press again', async ({ page }) => {
+  // On a short queue the compose row is partway down the pane, so the notice's fixed place
+  // at the foot could land on it; and a pointer still resting there from the press held it
+  // open for good. Swept over heights, because which one collides depends on the list.
+  await page.goto('/queue-draft-harness.html?seed=demo&ready=protected&width=380')
+  await page.waitForSelector('.queue-item')
+  const all = page.locator('.queue-send-all')
+  const notice = page.locator('.queue-notice')
+  for (let height = 360; height <= 900; height += 60) {
+    await page.setViewportSize({ width: 1280, height })
+    await all.click()
+    await expect(notice).toBeVisible()
+    await expect(all).toBeEnabled()
+    const [said, button, pane] = await Promise.all(
+      [notice, all, page.locator('.queue-pane')].map(async item => (await item.boundingBox())!),
+    )
+    const apart = said.y + said.height <= button.y + 1 || said.y >= button.y + button.height - 1
+    expect(apart, `the notice is on the button at ${height}px`).toBe(true)
+    expect(said.y + said.height).toBeLessThanOrEqual(pane.y + pane.height)
+    expect(said.y).toBeGreaterThanOrEqual(pane.y)
+  }
+})

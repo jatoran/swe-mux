@@ -30240,26 +30240,26 @@
   "queueApi.8b762f6bdd": [
     {
       "file": "src/queueApi.ts",
-      "line": 462,
+      "line": 495,
       "values": "{ value1: message.sender_label || message.sender_id || t(\"queueApi.03a2317923\") }"
     }
   ],
   "queueApi.03a2317923": [
     {
       "file": "src/queueApi.ts",
-      "line": 462
+      "line": 495
     }
   ],
   "queueApi.36ed3e344c": [
     {
       "file": "src/queueApi.ts",
-      "line": 464
+      "line": 497
     }
   ],
   "queueApi.2984d91480": [
     {
       "file": "src/queueApi.ts",
-      "line": 467
+      "line": 500
     }
   ],
   "queueDraftSaver.c5a003bd7f": [
@@ -30268,785 +30268,835 @@
       "line": 238
     }
   ],
+  "QueuePane.sendAllChanged": [
+    {
+      "file": "src/QueuePane.tsx",
+      "line": 135
+    }
+  ],
+  "QueuePane.sendAllCommand": [
+    {
+      "file": "src/QueuePane.tsx",
+      "line": 137,
+      "values": "{ command: outcome.command }"
+    }
+  ],
   "QueuePane.4d0f820550": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 129
+      "line": 139
     }
   ],
   "QueuePane.856b0a9aa8": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 137,
+      "line": 147,
+      "values": "{ value1: said }"
+    }
+  ],
+  "QueuePane.sendAllBlocked": [
+    {
+      "file": "src/QueuePane.tsx",
+      "line": 149,
       "values": "{ value1: said }"
     }
   ],
   "QueuePane.50e3e8391c": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 138,
+      "line": 150,
       "values": "{ value1: said }"
     }
   ],
   "QueuePane.f50bfa553f": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 143
+      "line": 155
     }
   ],
   "QueuePane.48d8c7c8c1": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 145,
+      "line": 157,
       "values": "{ value1: new Date(outcome.notBefore * 1000).toLocaleString(uiLocale.value) }"
+    }
+  ],
+  "QueuePane.sendAllExpired": [
+    {
+      "file": "src/QueuePane.tsx",
+      "line": 159
     }
   ],
   "QueuePane.d28629e18d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 155
+      "line": 167
     }
   ],
   "QueuePane.d2cd9daf2e": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 156
+      "line": 168
     }
   ],
   "QueuePane.4e9e1f6011": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 157
+      "line": 169
     }
   ],
   "QueuePane.945d2c0350": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 168
+      "line": 180
     }
   ],
   "QueuePane.9c80e8331a": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 170
+      "line": 182
     },
     {
       "file": "src/QueuePane.tsx",
-      "line": 172
+      "line": 184
     }
   ],
   "QueuePane.d81c55f49c": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 172
+      "line": 184
     }
   ],
   "QueuePane.2e1cfa82b0": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 174
+      "line": 186
     }
   ],
   "QueuePane.5539672827": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 176
+      "line": 188
     }
   ],
   "QueuePane.9e8dd48d9f": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 191,
+      "line": 203,
       "values": "{ value1: Math.round(lapse.idle_seconds / 60) }"
     }
   ],
   "QueuePane.2c3e127a0b": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 192,
+      "line": 204,
       "values": "{ value1: Math.round(lapse.window_minutes) }"
     }
   ],
   "QueuePane.b57f160c0f": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 199
+      "line": 211
     }
   ],
   "QueuePane.358a4d279a": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 200
+      "line": 212
     }
   ],
   "QueuePane.23dbd34e88": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 201
+      "line": 213
     }
   ],
   "QueuePane.846f1fe30a": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 204,
+      "line": 216,
       "values": "{ value1: row.disabled_reason, value2: describeLapse(row.lapse) }"
     }
   ],
   "QueuePane.b4dc66dde8": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 204
+      "line": 216
     }
   ],
   "QueuePane.1005c959d6": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 207,
+      "line": 219,
       "values": "{ value1: row.sends_remaining, value2: (row.sends_remaining === 1) ? 'yes' : 'no' }"
     }
   ],
   "QueuePane.1f96d599e4": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 208,
+      "line": 220,
       "values": "{ value1: minutes }"
     }
   ],
   "QueuePane.cc74fa0bd6": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 214
+      "line": 226
     }
   ],
   "QueuePane.0d31e8c699": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 216
+      "line": 228
     }
   ],
   "QueuePane.32371990bf": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 217
+      "line": 229
     }
   ],
   "QueuePane.13ed902f40": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 219
+      "line": 231
     }
   ],
   "QueuePane.011d7823b6": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 220,
+      "line": 232,
       "values": "{ value1: parts.join(' · ') }"
     }
   ],
   "QueuePane.64f06c9698": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 268
+      "line": 283
     }
   ],
   "QueuePane.ad1a2d921d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 309,
+      "line": 324,
       "values": "{ editorTargetLabel: editorTargetLabel }"
+    }
+  ],
+  "QueuePane.sendAllUnsaved": [
+    {
+      "file": "src/QueuePane.tsx",
+      "line": 588
     }
   ],
   "QueuePane.76e243c4e8": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 626
+      "line": 684
     },
     {
       "file": "src/QueuePane.tsx",
-      "line": 627
+      "line": 685
     }
   ],
   "QueuePane.3031f3bb96": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 639
+      "line": 697
     }
   ],
   "QueuePane.989ad86f28": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 639
+      "line": 697
     },
     {
       "file": "src/QueuePane.tsx",
-      "line": 640
+      "line": 698
     }
   ],
   "QueuePane.41e0bd0fbe": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 640
+      "line": 698
     }
   ],
   "QueuePane.280b10c89c": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 656
+      "line": 714
     }
   ],
   "QueuePane.736612d4d0": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 677
+      "line": 735
     }
   ],
   "QueuePane.d6e856081e": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 678
+      "line": 736
     }
   ],
   "QueuePane.28d03596d2": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 684
+      "line": 742
     }
   ],
   "QueuePane.19766ed6cc": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 684
+      "line": 742
     },
     {
       "file": "src/QueuePane.tsx",
-      "line": 720
+      "line": 778
     }
   ],
   "QueuePane.a624284888": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 688
+      "line": 746
     }
   ],
   "QueuePane.dc96a020ca": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 688
+      "line": 746
     }
   ],
   "QueuePane.7545a8a377": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 692
+      "line": 750
     }
   ],
   "QueuePane.90cc978f71": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 692
+      "line": 750
     }
   ],
   "QueuePane.83e854047d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 694
+      "line": 752
     }
   ],
   "QueuePane.6d4cb6b0b6": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 699,
+      "line": 757,
       "values": "{ label: preset.label }"
     }
   ],
   "QueuePane.c3a5d000c9": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 734
+      "line": 794
     }
   ],
   "QueuePane.a2d0c4fa53": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 735
+      "line": 795
     }
   ],
   "QueuePane.d6587c66fe": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 736
+      "line": 796
     }
   ],
   "QueuePane.a74defd9b5": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 783
+      "line": 843
     }
   ],
   "QueuePane.3a56461823": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 791
+      "line": 851
     }
   ],
   "QueuePane.sending": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 801
+      "line": 861
+    },
+    {
+      "file": "src/QueuePane.tsx",
+      "line": 1301
     }
   ],
   "QueuePane.5880328783": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 801
+      "line": 861
     }
   ],
   "QueuePane.cc2a6867d8": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 805
+      "line": 865
     }
   ],
   "QueuePane.69c8264e75": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 809
+      "line": 869
     }
   ],
   "QueuePane.d5cb968264": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 809
+      "line": 869
     }
   ],
   "QueuePane.e9b29c3345": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 815
+      "line": 875
     }
   ],
   "QueuePane.5d156220b6": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 821
+      "line": 881
     }
   ],
   "QueuePane.e6c0d040b8": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 824
+      "line": 884
     }
   ],
   "QueuePane.03014809ab": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 833
+      "line": 893
     },
     {
       "file": "src/QueuePane.tsx",
-      "line": 834
+      "line": 894
     }
   ],
   "QueuePane.e3a42b6c3b": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 843
+      "line": 903
     },
     {
       "file": "src/QueuePane.tsx",
-      "line": 844
+      "line": 904
     }
   ],
   "QueuePane.6c59d8038d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 854
+      "line": 914
     }
   ],
   "QueuePane.f8d46c2570": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 855
+      "line": 915
     }
   ],
   "QueuePane.84decadec7": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 871
+      "line": 931
     }
   ],
   "QueuePane.11a6767d56": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 874
+      "line": 934
     }
   ],
   "QueuePane.c6c1c9a9c8": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 889
+      "line": 949
     }
   ],
   "QueuePane.5c33ed947d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 892,
+      "line": 952,
       "values": "{ chain_depth: message.chain_depth }"
     }
   ],
   "QueuePane.cabc4287ed": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 894,
+      "line": 954,
       "values": "{ value1: new Date(message.constraints.not_before * 1000).toLocaleTimeString(uiLocale.value) }"
     }
   ],
   "QueuePane.b35bb2daa4": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 897
+      "line": 957
     }
   ],
   "QueuePane.a254c3daa3": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 898
+      "line": 958
     }
   ],
   "QueuePane.7743ce348d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 942
+      "line": 1002
     }
   ],
   "QueuePane.b690df13a5": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 943
+      "line": 1003
     }
   ],
   "QueuePane.1c65f8557d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 996,
+      "line": 1057,
       "values": "{ value1: verdict.summary }"
     }
   ],
   "QueuePane.fe59df8919": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 998,
+      "line": 1060,
       "values": "{ value1: verdict.summary }"
     }
   ],
   "QueuePane.sendAheadOfSchedule": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1000
+      "line": 1062
     }
   ],
   "QueuePane.d180396165": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1016
+      "line": 1079
     }
   ],
   "QueuePane.9c0df3ed9a": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1017
+      "line": 1080
     }
   ],
   "QueuePane.84608cecf1": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1018,
+      "line": 1081,
       "values": "{ value1: verdict.also.join('; ') }"
     }
   ],
   "QueuePane.69e7de319b": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1021
+      "line": 1084
     }
   ],
   "QueuePane.52271b2288": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1043
+      "line": 1106
     }
   ],
   "QueuePane.6187c64929": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1045,
+      "line": 1108,
       "values": "{ value1: view?.pending ?? 0 }"
     }
   ],
   "QueuePane.8d553d2d68": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1045
+      "line": 1108
     }
   ],
   "QueuePane.beed3fdf66": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1050
+      "line": 1113
     }
   ],
   "QueuePane.f43a3a268d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1052,
+      "line": 1115,
       "values": "{ value1: fleetPending > 0 ? t(\"QueuePane.50843318c9\", { value1: fleetPending > 99 ? '99+' : fleetPending }) : '' }"
     }
   ],
   "QueuePane.50843318c9": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1052,
+      "line": 1115,
       "values": "{ value1: fleetPending > 99 ? '99+' : fleetPending }"
     }
   ],
   "QueuePane.fcb8385637": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1056
+      "line": 1119
     },
     {
       "file": "src/QueuePane.tsx",
-      "line": 1057
+      "line": 1120
     }
   ],
   "QueuePane.c37ee26d66": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1084
+      "line": 1147
     }
   ],
   "QueuePane.readinessMore": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1098
+      "line": 1161
     }
   ],
   "QueuePane.559be70522": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1131
+      "line": 1194
     }
   ],
   "QueuePane.19bc9b1fb2": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1133,
+      "line": 1196,
       "values": "{ value1: <span aria-hidden=\"true\">{autoOpen ? '▾' : '▸'}</span>, value2: describeAuto(auto, sessionTargeted ? sessionId : '') }"
     }
   ],
   "QueuePane.4e88db33e9": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1144
+      "line": 1207
     }
   ],
   "QueuePane.7ffdd2dd6b": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1146
+      "line": 1209
     }
   ],
   "QueuePane.547fc3d387": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1153
+      "line": 1216
     }
   ],
   "QueuePane.80ad6e22f4": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1163
+      "line": 1226
     }
   ],
   "QueuePane.85c148c745": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1171
+      "line": 1234
     }
   ],
   "QueuePane.916f659105": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1177,
+      "line": 1240,
       "values": "{ value1: policy.lapse.idle_seconds !== null ? t(\"QueuePane.2df8def6d8\", { value1: Math.round(policy.lapse.idle_seconds / 60) }) : t(\"QueuePane.c05749bfbc\"), value2: policy.lapse.window_minutes !== null && t(\"QueuePane.2ff113af25\", { value1: Math.round(policy.lapse.window_minutes) }), value3: !!poli"
     }
   ],
   "QueuePane.2df8def6d8": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1177,
+      "line": 1240,
       "values": "{ value1: Math.round(policy.lapse.idle_seconds / 60) }"
     }
   ],
   "QueuePane.c05749bfbc": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1177
+      "line": 1240
     }
   ],
   "QueuePane.2ff113af25": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1177,
+      "line": 1240,
       "values": "{ value1: Math.round(policy.lapse.window_minutes) }"
     }
   ],
   "QueuePane.fa25363563": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1177,
+      "line": 1240,
       "values": "{ pending: policy.lapse.pending }"
     }
   ],
   "QueuePane.850d678087": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1177
+      "line": 1240
     }
   ],
   "QueuePane.a7b4c61782": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1179,
+      "line": 1242,
       "values": "{ value1: policy.reply_window.branch || t(\"QueuePane.15e628b344\") }"
     }
   ],
   "QueuePane.15e628b344": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1179
+      "line": 1242
     }
   ],
   "QueuePane.0be4604e3b": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1179,
+      "line": 1242,
       "values": "{ value1: policy.reply_window.target_name || t(\"QueuePane.d885d2d3c4\") }"
     }
   ],
   "QueuePane.d885d2d3c4": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1179
+      "line": 1242
     }
   ],
   "QueuePane.eed769804e": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1179,
+      "line": 1242,
       "values": "{ thread_messages_used: policy.reply_window.thread_messages_used, thread_messages_limit: policy.reply_window.thread_messages_limit }"
     }
   ],
   "QueuePane.21b48d8f7b": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1182
+      "line": 1245
     }
   ],
   "QueuePane.eb60ac7e09": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1183
+      "line": 1246
     }
   ],
   "QueuePane.24460aaed7": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1193
+      "line": 1256
     }
   ],
   "QueuePane.2520e73720": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1196
+      "line": 1259
     }
   ],
   "QueuePane.d4fa94833a": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1196
+      "line": 1259
     }
   ],
   "QueuePane.e56deccbbf": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1201
+      "line": 1264
     }
   ],
   "QueuePane.0aa3dff18c": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1203
+      "line": 1266
     }
   ],
   "QueuePane.9d27c6fbd8": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1204
+      "line": 1267
     }
   ],
   "QueuePane.c755588ba5": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1206
+      "line": 1269
     }
   ],
   "QueuePane.4beb1c328d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1207,
+      "line": 1270,
       "values": "{ auto_sends: auto.promotion.auto_sends, required_sends: auto.promotion.required_sends, proving_days: auto.promotion.proving_days, required_days: auto.promotion.required_days, unsafe_reports: auto.promotion.unsafe_reports }"
     }
   ],
   "QueuePane.7d086337f3": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1222
+      "line": 1285
     }
   ],
   "QueuePane.29dcece0e9": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1224,
+      "line": 1287,
       "values": "{ value1: <span aria-hidden=\"true\">{showDone ? '▾' : '▸'}</span>, length: done.length }"
+    }
+  ],
+  "QueuePane.sendAllHint": [
+    {
+      "file": "src/QueuePane.tsx",
+      "line": 1296,
+      "values": "{ count: sendable.length }"
+    }
+  ],
+  "QueuePane.sendAll": [
+    {
+      "file": "src/QueuePane.tsx",
+      "line": 1301,
+      "values": "{ count: sendable.length }"
     }
   ],
   "QueuePane.da0569490c": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1231
+      "line": 1305
     }
   ],
   "QueuePane.78f5975a5d": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1235
+      "line": 1309
     }
   ],
   "QueuePane.a269959dae": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1240
+      "line": 1314
     }
   ],
   "QueuePane.dismissNotice": [
     {
       "file": "src/QueuePane.tsx",
-      "line": 1257
+      "line": 1332
     },
     {
       "file": "src/QueuePane.tsx",
-      "line": 1258
+      "line": 1333
     }
   ],
   "QuotaAnalytics.82274d4336": [

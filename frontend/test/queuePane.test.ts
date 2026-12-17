@@ -139,3 +139,15 @@ test('revealing a queue is not a request to compose in it', () => {
   assert.match(opener, /if \(compose\) setQueueOpenToken/)
   assert.equal(app.split('openQueueForSession(sid, false)').length - 1, 2)
 })
+
+test('a notice makes way for the compose row wherever the list has put it', async () => {
+  const { noticeLift } = await import('../src/paneTransients.ts')
+  // Pinned to the foot by a long list: the resting place already clears it.
+  assert.equal(noticeLift({ resting: 46, height: 40, below: 0, above: 36 }), 46)
+  // Well up the pane on a short one: nothing to make way for.
+  assert.equal(noticeLift({ resting: 46, height: 40, below: 300, above: 336 }), 46)
+  // In the way, with room under it: under it, where nothing else is drawn.
+  assert.equal(noticeLift({ resting: 46, height: 40, below: 60, above: 96 }), 14)
+  // In the way, with no room under it: over it.
+  assert.equal(noticeLift({ resting: 46, height: 40, below: 20, above: 56 }), 62)
+})

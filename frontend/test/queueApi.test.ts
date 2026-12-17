@@ -3,9 +3,13 @@ import test from 'node:test'
 import {
   deleteQueueMessage,
   isPendingQueueState,
+  mapQueueBatchError,
   mapQueueSendError,
+  queueBatch,
   queueHead,
   scheduleStatus,
+  sendableMessages,
+  sendAllQueueMessages,
   senderLabel,
   type QueueMessage,
 } from '../src/queueApi.ts'
@@ -163,4 +167,83 @@ test('an unknown failure degrades to a plain error outcome, never a throw', () =
   const outcome = mapQueueSendError(new Error('network down'))
   assert.equal(outcome.status, 'error')
   assert.ok('error' in outcome && outcome.error.includes('network down'))
+})
+
+test('send all covers everything waiting, in queue order, and nothing already going', () => {
+  const items = [
+    message('later', 4, 'draft'),
+    message('sent', 0, 'sent'),
+    message('head', 2, 'blocked'),
+    message('going', 1, 'delivering'),
+    message('next', 3, 'armed'),
+    message('lost', 5, 'stranded'),
+  ]
+  assert.deepEqual(sendableMessages(items).map(item => item.id), ['head', 'next', 'later'])
+  assert.deepEqual(items.map(item => item.id)[0], 'later', 'the list it was given is left alone')
+})
+
+test('send all quotes the revision the open editor was last saved at', () => {
+  const items = [message('a', 0, 'armed'), message('b', 1, 'draft')]
+  assert.deepEqual(queueBatch(items, null), [{ id: 'a', revision: 1 }, { id: 'b', revision: 1 }])
+  // An autosave advanced it past what the last fetch reported.
+  assert.deepEqual(
+    queueBatch(items, { messageId: 'b', revision: 4 }),
+    [{ id: 'a', revision: 1 }, { id: 'b', revision: 4 }],
+  )
+  // A draft created by that same save is in no fetch yet, and is the newest of them.
+  assert.deepEqual(
+    queueBatch(items, { messageId: 'new', revision: 1 }).map(item => item.id),
+    ['a', 'b', 'new'],
+  )
+  // A blank draft was never created, so there is nothing of it to send.
+  assert.equal(queueBatch(items, { messageId: '', revision: 0 }).length, 2)
+  // And a message open in the editor that has since been sent is not sent again.
+  assert.deepEqual(
+    queueBatch([...items, message('c', 2, 'sent')], { messageId: 'c', revision: 2 }).map(item => item.id),
+    ['a', 'b'],
+  )
+})
+
+test('send all is one request naming every message and its revision', async () => {
+  const realFetch = globalThis.fetch
+  const requests: { url: string; body: unknown }[] = []
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(input), body: JSON.parse(String(init?.body)) })
+    return new Response(JSON.stringify({ status: 'sent', confirmed: true }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    })
+  }) as typeof fetch
+  try {
+    const outcome = await sendAllQueueMessages(
+      [{ id: 'a', revision: 1 }, { id: 'b', revision: 4 }],
+      { confirm: true, idempotencyKey: 'press' },
+    )
+    assert.deepEqual(outcome, { status: 'sent', confirmed: true })
+  } finally {
+    globalThis.fetch = realFetch
+  }
+  assert.deepEqual(requests, [{
+    url: '/api/queue/send-all',
+    body: {
+      messages: [{ message_id: 'a', revision: 1 }, { message_id: 'b', revision: 4 }],
+      confirm: true,
+      idempotency_key: 'press',
+    },
+  }])
+})
+
+test('every way the queue can have moved on is one answer for send all', () => {
+  for (const code of [
+    'queue_order_changed', 'head_of_line_blocked', 'revision_conflict', 'invalid_state', 'not_found',
+  ]) assert.deepEqual(mapQueueBatchError(apiError({ code })), { status: 'queue_changed' }, code)
+  assert.deepEqual(
+    mapQueueBatchError(apiError({ code: 'command_in_batch', command: '/compact' })),
+    { status: 'command', command: '/compact' },
+  )
+  // Everything that is about the target reads exactly as it does for one message.
+  assert.deepEqual(
+    mapQueueBatchError(apiError({ code: 'delivery_protected', reasons: ['approval_required'] })),
+    { status: 'blocked', reasons: ['approval_required'], protected: true },
+  )
+  assert.equal(mapQueueBatchError(apiError({ code: 'batch_too_large', error: 'too long' })).status, 'error')
 })

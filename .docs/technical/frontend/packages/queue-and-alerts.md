@@ -27,8 +27,11 @@ Its drawer rendering follows focus, and its `queue:` pane leaf pins a target.
 Two rules keep the list still, and both are about where a thing is drawn rather than what it says.
 `send` passes `confirm: true` on the one press, so there is no refusal to click through and no second button state.
 `sendAdvice` derives the button's tone and tooltip from the advisory verdict and never disables it.
+`sendAll` is the same press for everything waiting, as one `send-all` request: it flushes the open editor, then names `queueBatch(messages, saved)` - the list on screen at the revisions on screen, with the editor's own last save taking precedence over the fetch it has outrun.
+`mapQueueBatchError` folds every way the queue can have moved on into one `queue_changed`, because the remedy for all of them is to look again.
 Nothing is drawn in the flow between the header and the list except two one-line strips.
 What the pane reports is a `Notice` drawn `position:absolute` over the foot of the pane, said through `say` and gone after `NOTICE_MS` unless a pointer rests on it.
+`useNoticeClearance` moves it off the compose row when a short list puts that row where the notice rests; `noticeLift` is the arithmetic, kept pure so it is tested without a browser.
 What the readiness strip knows beyond its line is `readinessNotes`, drawn as a detail over the list from the strip's mark: `hover` from a mouse or keyboard focus, `pinned` from a press.
 
 ```tsx

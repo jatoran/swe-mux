@@ -44,6 +44,8 @@ const writes: string[] = []
 //: Every `send-next` the harness took, with the override flag it carried: the difference
 //: between "one press sent it" and "one press asked, a second confirmed".
 const sends: { body: string; confirm: boolean }[] = []
+//: Every `send-all` the harness took, as the bodies it named in the order it named them.
+const batches: { bodies: string[]; confirm: boolean }[] = []
 let nextId = 1
 
 //: A queue with one row in each state a reader meets, for the layout assertions and for
@@ -215,6 +217,34 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return json({ status: 'sent', confirmed: ready !== 'safe' })
   }
 
+  if (url.includes('/api/queue/send-all') && method === 'POST') {
+    const listed = payload.messages as { message_id: string; revision: number }[]
+    const named = listed.map(entry => rows.find(row => row.id === entry.message_id))
+    if (named.some((row, index) => !row || row.revision !== listed[index].revision)) {
+      return json({ error: 'the message changed since you last saw it', code: 'revision_conflict' }, 409)
+    }
+    const batch = named as Row[]
+    const leading = rows.filter(row => PENDING.has(row.state)).slice(0, batch.length)
+    if (leading.some((row, index) => row !== batch[index])) {
+      return json({ error: 'the queue was reordered', code: 'queue_order_changed' }, 409)
+    }
+    batches.push({ bodies: batch.map(row => row.body), confirm: payload.confirm === true })
+    if (sendDelayMs) await new Promise(resolve => setTimeout(resolve, sendDelayMs))
+    if (ready === 'protected') {
+      batch[0].state = 'blocked'
+      batch[0].blocked_reasons = ['awaiting_approval']
+      return json(
+        {
+          error: 'delivery is blocked by a protection that cannot be overridden',
+          code: 'delivery_protected', reasons: ['awaiting_approval'], protected: true, state: 'blocked',
+        },
+        409,
+      )
+    }
+    for (const row of batch) row.state = 'sent'
+    return json({ status: 'sent', confirmed: ready !== 'safe' })
+  }
+
   if (url.includes('/api/queue/messages') && method === 'POST') {
     const body = String(payload.body ?? '')
     //: The daemon's own refusal, reproduced: an empty body is a 400, never a row.
@@ -302,7 +332,13 @@ draw()
 Object.assign(window as unknown as Record<string, unknown>, {
   __writes: () => writes.slice(),
   __sends: () => sends.map(send => ({ ...send })),
+  __batches: () => batches.map(batch => ({ ...batch })),
   __rows: () => rows.map(row => ({ ...row })),
+  //: Another device editing a message this pane has already drawn.
+  __editElsewhere: (id: string, body: string) => {
+    const row = rows.find(item => item.id === id)
+    if (row) { row.body = body; row.revision += 1 }
+  },
   //: Stands in for the drawer being swiped shut: the pane is unmounted with the field
   //: still holding characters the debounce has not fired for.
   __unmount: () => render(null, root),

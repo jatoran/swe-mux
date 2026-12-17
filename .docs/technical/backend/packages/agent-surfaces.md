@@ -170,7 +170,9 @@ Every refusal is a typed `WatchRefusal` (a `QueueError`).
 The persistent prompt queue.
 
 - The durable message store: states, strict head-of-line, revisions, sender provenance, correlation, relay depth.
-- Typed operations: enqueue, edit, arm, move, cancel, delete, retarget, schedule, send-next.
+- Typed operations: enqueue, edit, arm, move, cancel, delete, retarget, schedule, send-next, send-all.
+- One delivery path for both sends: `claim_batch` takes the queue's leading messages in one transaction, `_deliver` checks and writes them as one prompt, and `finalize_deliveries` closes all of their audit rows in one transaction.
+  `send_next` is that path over one message; do not add a second one for several.
 - Content-erasing delete tombstones and delivery constraints.
 - Auto-policy and proving-counter tables, including the lapse-audit columns and the two derived reads behind them (`pending_message_count`, `open_reply_windows`).
 - The arming floor, and the two forms of receiver authorization that pass it: the standing `accept_agent_messages` grant for an `agent` sender, and `solicited_by` naming the target's own request for anything else. Recorded on the row (schema version 6) rather than inferred, because a message that arrived armed from a non-human sender has to be able to name what asked for it.

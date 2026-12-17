@@ -1,11 +1,11 @@
 """Phase 4: the persistent manual prompt queue.
 
 Durable, ordered messages a user stages against a target agent run. Delivery is
-always an explicit user act through one typed operation (`send_next`); nothing
-in this module fires on a timer or delivers autonomously. The storage model is
-mailbox-shaped so later senders (Phase 5 mailbox/agent messages, the
-control-plane queue-draft channel) can be added without a migration into an
-orchestration framework.
+always an explicit user act through one typed operation (`send_next`, or
+`send_all` for several messages as one prompt); nothing in this module fires on
+a timer or delivers autonomously. The storage model is mailbox-shaped so later
+senders (Phase 5 mailbox/agent messages, the control-plane queue-draft channel)
+can be added without a migration into an orchestration framework.
 
 Load-bearing rules, from `development/ROADMAP.md` Phase 4:
 
@@ -16,7 +16,8 @@ Load-bearing rules, from `development/ROADMAP.md` Phase 4:
   silently retargeting a successor conversation.
 - Strict head-of-line: later items may be armed in advance, but an earlier
   pending (draft/armed/blocked/delivering) item blocks their delivery until it
-  is sent, cancelled, or explicitly skipped.
+  is sent, cancelled, or explicitly skipped. Several may go at once, but only as
+  the queue's leading run, in order and all together.
 - The exact body shown is the body delivered: edits increment ``revision`` and
   the send operation validates against the revision the user last saw. There
   is no hidden rendered variant.
@@ -41,6 +42,7 @@ import sqlite3
 import time
 import uuid
 from collections.abc import Callable, Collection, Hashable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
@@ -90,7 +92,7 @@ DELIVERY_JUDGEMENT_ATTEMPTS = 3
 READ_CACHE_LIMIT = 512
 _MISS = object()
 
-QUEUE_SCHEMA_VERSION = 7
+QUEUE_SCHEMA_VERSION = 8
 QUEUE_EVENT_LOOP = "prompt-queue-events"
 
 # States exactly per the roadmap. `delivering` is transient but persisted so a
@@ -281,6 +283,36 @@ def delivery_mode(message: dict[str, Any]) -> str:
     return mode if mode in DELIVERY_MODES else DELIVERY_WHEN_IDLE
 
 
+#: What stands between two queued messages sent as one: a rule on a line of its own.
+#: The blank lines are part of it, because in Markdown a rule directly under a line of
+#: text turns that line into a heading instead of separating anything.
+BATCH_SEPARATOR = "\n\n---\n\n"
+
+#: A body that opens with a CLI command (`/compact`, `/review-pr 12`). A path does not
+#: match: in `/home/me/x` the first word holds a second slash.
+_LEADING_COMMAND = re.compile(r"\s*(/[A-Za-z][\w:.-]*)(?=\s|$)")
+
+
+def leading_command(body: str) -> str | None:
+    """The slash command a body opens with, or ``None``.
+
+    A CLI reads one only at the very start of a prompt, and takes everything after it
+    as its argument. So a command cannot be one part of a combined message: at the
+    front it swallows every message behind it, and anywhere else it never runs.
+    """
+    match = _LEADING_COMMAND.match(body)
+    return match.group(1) if match else None
+
+
+def combined_body(bodies: Sequence[str]) -> str:
+    """Several queued bodies as the one text the target receives.
+
+    Each body is delivered as its row shows it, less the blank lines at its two ends,
+    which would otherwise read as uneven gaps around the separator.
+    """
+    return BATCH_SEPARATOR.join(body.strip("\r\n") for body in bodies)
+
+
 def is_send_cap_reason(reason: Any) -> bool:
     """Whether a grant is switched off *only* because it ran out of auto-sends."""
     text = str(reason or "")
@@ -387,6 +419,9 @@ CREATE TABLE IF NOT EXISTS queue_deliveries (
   -- collapsing "we did not see it" into "it did not happen" is the same
   -- conflation on the audit side that the oracle exists to remove on the live one.
   submitted INTEGER,
+  -- Set when several messages went to the target as one prompt: the same id on the
+  -- row of each. Such rows describe one write, so `bytes` is that whole write's.
+  batch_id TEXT,
   outcome TEXT NOT NULL,
   error TEXT,
   bytes INTEGER,
@@ -452,6 +487,42 @@ class QueueError(Exception):
         self.code = code
         self.status = status
         self.payload = payload
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedMessage:
+    """One message taken out of the queue to be delivered.
+
+    ``message`` is the row as it read *before* the claim, so its state and blocked
+    reasons are what a refusal puts back.
+    """
+
+    delivery_id: str
+    message: dict[str, Any]
+
+    @property
+    def id(self) -> str:
+        return str(self.message["id"])
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryResult:
+    """How one claimed message's attempt ended: its audit row and its next state."""
+
+    delivery_id: str
+    message_id: str
+    outcome: str
+    message_state: str
+    delivery_state: str | None = None
+    reasons: list[str] | None = None
+    confirmed: bool = False
+    interjected: bool = False
+    submitted: bool | None = None
+    error: str | None = None
+    byte_count: int | None = None
+    blocked_reasons: list[str] | None = None
+    stranded_reason: str | None = None
+    cancel_kind: str | None = None
 
 
 def _tune_connection(db: sqlite3.Connection) -> None:
@@ -590,6 +661,10 @@ class PromptQueueStore:
             # that could not tell a consumed submit from a swallowed one, so the
             # honest value for all of them is NULL.
             self._db.execute("ALTER TABLE queue_deliveries ADD COLUMN submitted INTEGER")
+        if delivery_columns and "batch_id" not in delivery_columns:
+            # Which deliveries were one write. NULL is right for every older row:
+            # until this column existed a delivery carried exactly one message.
+            self._db.execute("ALTER TABLE queue_deliveries ADD COLUMN batch_id TEXT")
         policy_columns = {
             str(row["name"])
             for row in self._db.execute("PRAGMA table_info(queue_auto_policy)").fetchall()
@@ -1184,16 +1259,43 @@ class PromptQueueStore:
         *,
         initiator: str = "user",
     ) -> dict[str, Any]:
-        """Atomically claim the queue head for delivery.
+        """Atomically claim the queue head for delivery (`claim_batch` of one)."""
+        claim = await self.claim_batch(
+            [(message_id, revision)], idempotency_key, initiator=initiator
+        )
+        if claim["status"] == "duplicate":
+            return claim
+        (claimed,) = claim["claimed"]
+        return {
+            "status": "claimed",
+            "delivery_id": claimed.delivery_id,
+            "message": claimed.message,
+        }
 
-        One transaction re-checks existence, pending state, revision, and the
-        strict head-of-line rule, then flips the item to ``delivering`` and
-        opens the audit row. A repeated idempotency key returns the recorded
-        outcome instead of a second claim — that is the no-duplicate-delivery
-        guarantee across retried HTTP calls and daemon restarts.
+    async def claim_batch(
+        self,
+        items: Sequence[tuple[str, int]],
+        idempotency_key: str | None,
+        *,
+        initiator: str = "user",
+    ) -> dict[str, Any]:
+        """Atomically claim the first ``len(items)`` pending messages of one queue.
+
+        ``items`` is ``(message id, revision)`` in the order the caller saw them. One
+        transaction re-checks existence, pending state, and revision for each, then
+        the strict head-of-line rule for all of them together: they must be exactly
+        the queue's leading pending messages, in that order, so nothing is stepped
+        over and nothing is sent in an order nobody saw. Only then are they flipped to
+        ``delivering`` and their audit rows opened - all of them or none. A message
+        that arrived behind them is simply not part of this and stays queued.
+
+        A repeated idempotency key returns the recorded outcome instead of a second
+        claim - that is the no-duplicate-delivery guarantee across retried HTTP calls
+        and daemon restarts. The key is unique per audit row, so a batch carries it on
+        its first.
         """
         now = time.time()
-        delivery_id = str(uuid.uuid4())
+        batch_id = str(uuid.uuid4()) if len(items) > 1 else None
 
         def op() -> dict[str, Any]:
             if idempotency_key:
@@ -1203,62 +1305,85 @@ class PromptQueueStore:
                 ).fetchone()
                 if existing is not None:
                     return {"status": "duplicate", "delivery": dict(existing)}
-            row = self._db.execute(
-                "SELECT * FROM queue_messages WHERE id=?", (message_id,)
-            ).fetchone()
-            if row is None:
-                raise QueueError("not_found", "no such queue message", status=404)
-            if row["state"] not in PENDING_STATES:
+            rows: list[sqlite3.Row] = []
+            for message_id, revision in items:
+                row = self._db.execute(
+                    "SELECT * FROM queue_messages WHERE id=?", (message_id,)
+                ).fetchone()
+                if row is None:
+                    raise QueueError("not_found", "no such queue message", status=404)
+                if row["state"] not in PENDING_STATES:
+                    raise QueueError(
+                        "invalid_state",
+                        f"a {row['state']} message cannot be delivered",
+                        state=row["state"],
+                        message_id=message_id,
+                    )
+                if int(row["revision"]) != revision:
+                    raise QueueError(
+                        "revision_conflict",
+                        "the message changed since you last saw it",
+                        revision=int(row["revision"]),
+                        message_id=message_id,
+                    )
+                rows.append(row)
+            target = rows[0]["target_session_id"]
+            wanted = {str(row["id"]) for row in rows}
+            if len(wanted) != len(rows) or any(
+                row["target_session_id"] != target for row in rows
+            ):
                 raise QueueError(
-                    "invalid_state",
-                    f"a {row['state']} message cannot be delivered",
-                    state=row["state"],
+                    "invalid_batch",
+                    "messages sent together must be different messages in one queue",
+                    status=400,
                 )
-            if int(row["revision"]) != revision:
-                raise QueueError(
-                    "revision_conflict",
-                    "the message changed since you last saw it",
-                    revision=int(row["revision"]),
-                )
-            blocker = self._db.execute(
-                "SELECT id, state FROM queue_messages WHERE target_session_id=? AND position<?"
+            leading = self._db.execute(
+                "SELECT id, state FROM queue_messages WHERE target_session_id=?"
                 " AND state IN ('draft','armed','blocked','delivering')"
-                " ORDER BY position LIMIT 1",
-                (row["target_session_id"], row["position"]),
-            ).fetchone()
-            if blocker is not None:
+                " ORDER BY position LIMIT ?",
+                (target, len(rows)),
+            ).fetchall()
+            for row, actual in zip(rows, leading, strict=True):
+                if row["id"] == actual["id"]:
+                    continue
+                if str(actual["id"]) in wanted:
+                    raise QueueError(
+                        "queue_order_changed",
+                        "the queue was reordered since you last saw it",
+                    )
                 raise QueueError(
                     "head_of_line_blocked",
                     "an earlier pending message must be sent, cancelled, or skipped first",
-                    blocking_message_id=str(blocker["id"]),
-                    blocking_state=str(blocker["state"]),
+                    blocking_message_id=str(actual["id"]),
+                    blocking_state=str(actual["state"]),
                 )
-            self._db.execute(
-                "UPDATE queue_messages SET state='delivering', updated_at=? WHERE id=?",
-                (now, message_id),
-            )
-            self._db.execute(
-                "INSERT INTO queue_deliveries"
-                "(id,message_id,idempotency_key,revision,target_session_id,"
-                "target_agent_run_id,confirmed,initiator,outcome,created_at) "
-                "VALUES(?,?,?,?,?,?,0,?,'pending',?)",
-                (
-                    delivery_id,
-                    message_id,
-                    idempotency_key,
-                    revision,
-                    row["target_session_id"],
-                    row["target_agent_run_id"],
-                    initiator,
-                    now,
-                ),
-            )
+            claimed: list[ClaimedMessage] = []
+            for index, row in enumerate(rows):
+                delivery_id = str(uuid.uuid4())
+                self._db.execute(
+                    "UPDATE queue_messages SET state='delivering', updated_at=? WHERE id=?",
+                    (now, row["id"]),
+                )
+                self._db.execute(
+                    "INSERT INTO queue_deliveries"
+                    "(id,message_id,idempotency_key,revision,target_session_id,"
+                    "target_agent_run_id,confirmed,initiator,batch_id,outcome,created_at) "
+                    "VALUES(?,?,?,?,?,?,0,?,?,'pending',?)",
+                    (
+                        delivery_id,
+                        row["id"],
+                        idempotency_key if index == 0 else None,
+                        int(row["revision"]),
+                        row["target_session_id"],
+                        row["target_agent_run_id"],
+                        initiator,
+                        batch_id,
+                        now,
+                    ),
+                )
+                claimed.append(ClaimedMessage(delivery_id, _row_to_message(row)))
             self._db.commit()
-            return {
-                "status": "claimed",
-                "delivery_id": delivery_id,
-                "message": _row_to_message(row),
-            }
+            return {"status": "claimed", "batch_id": batch_id, "claimed": claimed}
 
         return await self._run(op)
 
@@ -1280,53 +1405,89 @@ class PromptQueueStore:
         stranded_reason: str | None = None,
         cancel_kind: str | None = None,
     ) -> dict[str, Any]:
+        """Close one delivery attempt (`finalize_deliveries` of one)."""
+        (message,) = await self.finalize_deliveries(
+            [
+                DeliveryResult(
+                    delivery_id,
+                    message_id,
+                    outcome=outcome,
+                    message_state=message_state,
+                    delivery_state=delivery_state,
+                    reasons=reasons,
+                    confirmed=confirmed,
+                    interjected=interjected,
+                    submitted=submitted,
+                    error=error,
+                    byte_count=byte_count,
+                    blocked_reasons=blocked_reasons,
+                    stranded_reason=stranded_reason,
+                    cancel_kind=cancel_kind,
+                )
+            ]
+        )
+        return message
+
+    async def finalize_deliveries(
+        self, results: Sequence[DeliveryResult]
+    ) -> list[dict[str, Any]]:
+        """Close every attempt of one write, in one transaction.
+
+        One transaction because the write was one act: a daemon that died between two
+        rows of a batch would otherwise restart with half of it sent and the other
+        half reported as interrupted.
+        """
         now = time.time()
 
-        def op() -> dict[str, Any]:
-            # A refused attempt released its idempotency key: the key exists to
-            # prevent duplicate *deliveries*, and a refusal never wrote the PTY —
-            # pinning it would make the confirm retry replay the refusal forever.
-            # Sent and failed attempts keep theirs (failed may have written).
-            self._db.execute(
-                "UPDATE queue_deliveries SET outcome=?, delivery_state=?, reasons_json=?,"
-                " confirmed=?, interjected=?, submitted=?, error=?, bytes=?, completed_at=?,"
-                " idempotency_key=CASE WHEN ?='refused' THEN NULL ELSE idempotency_key END"
-                " WHERE id=?",
-                (
-                    outcome,
-                    delivery_state,
-                    _dumps(reasons),
-                    int(confirmed),
-                    int(interjected),
-                    None if submitted is None else int(submitted),
-                    error,
-                    byte_count,
-                    now,
-                    outcome,
-                    delivery_id,
-                ),
-            )
-            self._db.execute(
-                "UPDATE queue_messages SET state=?, blocked_reasons_json=?, stranded_reason=?,"
-                " cancel_kind=COALESCE(?,cancel_kind),"
-                " sent_at=CASE WHEN ?='sent' THEN ? ELSE sent_at END, updated_at=? WHERE id=?",
-                (
-                    message_state,
-                    _dumps(blocked_reasons),
-                    stranded_reason,
-                    cancel_kind,
-                    message_state,
-                    now,
-                    now,
-                    message_id,
-                ),
-            )
+        def op() -> list[dict[str, Any]]:
+            fresh: list[dict[str, Any]] = []
+            for result in results:
+                # A refused attempt released its idempotency key: the key exists to
+                # prevent duplicate *deliveries*, and a refusal never wrote the PTY -
+                # pinning it would make the confirm retry replay the refusal forever.
+                # Sent and failed attempts keep theirs (failed may have written).
+                self._db.execute(
+                    "UPDATE queue_deliveries SET outcome=?, delivery_state=?, reasons_json=?,"
+                    " confirmed=?, interjected=?, submitted=?, error=?, bytes=?, completed_at=?,"
+                    " idempotency_key=CASE WHEN ?='refused' THEN NULL ELSE idempotency_key END"
+                    " WHERE id=?",
+                    (
+                        result.outcome,
+                        result.delivery_state,
+                        _dumps(result.reasons),
+                        int(result.confirmed),
+                        int(result.interjected),
+                        None if result.submitted is None else int(result.submitted),
+                        result.error,
+                        result.byte_count,
+                        now,
+                        result.outcome,
+                        result.delivery_id,
+                    ),
+                )
+                self._db.execute(
+                    "UPDATE queue_messages SET state=?, blocked_reasons_json=?,"
+                    " stranded_reason=?, cancel_kind=COALESCE(?,cancel_kind),"
+                    " sent_at=CASE WHEN ?='sent' THEN ? ELSE sent_at END, updated_at=?"
+                    " WHERE id=?",
+                    (
+                        result.message_state,
+                        _dumps(result.blocked_reasons),
+                        result.stranded_reason,
+                        result.cancel_kind,
+                        result.message_state,
+                        now,
+                        now,
+                        result.message_id,
+                    ),
+                )
+                row = self._db.execute(
+                    "SELECT * FROM queue_messages WHERE id=?", (result.message_id,)
+                ).fetchone()
+                assert row is not None
+                fresh.append(_row_to_message(row))
             self._db.commit()
-            fresh = self._db.execute(
-                "SELECT * FROM queue_messages WHERE id=?", (message_id,)
-            ).fetchone()
-            assert fresh is not None
-            return _row_to_message(fresh)
+            return fresh
 
         return await self._run(op)
 
@@ -1578,7 +1739,7 @@ class PromptQueueStore:
             rows = self._db.execute(
                 "SELECT * FROM queue_messages WHERE target_session_id=? AND sender_kind='agent'"
                 " AND state='sent' AND (? IS NULL OR target_agent_run_id IS NULL"
-                " OR target_agent_run_id=?) ORDER BY sent_at DESC LIMIT 100",
+                " OR target_agent_run_id=?) ORDER BY sent_at DESC, position DESC LIMIT 100",
                 (session_id, agent_run_id or None, agent_run_id or None),
             ).fetchall()
             items = [_row_to_message(row) for row in rows]
@@ -2400,14 +2561,10 @@ class PromptQueueService:
         confirm: bool = False,
         initiator: str = "user",
     ) -> dict[str, Any]:
-        """The one typed delivery operation: "send next now".
+        """The typed delivery operation: "send next now".
 
         Atomically re-checks pending state, revision, and head-of-line in the
-        claim; then delivery constraints (schedule/expiry), target liveness,
-        run identity, and delivery readiness immediately before the PTY write.
-        Blocked or unknown readiness requires ``confirm=True``, and even then
-        the protected reasons (approval/Q&A, identity, ended target) are never
-        overridable.
+        claim, then delivers (`_deliver`).
 
         ``initiator`` records *who pressed send* in the audit row. The Phase 5
         auto-delivery controller is the only non-human caller and it never
@@ -2419,26 +2576,114 @@ class PromptQueueService:
                 "only a human act may override a not-safe delivery",
                 status=400,
             )
-        claim = await self.store.claim_for_delivery(
-            message_id, revision, idempotency_key, initiator=initiator
+        claim = await self.store.claim_batch(
+            [(message_id, revision)], idempotency_key, initiator=initiator
         )
         if claim["status"] == "duplicate":
-            recorded = claim["delivery"]
-            return {
-                "status": "duplicate",
-                "outcome": recorded["outcome"],
-                "delivery_id": recorded["id"],
-                "message_id": recorded["message_id"],
-            }
-        delivery_id = str(claim["delivery_id"])
-        message = claim["message"]
-        target_id = str(message["target_session_id"])
+            return self._replayed(claim["delivery"])
+        result = await self._deliver(
+            claim["claimed"], batch_id=None, confirm=confirm, initiator=initiator
+        )
+        (final,) = result.pop("messages")
+        return {**result, "message": final}
+
+    async def send_all(
+        self,
+        items: Sequence[tuple[str, int]],
+        *,
+        idempotency_key: str | None = None,
+        confirm: bool = False,
+    ) -> dict[str, Any]:
+        """Send several queued messages as one prompt: "send all now".
+
+        ``items`` is ``(message id, revision)`` for the messages the caller saw, in
+        the order it saw them. They must be the queue's leading pending messages, so
+        this steps over nothing (`claim_batch`). The bodies are joined with
+        `BATCH_SEPARATOR` and written and submitted once, so the target runs one turn
+        over all of them; each message keeps its own row, and its own audit row
+        naming the shared ``batch_id``.
+
+        It is all or nothing. A refusal puts every message back as it was, except the
+        one the refusal is about. Only a person sends a queue this way: the automatic
+        path delivers one message a turn on purpose, and has no business here.
+        """
+        if not items:
+            raise QueueError("invalid_batch", "name at least one message to send", status=400)
+        target = ""
+        batch = ""
+        try:
+            claim = await self.store.claim_batch(items, idempotency_key)
+            if claim["status"] == "duplicate":
+                return self._replayed(claim["delivery"])
+            claimed: list[ClaimedMessage] = claim["claimed"]
+            target = str(claimed[0].message["target_session_id"])
+            batch = str(claim["batch_id"] or "")
+            result = await self._deliver(
+                claimed, batch_id=claim["batch_id"], confirm=confirm, initiator="user"
+            )
+        except QueueError as exc:
+            log.info(
+                "queue send-all refused target=%s batch=%s messages=%d code=%s: %s",
+                target or "-",
+                batch or "-",
+                len(items),
+                exc.code,
+                exc,
+            )
+            raise
+        log.info(
+            "queue send-all delivered target=%s batch=%s messages=%d bytes=%d confirmed=%s"
+            " submit_confirmed=%s",
+            target,
+            batch or "-",
+            len(items),
+            result["bytes"],
+            result["confirmed"],
+            result["submit_confirmed"],
+        )
+        return result
+
+    @staticmethod
+    def _replayed(recorded: Mapping[str, Any]) -> dict[str, Any]:
+        """The answer to a repeated idempotency key: what the first attempt came to."""
+        return {
+            "status": "duplicate",
+            "outcome": recorded["outcome"],
+            "delivery_id": recorded["id"],
+            "message_id": recorded["message_id"],
+        }
+
+    async def _deliver(
+        self,
+        claimed: Sequence[ClaimedMessage],
+        *,
+        batch_id: str | None,
+        confirm: bool,
+        initiator: str,
+    ) -> dict[str, Any]:
+        """Write claimed messages to their target as one prompt, and submit it once.
+
+        The one implementation of delivery, whether one message or several: delivery
+        constraints (schedule/expiry), target liveness, run identity, and delivery
+        readiness are checked immediately before the PTY write. Blocked or unknown
+        readiness requires ``confirm=True``, and even then the protected reasons
+        (approval/Q&A, identity, ended target) are never overridable.
+        """
+        head = claimed[0]
+        target_id = str(head.message["target_session_id"])
+
+        async def settle(results: Sequence[DeliveryResult]) -> list[dict[str, Any]]:
+            finals = await self.store.finalize_deliveries(results)
+            for result in results:
+                await self._emit_updated(result.message_id, target_id, result.message_state)
+            return finals
 
         async def refuse(
             code: str,
             error: str,
             *,
-            message_state: str,
+            message_state: str | None = None,
+            about: Collection[ClaimedMessage] | None = None,
             delivery_state: str | None = None,
             reasons: list[str] | None = None,
             stranded_reason: str | None = None,
@@ -2446,50 +2691,70 @@ class PromptQueueService:
             protected: bool = False,
             **payload: Any,
         ) -> QueueError:
-            await self.store.finalize_delivery(
-                delivery_id,
-                message_id,
-                outcome="refused",
-                message_state=message_state,
-                delivery_state=delivery_state,
-                reasons=reasons,
-                error=error,
-                blocked_reasons=reasons if message_state == "blocked" else None,
-                stranded_reason=stranded_reason,
-                cancel_kind=cancel_kind,
-            )
-            await self._emit_updated(message_id, target_id, message_state)
+            """Close the attempt unwritten, and build the typed refusal to raise.
+
+            ``message_state`` is where the messages the refusal is ``about`` end up
+            (by default all of them). Every other message goes back exactly as it
+            was, its own earlier refusal included: being sent beside a message that
+            could not go says nothing about it.
+            """
+            moved = {item.id for item in (claimed if about is None else about)}
+            results: list[DeliveryResult] = []
+            for item in claimed:
+                moves = message_state is not None and item.id in moved
+                results.append(
+                    DeliveryResult(
+                        item.delivery_id,
+                        item.id,
+                        outcome="refused",
+                        message_state=(
+                            str(message_state) if moves else str(item.message["state"])
+                        ),
+                        delivery_state=delivery_state,
+                        reasons=reasons,
+                        error=error,
+                        blocked_reasons=(
+                            (reasons if message_state == "blocked" else None)
+                            if moves
+                            else item.message.get("blocked_reasons")
+                        ),
+                        stranded_reason=stranded_reason if moves else None,
+                        cancel_kind=cancel_kind if moves else None,
+                    )
+                )
+            await settle(results)
             return QueueError(
                 code,
                 error,
                 reasons=reasons or [],
                 protected=protected,
-                state=message_state,
+                state=message_state or str(head.message["state"]),
                 **payload,
             )
 
         # Delivery constraints are properties of the item, checked here so the
         # manual and automatic paths cannot diverge (`ROADMAP.md` Phase 5).
-        constraints = message.get("constraints") or {}
         now = time.time()
-        expires_at = constraints.get("expires_at")
-        if isinstance(expires_at, int | float) and now >= float(expires_at):
+        expired = [item for item in claimed if schedule_status(item.message, now) == "expired"]
+        if expired:
             raise await refuse(
                 "delivery_expired",
                 "this message expired before it was sent",
+                about=expired,
                 message_state="cancelled",
                 cancel_kind="expired",
                 protected=True,
             )
-        not_before = constraints.get("not_before")
-        if isinstance(not_before, int | float) and now < float(not_before) and not confirm:
-            # Not a block: the item keeps its current state and its schedule.
+        scheduled = [item for item in claimed if schedule_status(item.message, now) == "scheduled"]
+        if scheduled and not confirm:
+            # Not a block: the items keep their current state and their schedule.
             # Only a human "send now" (confirm) overrides the clock.
             raise await refuse(
                 "delivery_not_due",
                 "this message is scheduled for later; send now to override",
-                message_state=str(message["state"]),
-                not_before=float(not_before),
+                not_before=max(
+                    float(item.message["constraints"]["not_before"]) for item in scheduled
+                ),
             )
 
         session = self.sessions.sessions.get(target_id)
@@ -2502,60 +2767,104 @@ class PromptQueueService:
                 protected=True,
             )
         record = session.record
-        bound = message.get("target_agent_run_id")
         current = record.agent_run_id
-        if bound and current and bound != current:
+        replaced = [
+            item
+            for item in claimed
+            if current
+            and item.message.get("target_agent_run_id")
+            and item.message["target_agent_run_id"] != current
+        ]
+        if replaced:
             raise await refuse(
                 "target_run_replaced",
                 "the target agent run was replaced; the message is stranded",
+                about=replaced,
                 message_state="stranded",
                 stranded_reason="target agent run was replaced",
                 protected=True,
             )
-        if not bound and current:
-            # Bind-on-first-run: an item staged against a still-starting
-            # session belongs to the first run that session gets. Never re-bound.
-            await self.store.bind_run(message_id, current)
 
-        body = str(message["body"])
-        data = delivery_payload(body, session.record.backend)
+        body = str(head.message["body"])
+        if len(claimed) > 1:
+            for item in claimed:
+                command = leading_command(str(item.message["body"]))
+                if command:
+                    raise await refuse(
+                        "command_in_batch",
+                        f"{command} is a command and only runs as a message of its own;"
+                        " send it separately",
+                        command=command,
+                        message_id=item.id,
+                    )
+            body = combined_body([str(item.message["body"]) for item in claimed])
+            if len(body) > MAX_BODY_CHARS:
+                raise await refuse(
+                    "batch_too_large",
+                    f"together these messages are over the {MAX_BODY_CHARS}-character limit;"
+                    " send some of them separately",
+                )
+
+        for item in claimed:
+            if current and not item.message.get("target_agent_run_id"):
+                # Bind-on-first-run: an item staged against a still-starting
+                # session belongs to the first run that session gets. Never re-bound.
+                await self.store.bind_run(item.id, current)
+
+        data = delivery_payload(body, record.backend)
         byte_count = len(data.encode("utf-8")) + len(SUBMIT_SEQUENCE)
         delivery_state = "unknown"
         reasons: list[str] = []
         confirmed = False
         interjected = False
 
+        def announce(outcome: str, **facts: Any) -> None:
+            """One `queue_delivery` event per message, since each one was delivered."""
+            for item in claimed:
+                self.events.emit_background(
+                    "queue_delivery",
+                    session_id=target_id,
+                    message_id=item.id,
+                    outcome=outcome,
+                    delivery_state=delivery_state,
+                    confirmed=confirmed,
+                    interjected=interjected,
+                    initiator=initiator,
+                    bytes=byte_count,
+                    batch_id=batch_id,
+                    batch_size=len(claimed),
+                    **facts,
+                )
+
         async def failed(exc: BaseException) -> QueueError:
-            await self.store.finalize_delivery(
-                delivery_id,
-                message_id,
-                outcome="failed",
-                message_state="failed",
-                delivery_state=delivery_state,
-                reasons=reasons,
-                confirmed=confirmed,
-                interjected=interjected,
-                error=str(exc),
-                byte_count=byte_count,
+            await settle(
+                [
+                    DeliveryResult(
+                        item.delivery_id,
+                        item.id,
+                        outcome="failed",
+                        message_state="failed",
+                        delivery_state=delivery_state,
+                        reasons=reasons,
+                        confirmed=confirmed,
+                        interjected=interjected,
+                        error=str(exc),
+                        byte_count=byte_count,
+                    )
+                    for item in claimed
+                ]
             )
-            await self._emit_updated(message_id, target_id, "failed")
-            self.events.emit_background(
-                "queue_delivery",
-                session_id=target_id,
-                message_id=message_id,
-                outcome="failed",
-                delivery_state=delivery_state,
-                confirmed=confirmed,
-                interjected=interjected,
-                initiator=initiator,
-                bytes=byte_count,
-            )
+            announce("failed")
             return QueueError("delivery_failed", f"delivery failed: {exc}", status=502)
 
         # Judge, then write with the judgement attached. The terminal core checks
         # the condition with nothing able to run in between (`WriteCondition`), and
         # a refusal means input reached the target after the verdict: judge again,
         # since that input is evidence the next verdict has to see.
+        #
+        # A readiness refusal is recorded on the head alone. It is a fact about the
+        # target, and the head is the message whose turn it was; marking every message
+        # behind it would disarm each of them over something none of them caused.
         refusals: list[str] = []
         for _attempt in range(DELIVERY_JUDGEMENT_ATTEMPTS):
             evaluation = self.readiness.evaluate(session)
@@ -2566,6 +2875,7 @@ class PromptQueueService:
                 raise await refuse(
                     "delivery_protected",
                     "delivery is blocked by a protection that cannot be overridden",
+                    about=[head],
                     message_state="blocked",
                     delivery_state=delivery_state,
                     reasons=blocking,
@@ -2579,8 +2889,9 @@ class PromptQueueService:
                 # here passes `confirm`, and every protection above has already run.
                 # `interject_state` is `safe` only for a turn both the lifecycle
                 # evidence and the CLI's own screen agree is running, with no
-                # composer content to land on top of.
-                wants_now = delivery_mode(message) == DELIVERY_NOW
+                # composer content to land on top of. Several messages sent as one
+                # need every one of them to have asked.
+                wants_now = all(delivery_mode(item.message) == DELIVERY_NOW for item in claimed)
                 if wants_now and str(evaluation.get("interject_state")) == "safe":
                     interjected = True
                 elif not confirm:
@@ -2596,6 +2907,7 @@ class PromptQueueService:
                     raise await refuse(
                         "delivery_not_safe",
                         f"delivery readiness is {delivery_state}; confirm to send anyway",
+                        about=[head],
                         message_state="blocked",
                         delivery_state=delivery_state,
                         reasons=refusal_reasons,
@@ -2612,7 +2924,7 @@ class PromptQueueService:
                 log.info(
                     "queue delivery %s to %s: input arrived after the readiness verdict"
                     " (%s); judging again",
-                    message_id,
+                    head.id,
                     target_id,
                     refused.reason,
                 )
@@ -2625,6 +2937,7 @@ class PromptQueueService:
                 "delivery_not_safe",
                 "input kept reaching the target between each readiness verdict and its"
                 " write; confirm to send anyway",
+                about=[head],
                 message_state="blocked",
                 delivery_state=delivery_state,
                 reasons=list(dict.fromkeys(refusals)),
@@ -2633,18 +2946,22 @@ class PromptQueueService:
             await asyncio.sleep(self._paste_settle(byte_count, session.record.backend))
             if session.record.state in {"exited", "crashed"}:
                 raise RuntimeError(ui_message("prompt_queue.174e21c282"))
-            submitted = await self._submit(session, message_id, byte_count)
+            submitted = await self._submit(session, head.id, byte_count)
             # Who asked, recorded at the only moment it is knowable. The CLI is
             # about to fire a submit hook indistinguishable from one a person
             # typed, and the transcript will record the prompt identically —
             # authorship exists here and nowhere downstream. The observer reads
             # this to decide whether the submit refreshes `last_human_prompt_at`.
             # A person's scheduled message is theirs but was written earlier, so
-            # its delivery is not a person prompting now.
+            # its delivery is not a person prompting now. One prompt made of several
+            # messages is a person's if any of them is.
             session.queue_delivery_mark = (
                 time.time(),
-                str(message["sender_kind"]) in HUMAN_SENDER_KINDS
-                and (message.get("origin") or {}).get("kind") != "schedule",
+                any(
+                    str(item.message["sender_kind"]) in HUMAN_SENDER_KINDS
+                    and (item.message.get("origin") or {}).get("kind") != "schedule"
+                    for item in claimed
+                ),
             )
         except Exception as exc:
             raise await failed(exc) from exc
@@ -2661,35 +2978,39 @@ class PromptQueueService:
             # with a reason that names this message instead of the misleading
             # "the operator typed something", and it clears itself the moment a
             # turn opens or the composer is emptied.
-            note_unsubmitted_delivery(session, message_id, byte_count, time.time())
+            note_unsubmitted_delivery(session, head.id, byte_count, time.time())
             log.warning(
                 "queue delivery %s wrote %d bytes to %s and pressed submit %d"
                 " times without a turn opening: the composer still holds it,"
                 " and further deliveries to this target are blocked until it is"
                 " submitted or cleared",
-                message_id,
+                head.id,
                 byte_count,
                 target_id,
                 len(self._submit_retry_delays) + 1,
             )
-        final = await self.store.finalize_delivery(
-            delivery_id,
-            message_id,
-            # The audit outcome stays `sent`: the write happened, and widening an
-            # enum other readers branch on would be a compatibility change for a
-            # fact that belongs beside it rather than inside it. Whether the CLI
-            # *took* it rides beside it, in its own column, where a reader that
-            # wants the difference can have it and one that does not is unchanged.
-            outcome="sent",
-            message_state="sent",
-            delivery_state=delivery_state,
-            reasons=reasons,
-            confirmed=confirmed,
-            interjected=interjected,
-            submitted=submitted,
-            byte_count=byte_count,
+        finals = await settle(
+            [
+                DeliveryResult(
+                    item.delivery_id,
+                    item.id,
+                    # The audit outcome stays `sent`: the write happened, and widening an
+                    # enum other readers branch on would be a compatibility change for a
+                    # fact that belongs beside it rather than inside it. Whether the CLI
+                    # *took* it rides beside it, in its own column, where a reader that
+                    # wants the difference can have it and one that does not is unchanged.
+                    outcome="sent",
+                    message_state="sent",
+                    delivery_state=delivery_state,
+                    reasons=reasons,
+                    confirmed=confirmed,
+                    interjected=interjected,
+                    submitted=submitted,
+                    byte_count=byte_count,
+                )
+                for item in claimed
+            ]
         )
-        await self._emit_updated(message_id, target_id, "sent")
         if initiator == "user":
             # Attention resets the unattended-run budget, and restores a grant the
             # budget itself switched off (`credit_auto_attention`).
@@ -2699,27 +3020,18 @@ class PromptQueueService:
                     " the conversation is attended",
                     target_id,
                 )
-        self.events.emit_background(
-            "queue_delivery",
-            session_id=target_id,
-            message_id=message_id,
-            outcome="sent",
-            delivery_state=delivery_state,
-            confirmed=confirmed,
-            interjected=interjected,
-            submit_confirmed=submitted,
-            initiator=initiator,
-            bytes=byte_count,
-        )
+        announce("sent", submit_confirmed=submitted)
         return {
             "status": "sent",
-            "delivery_id": delivery_id,
+            "delivery_id": head.delivery_id,
+            "batch_id": batch_id,
             "confirmed": confirmed,
             "interjected": interjected,
             "submit_confirmed": submitted,
             "delivery_state": delivery_state,
             "initiator": initiator,
-            "message": final,
+            "bytes": byte_count,
+            "messages": finals,
         }
 
     # -- read surfaces --------------------------------------------------------

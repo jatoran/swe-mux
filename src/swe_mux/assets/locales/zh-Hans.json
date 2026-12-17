@@ -1110,6 +1110,7 @@
   "queue.a203c1e7c1": "编辑消息正文需要 revision",
   "queue.b484433e66": "必须提供 message_id 和 revision",
   "queue.ce09ff1cf9": "没有需要更改的内容",
+  "queue.sendAllNeedsMessages": "messages 必须是由 message_id 和 revision 组成的列表",
   "route_diagnostics.5a15024d29": "WSL 智能体桥接已关闭",
   "route_diagnostics.aa901ae004": "WSL 智能体桥接已关闭；在设置中启用后，即可在 {value1} 内原生运行智能体，并由 mux 观察",
   "route_voice.0069159688": "无法启动受管理安装：{value1}",

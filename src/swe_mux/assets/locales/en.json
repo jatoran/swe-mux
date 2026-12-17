@@ -1110,6 +1110,7 @@
   "queue.a203c1e7c1": "revision is required to edit a message body",
   "queue.b484433e66": "message_id and revision are required",
   "queue.ce09ff1cf9": "nothing to change",
+  "queue.sendAllNeedsMessages": "messages must be a list of message_id and revision pairs",
   "route_diagnostics.5a15024d29": "the WSL agent bridge is switched off",
   "route_diagnostics.aa901ae004": "the WSL agent bridge is off; enable it in Settings to run an agent natively inside {value1} and have mux observe it",
   "route_voice.0069159688": "could not start the managed installation: {value1}",

@@ -139,6 +139,28 @@ async def queue_send_next(request: web.Request) -> web.Response:
     )
 
 
+async def queue_send_all(request: web.Request) -> web.Response:
+    """Send the listed messages as one prompt. The daemon checks they lead the queue."""
+    body = await request.json()
+    listed = body.get("messages")
+    if not isinstance(listed, list) or not listed:
+        raise ValueError(ui_message("queue.sendAllNeedsMessages"))
+    items: list[tuple[str, int]] = []
+    for entry in listed:
+        message_id = entry.get("message_id") if isinstance(entry, dict) else None
+        revision = entry.get("revision") if isinstance(entry, dict) else None
+        if not isinstance(message_id, str) or not message_id or not isinstance(revision, int):
+            raise ValueError(ui_message("queue.sendAllNeedsMessages"))
+        items.append((message_id, revision))
+    return json_response(
+        await request.app[keys.PROMPT_QUEUE].send_all(
+            items,
+            idempotency_key=str(body["idempotency_key"]) if body.get("idempotency_key") else None,
+            confirm=bool(body.get("confirm", False)),
+        )
+    )
+
+
 async def queue_export(request: web.Request) -> web.Response:
     target = request.query.get("target_session_id", "").strip()
     if not target:
@@ -254,6 +276,7 @@ ROUTES: tuple[web.RouteDef, ...] = (
     web.post("/api/queue/messages/{message_id}/cancel", queue_cancel_message),
     web.get("/api/queue/messages/{message_id}/deliveries", queue_message_deliveries),
     web.post("/api/queue/send-next", queue_send_next),
+    web.post("/api/queue/send-all", queue_send_all),
     web.get("/api/queue/export", queue_export),
     # Phase 5: auto-delivery policy, the mailbox view, and the
     # emergency controls. Runtime state, not config-file state.

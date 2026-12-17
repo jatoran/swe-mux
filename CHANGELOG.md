@@ -15,6 +15,13 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ## [Unreleased]
 
+### Added
+
+- **Send a whole queue at once.**
+  With two or more messages waiting, the Queue tab has a Send all button.
+  It joins them in order, with a line between each, and sends them as one message, so the agent reads everything before it starts.
+  A message that is a command, such as `/compact`, has to be sent on its own, and Send all says so instead of sending it.
+
 ### Fixed
 
 - **An agent CLI's version is read from its own version line.**

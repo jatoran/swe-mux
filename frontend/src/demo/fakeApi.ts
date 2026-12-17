@@ -35,7 +35,7 @@ import {
   providerAccountsPayload, schedulesPayload, skillsPayload, updatePayload, usagePayload,
 } from './supportPayloads.ts'
 import {
-  deliverQueuedMessage, landEventsPayload, landPayload, makeLandRequest, makeQueueMessage,
+  deliverQueuedBatch, deliverQueuedMessage, landEventsPayload, landPayload, makeLandRequest, makeQueueMessage,
   notificationsPayload, queueAutoPayload, queueMailboxPayload, queueMessagesPayload,
   queueSummaryPayload,
 } from './controlPlane.ts'
@@ -929,6 +929,22 @@ const ROUTES: Route[] = [
         return { __status: 409, error: dt("demo.5d35a43033"), code: 'revision_conflict', revision: message.revision }
       }
       return deliverQueuedMessage(id)
+        ? { status: 'sent', confirmed: true }
+        : error(409, dt("demo.e26ab00417"))
+    },
+  },
+  {
+    method: 'POST', pattern: /^\/api\/queue\/send-all$/,
+    handler: (_match, body) => {
+      const listed = ((body ?? {}) as { messages?: { message_id: string; revision: number }[] }).messages ?? []
+      for (const entry of listed) {
+        const message = state.queue.find(item => item.id === entry.message_id)
+        if (!message) return error(404, dt("demo.2db7582166"))
+        if (entry.revision !== message.revision) {
+          return { __status: 409, error: dt("demo.5d35a43033"), code: 'revision_conflict', revision: message.revision }
+        }
+      }
+      return deliverQueuedBatch(listed.map(entry => entry.message_id))
         ? { status: 'sent', confirmed: true }
         : error(409, dt("demo.e26ab00417"))
     },

@@ -42,6 +42,32 @@ separately opt-in.
 - **Strict head-of-line.** Any later item may be armed in advance, but only the earliest
   pending (draft/armed/blocked/delivering) item can deliver; everything behind it waits
   until the head is sent, cancelled, explicitly skipped, or deleted.
+- **Send all is one prompt, not a run of sends.** `POST /api/queue/send-all` takes the messages
+  the caller saw, with their revisions, in the order it saw them, and delivers them as a single
+  prompt: one paste, one submit, one turn.
+  The point is that the agent reads all of it before it starts, which sending them one after
+  another cannot give.
+  - **They must be the queue's leading pending messages, in that order.** That is strict
+    head-of-line applied to a run: nothing is stepped over, nothing goes in an order nobody saw
+    (`queue_order_changed`), and a message that arrived behind them stays queued.
+    Drafts, blocked and scheduled messages are included, because a person naming them is the same
+    act `Send now` is on one.
+  - **The bodies are joined by `BATCH_SEPARATOR`**, a Markdown rule with a blank line on each side.
+    Without the blank lines a rule turns the line above it into a heading.
+    Each body is otherwise what its row shows, so the prompt is the rows read top to bottom.
+  - **It is all or nothing, in one transaction each way.** A refusal writes nothing and puts every
+    message back exactly as it was, an earlier refusal's reasons included.
+    Only the messages the refusal is about change: the head is `blocked` by a readiness refusal,
+    an expired message is cancelled, and a message bound to a replaced run is stranded.
+    Blocking the whole run instead would disarm every message over a fact about the target.
+  - **A CLI command cannot be part of it** (`command_in_batch`).
+    A CLI reads `/compact` only at the start of a prompt and takes the rest as its argument, so in
+    front it swallows every message behind it and anywhere else it never runs.
+    A path (`/home/me/x`) is not a command.
+  - Each message keeps its own row and its own `queue_deliveries` row, sharing a `batch_id`.
+    The prompt counts as a person's (`queue_delivery_mark`) if any message in it is.
+  - It is a person's act only: `send_all` has no `initiator`, and auto-delivery keeps sending one
+    message a turn.
 - **Delete is distinct from cancel/skip.** `DELETE /api/queue/messages/{id}` accepts every
   state except `delivering`, erases the body and action payloads, hides the item immediately,
   and releases head-of-line order. A `delivering` item returns `409 delivery_in_progress`
@@ -185,10 +211,14 @@ separately opt-in.
   It used to be two: the first press asked, the daemon refused with its reasons, the button became `Send anyway`, and the second press confirmed.
   That refusal was a thing to click through rather than read, because the same verdict was already on screen in the strip, and it moved the list under the pointer while it was shown.
   The override is still a human act by construction (`confirm_requires_user`), still recorded only where one was needed (`queue_deliveries.confirmed` is set when readiness was not `safe`, never because the flag was sent), and still refused for the protections.
-  The button says what the press will do before it is pressed: amber when it will send over a not-deliverable verdict, dashed and muted when a protection will refuse it, with the reason in its tooltip, and `Sending…` while the delivery is in flight.
+  `Send all (N)` is the same one press for everything waiting, drawn on the compose row once two or more messages are.
+  It is there rather than above the list because that row is always present and always in view, so the second message brings the button in without moving anything.
+  It flushes the open editor first and sends that text with the rest; where the text cannot be saved (an emptied message, a failed write) it sends nothing, because going on would deliver the version before it.
+  Either button says what the press will do before it is pressed: amber when it will send over a not-deliverable verdict, dashed and muted when a protection will refuse it, with the reason in its tooltip, and `Sending…` while the delivery is in flight.
   The send-to-agent dialog is a separate sender and keeps its own two steps.
 - **Nothing the pane reports moves the list.**
   A refused send, a failed write and a recorded unsafe-delivery report are events, so they are drawn as a notice over the foot of the pane, above the compose control, and leave by themselves after a few seconds (a pointer resting on one holds it, and it has a dismiss control).
+  It makes way for the compose row wherever the list has put it (`useNoticeClearance`): on a short list that row is partway down the pane, and a notice saying to press `Send all` again must not sit on `Send all`.
   As a paragraph between the strip and the list, the same text pushed every row down the moment it appeared, the pressed row included, and stayed until something replaced it.
   Standing facts are not notices: a refused message's state and reasons stay on its row, and the target's readiness stays in the strip.
 - **Readiness reaches the tab three ways, and the ordering between them is by `observed_at`.**
@@ -234,7 +264,8 @@ separately opt-in.
   Rows carry `Send now` (head) and the arm toggle inline on the left, then a right-aligned strip of marks - edit, copy, `⋯`, delete - which wraps as one group rather than control by control, because letting it wrap individually left a lone red bin on a line of its own.
   Only the two acts whose glyphs nobody has to learn became marks; arm, the delivery mode and the schedule presets keep their words, because each of those is a sentence.
 - **A row has one filled control at most, and its marks have no boxes.**
-  `Send now` is the only filled button in the list: it is on exactly one row and it is the act the tab is opened for.
+  `Send now` is the only filled button on a row: it is on exactly one of them and it is the act the tab is opened for.
+  `Send all` wears the same tones on the compose row.
   The four marks are drawn as ink and gain a box only when pointed at or focused, and the bin turns red only then or while it is asking for its second press; four bordered squares on every row, one of them red, outweighed the two controls a row exists for.
   Their hit area is unchanged.
   A row wears its state down its leading edge - accent for armed and delivering, red for blocked and failed, amber for stranded - so a queue reads at a glance without each row's chip being read; the arm toggle is a plain button in both states, because the chip and the edge already say which.
@@ -293,7 +324,8 @@ separately opt-in.
   execute) and the daemon enforces it (`not_agent_target`).
 - Delivery has exactly one implementation. Phase 5's schedule constraints, auto-delivery
   controller, and agent messages are callers and gates over these operations — nothing
-  writes to a target PTY except `send_next`.
+  writes to a target PTY except `send_next` and `send_all`, which are one implementation
+  (`PromptQueueService._deliver`) over one message or several.
 - The queue holds messages *toward* sessions; it is not a transcript, a conversation
   archive, or a second history store.
 
@@ -386,14 +418,14 @@ newlines**. One message is unaccounted for entirely. The queue reported all seve
   (mutually exclusive).
 - `frontend/src/queueApi.ts` - typed session-queue and fleet-queue clients plus refusal mapping.
 - `frontend/src/QueuePane.tsx` - session-scoped Queue in drawer-following and pinned-pop-out renderings, the one-press send, the readiness strip and its detail, the notice, the install-wide auto-delivery brakes, and the control that opens the fleet queue.
-- `frontend/src/paneTransients.ts` - the notice that leaves by itself and the hover-or-press detail, as hooks; the Queue pane's only timers live here, because the pane itself may hold none.
+- `frontend/src/paneTransients.ts` - the notice that leaves by itself, the clearance that keeps it off the compose row, and the hover-or-press detail, as hooks; the Queue pane's only timers live here, because the pane itself may hold none.
 - `frontend/src/FleetQueue.tsx` - the fleet-wide modal: authorship and target filters, provenance rows, revocation.
 - `frontend/src/drawerTabs.ts` + `railIcons.tsx` - the `queue` drawer tab, its mark, and `drawerTabBadge` (the focused session's pending count on the tab's rail button).
 - `frontend/src/UtilityDrawer.tsx` - drawer rendering and the Queue-to-fleet-queue handoff.
 - `frontend/src/SendToAgentPicker.tsx` - queue sender and confirm flow.
 - `frontend/src/App.tsx` - `deliverToAgent`, `openQueueForSession` versus `openQueueTab`, `openFleetQueue`, `toggleAutoPaused`, pane chip, fleet pending total, the focused session's depth for the tab badge, and event re-dispatch.
 - `frontend/src/layout.ts` - `queue` leaf kind.
-- Tests: `tests/test_prompt_queue.py`, `frontend/test/queueApi.test.ts`, `frontend/test/queuePane.test.ts`, and the renderer specs `frontend/test/renderer/queue-send.spec.ts`, `queue-readiness.spec.ts` and `queue-draft.spec.ts`.
+- Tests: `tests/test_prompt_queue.py`, `tests/test_prompt_queue_send_all.py`, `frontend/test/queueApi.test.ts`, `frontend/test/queuePane.test.ts`, and the renderer specs `frontend/test/renderer/queue-send.spec.ts`, `queue-readiness.spec.ts` and `queue-draft.spec.ts`.
 
 ## Relates to
 

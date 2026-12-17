@@ -1115,10 +1115,15 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <span class="fill"></span>
       </div>
       <div class="relgroups">
+        <div><span class="k">Added</span> <span class="sep">1 entry</span></div>
         <div><span class="k">Fixed</span> <span class="sep">2 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 2 entries</summary>
+        <summary>all 3 entries</summary>
+        <div class="changetype">Added</div>
+        <ul class="bullets">
+          <li><span><b>Send a whole queue at once.</b> With two or more messages waiting, the Queue tab has a Send all button. It joins them in order, with a line between each, and sends them as one message, so the agent reads everything before it starts. A message that is a command, such as <code>/compact</code>, has to be sent on its own, and Send all says so instead of sending it.</span></li>
+        </ul>
         <div class="changetype">Fixed</div>
         <ul class="bullets">
           <li><span><b>An agent CLI's version is read from its own version line.</b> A warning printed ahead of the version could carry a number of its own, and doctor and the agent inventory then showed that number: Codex, warning about a missing folder named <code>testpypi-0.4.5</code>, was reported as Codex 0.4.5.</span></li>

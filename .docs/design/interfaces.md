@@ -1211,6 +1211,10 @@ DELETE /queue/messages/{message_id}                 erase and hide; 409 while de
 POST   /queue/messages/{message_id}/cancel          {kind: cancelled|skipped|revoked}
 GET    /queue/messages/{message_id}/deliveries      audit rows (no prompt text)
 POST   /queue/send-next                             {message_id, revision, idempotency_key?, confirm?}
+POST   /queue/send-all                              {messages: [{message_id, revision}, ...],
+                                                     idempotency_key?, confirm?}
+                                                    several messages as one prompt; -> {status,
+                                                     batch_id, messages, bytes, confirmed, ...}
 GET    /queue/export?target_session_id=[&redact_secrets=0]
 
 GET    /queue/auto                                  master switch, pause, default-on conversation
@@ -1238,7 +1242,11 @@ PTY write. Typed refusals carry a machine `code`: `head_of_line_blocked`,
 `revision_conflict`, `delivery_not_safe` (retryable with `confirm: true`),
 `delivery_protected` (approval/Q&A/identity — never overridable), `target_ended` /
 `target_run_replaced` (the message is stranded, not retargeted — an in-CLI `/clear` or `/new`
-reaches this path too, via `agent_conversation_rolled`). A repeated
+reaches this path too, via `agent_conversation_rolled`). `send-all` runs the same checks over
+the messages it is given, which must be exactly the queue's leading pending ones in order, and
+is all or nothing; it adds `queue_order_changed`, `invalid_batch` (400: an empty list, a repeat,
+or two queues), `command_in_batch` (carries `command` and `message_id`) and `batch_too_large`
+(`features/prompt-queue.md`). A repeated
 `idempotency_key` replays the recorded outcome instead of delivering twice. Delivery audit
 rows and `queue_updated`/`queue_delivery` events never carry the prompt body; export redacts
 credential-shaped bodies unless the caller opts out.

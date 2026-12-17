@@ -239,6 +239,20 @@ export function deliverQueuedMessage(messageId: string, reply?: string[]): boole
   return true
 }
 
+/** The demo's "send all": every message marked sent, and one prompt in the terminal, with
+ *  the daemon's separator (`prompt_queue.BATCH_SEPARATOR`) between them. */
+export function deliverQueuedBatch(messageIds: string[]): boolean {
+  const messages = messageIds.map(id => state.queue.find(item => item.id === id))
+  const target = messages[0]?.target_session_id ?? ''
+  if (!session(target) || messages.some(item => !item || !pending(item))) return false
+  for (const id of messageIds) {
+    apply({ kind: 'queue-patch', id, patch: { state: 'sent', sent_at: nowSeconds() } })
+  }
+  const body = messages.map(item => item?.body ?? '').join('\n\n---\n\n')
+  apply({ kind: 'term-input', id: target, data: `${body}\r` })
+  return true
+}
+
 // ------------------------------------------------------------------ notifications
 
 /** `GET /api/notifications`. `deliveries` and `notifications` stay empty: the demo has no

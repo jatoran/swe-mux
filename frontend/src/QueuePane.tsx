@@ -13,11 +13,12 @@ import { useSessionRowConfig } from './sessionRowPrefs'
 import { agentTargetName, agentTargets } from './agentTargets'
 import {
   armQueueMessage, cancelQueueMessage, deleteQueueMessage, fetchAutoStatus,
-  fetchQueue, isPendingQueueState, moveQueueMessage, queueHead, reportUnsafeDelivery,
-  retargetQueueMessage, scheduleQueueMessage, scheduleStatus, senderLabel, sendQueueMessage,
+  fetchQueue, isPendingQueueState, moveQueueMessage, queueBatch, queueHead,
+  reportUnsafeDelivery, retargetQueueMessage, scheduleQueueMessage, scheduleStatus,
+  sendableMessages, sendAllQueueMessages, senderLabel, sendQueueMessage,
   setAutoPaused, setSessionAutoPolicy,
-  type QueueAutoSession, type QueueAutoStatus, type QueueConstraints, type QueueMessage,
-  type QueueSendOutcome, type QueueTargetView,
+  type QueueAutoSession, type QueueAutoStatus, type QueueBatchOutcome, type QueueConstraints,
+  type QueueMessage, type QueueTargetView,
 } from './queueApi'
 import { queueDraftSaver, type QueueDraftState } from './queueDraftSaver'
 import type { Session } from './types'
@@ -29,7 +30,7 @@ import { reportPromptSubmitted } from './projectRecency'
 import { serverNow } from './serverClock.ts'
 import { forgetEditorFocus, noteEditorFocus } from './insertTarget'
 import type { EditorHandle } from './insertTarget'
-import { useHoverDetail, useNotice } from './paneTransients'
+import { useHoverDetail, useNotice, useNoticeClearance } from './paneTransients'
 
 // The prompt queue's session-scoped surface, in two renderings.
 //
@@ -62,6 +63,10 @@ import { useHoverDetail, useNotice } from './paneTransients'
 // asking again - the two-step taught people to click through a refusal rather than read
 // it. What no press may override (an approval or question on screen, a target that is
 // gone) the daemon still refuses, and the button says so before it is pressed.
+//
+// Send all is the same one press for everything waiting. It is one prompt rather than a
+// run of them - joined, written and submitted once by the daemon - so the agent reads it
+// all before it starts, and it goes whole or not at all.
 //
 // Nothing the pane reports may move the list. A refusal, a failed write and a recorded
 // report are events, so they are drawn as a notice over the foot of the pane and leave by
@@ -121,10 +126,15 @@ const STATE_LABEL: Record<string, string> = {
   get stranded() { return codeLabel('stranded') },
 }
 
-function describeOutcome(outcome: QueueSendOutcome): string {
+/** `all` words the refusals of "Send all", whose remedy is that button and not a row's. */
+function describeOutcome(outcome: QueueBatchOutcome, all = false): string {
   switch (outcome.status) {
     case 'sent':
       return ''
+    case 'queue_changed':
+      return t("QueuePane.sendAllChanged")
+    case 'command':
+      return t("QueuePane.sendAllCommand", { command: outcome.command })
     case 'queued_behind':
       return t("QueuePane.4d0f820550")
     case 'blocked': {
@@ -135,7 +145,9 @@ function describeOutcome(outcome: QueueSendOutcome): string {
       const said = wordReasons(outcome.reasons)
       return outcome.protected
         ? t("QueuePane.856b0a9aa8", { value1: said })
-        : t("QueuePane.50e3e8391c", { value1: said })
+        : all
+          ? t("QueuePane.sendAllBlocked", { value1: said })
+          : t("QueuePane.50e3e8391c", { value1: said })
     }
     case 'stranded':
       return outcome.error
@@ -144,7 +156,7 @@ function describeOutcome(outcome: QueueSendOutcome): string {
     case 'not_due':
       return t("QueuePane.48d8c7c8c1", { value1: new Date(outcome.notBefore * 1000).toLocaleString(uiLocale.value) })
     case 'expired':
-      return outcome.error
+      return all ? t("QueuePane.sendAllExpired") : outcome.error
     case 'error':
       return outcome.error
   }
@@ -245,8 +257,11 @@ export function QueuePane({
   const [view, setView] = useState<QueueTargetView | null>(null)
   // What the pane has to report, drawn over its foot and leaving by itself.
   const { notice, say, dismiss: dismissNotice, hold: holdNotice } = useNotice()
+  // Off the compose row wherever that is: its buttons are what a refusal says to press.
+  const { noticeRef, clearRef: composeRef } = useNoticeClearance(notice)
   const [busyId, setBusyId] = useState('')
   const [sendingId, setSendingId] = useState('')
+  const [sendingAll, setSendingAll] = useState(false)
   const [deleteConfirmId, setDeleteConfirmId] = useState('')
   const [menuId, setMenuId] = useState('')
   const [editing, setEditing] = useState<EditingState | null>(null)
@@ -372,7 +387,7 @@ export function QueuePane({
   }, [sessionId])
   useEffect(() => {
     setEditing(null); setDraftState(null); setDeleteConfirmId('')
-    setMenuId(''); setRetargetFor(''); dismissNotice()
+    setMenuId(''); setRetargetFor(''); setSendingAll(false); dismissNotice()
   }, [sessionId])
 
   const messages = view?.messages ?? []
@@ -387,6 +402,8 @@ export function QueuePane({
     ? active.filter(item => item.id !== editing.messageId)
     : active
   const done = useMemo(() => messages.filter(item => isDoneState(item.state)), [messages, uiLocale.value, catalogRevision.value])
+  /** What "Send all" would send, and whether there is enough of it to offer. */
+  const sendable = useMemo(() => sendableMessages(messages), [messages])
   /** Nothing on screen but the compose control - not merely "no pending items", because a
    *  collapsed `N delivered or closed` disclosure is content and centring around it would
    *  put the button over the top of it. */
@@ -552,6 +569,47 @@ export function QueuePane({
     const key = editingRef.current?.key
     const saved = isEditing && key ? await queueDraftSaver.flush(key) : null
     await send(message, saved?.revision ?? message.revision)
+  }
+
+  /** Send everything waiting as one prompt, in one press that carries the override like
+   *  `send` does.
+   *
+   *  The open editor is flushed first and sent with the rest, because the text on screen
+   *  is part of what "all" means. Where the daemon would not take that text the press
+   *  stops: going on would deliver the version before it. */
+  const sendAll = async () => {
+    const open = editingRef.current
+    setSendingAll(true)
+    setDeleteConfirmId('')
+    say('')
+    try {
+      const saved = open ? await queueDraftSaver.flush(open.key) : null
+      if (saved?.dirty && (saved.messageId || saved.status === 'error')) {
+        say(t("QueuePane.sendAllUnsaved"))
+        return
+      }
+      const outcome = await sendAllQueueMessages(queueBatch(messages, saved), {
+        confirm: true,
+        idempotencyKey: browserUuid(),
+      })
+      if (outcome.status !== 'sent') {
+        say(describeOutcome(outcome, true))
+        return
+      }
+      // The message that was open has gone with the others. A blank draft has not, and
+      // stays open to be written in.
+      if (open && saved?.messageId && editingRef.current?.key === open.key) {
+        queueDraftSaver.close(open.key)
+        forgetEditorFocus(editorHandle)
+        setEditing(null)
+        setDraftState(null)
+      }
+      reportPromptSubmitted(sessionId)
+      if (onSelectSession) onSelectSession(sessionId)
+    } finally {
+      setSendingAll(false)
+      void refresh()
+    }
   }
 
   /** The arm toggle, in the editor and out of it. */
@@ -731,6 +789,8 @@ export function QueuePane({
           ref={editorRef}
           class="queue-edit-field"
           value={editing.body}
+          // Its text is on its way out with the rest; anything typed now would be lost.
+          readOnly={sendingAll}
           placeholder={t("QueuePane.c3a5d000c9")}
           aria-label={t("QueuePane.a2d0c4fa53")}
           title={t("QueuePane.d6587c66fe")}
@@ -775,7 +835,7 @@ export function QueuePane({
     const sending = !!message && sendingId === message.id
     // What this press will do, said on the button before it is pressed: refused by a
     // protection, sent over a not-deliverable verdict, or sent ahead of its own schedule.
-    const advice = message ? sendAdvice(message) : { tone: '', hint: '' }
+    const advice = message ? sendAdvice([message]) : { tone: '', hint: '' }
     return (
       <div class={`queue-item-actions${isEditing ? ' queue-edit-actions' : ''}`}>
         {isEditing && (<label
@@ -906,7 +966,7 @@ export function QueuePane({
 
   const row = (message: QueueMessage) => {
     const isHead = head?.id === message.id
-    const busy = busyId === message.id
+    const busy = sendingAll || busyId === message.id
     const isEditing = editing?.messageId === message.id && !editing.floating
     const pending = isPendingQueueState(message.state)
     return (
@@ -933,7 +993,7 @@ export function QueuePane({
   const draftRow = () => {
     if (!editing?.floating) return null
     const message = editingMessage
-    const busy = busyId === (editing.messageId || 'draft')
+    const busy = sendingAll || busyId === (editing.messageId || 'draft')
     // `queue-item-new`, not `queue-item-draft`: the latter is already the *state* class
     // every row in the `draft` state carries, and reusing it dashed all of their borders.
     return (
@@ -985,21 +1045,24 @@ export function QueuePane({
   const readiness = freshestReadiness(session?.delivery_readiness, view?.target.delivery_readiness)
   const verdict = describeReadiness(readiness)
   const sessionTargetedNow = targetable && live
-  /** What pressing Send on this message will do, for the button's own look and tooltip.
+  /** What sending these messages will do, for the button's own look and tooltip: one
+   *  message on its row, all of them on Send all.
    *
    *  Advisory like the strip it is derived from: the daemon judges again at the press, so
    *  this never disables anything. `refused` and `override` are about the target, and a
    *  message that asked for mid-turn delivery into a turn the tracker reads as safely
    *  running is neither. A schedule is about the message alone. */
-  const sendAdvice = (message: QueueMessage): { tone: '' | 'refused' | 'override'; hint: string } => {
+  const sendAdvice = (sending: readonly QueueMessage[]): { tone: '' | 'refused' | 'override'; hint: string } => {
     if (verdict && verdict.state !== 'safe') {
       if (verdict.protected) return { tone: 'refused', hint: t("QueuePane.1c65f8557d", { value1: verdict.summary }) }
-      const interjects = message.constraints?.delivery === 'now' && readiness?.interject_state === 'safe'
+      const interjects = readiness?.interject_state === 'safe'
+        && sending.every(message => message.constraints?.delivery === 'now')
       if (!interjects) return { tone: 'override', hint: t("QueuePane.fe59df8919", { value1: verdict.summary }) }
     }
-    if (scheduleStatus(message) === 'scheduled') return { tone: '', hint: t("QueuePane.sendAheadOfSchedule") }
+    if (sending.some(message => scheduleStatus(message) === 'scheduled')) return { tone: '', hint: t("QueuePane.sendAheadOfSchedule") }
     return { tone: '', hint: '' }
   }
+  const allAdvice = sendAdvice(sendable)
   // Everything the strip knows beyond its one line. Kept out of the flow so the strip is
   // the same height whatever the verdict, and opened over the list from the strip's mark.
   const readinessNotes: string[] = []
@@ -1224,7 +1287,18 @@ export function QueuePane({
             <button type="button" aria-expanded={showDone} onClick={() => setShowDone(value => !value)}>{rich("QueuePane.29dcece0e9", { value1: <span aria-hidden="true">{showDone ? '▾' : '▸'}</span>, length: done.length })}</button>
           </li>)}
         {showDone && done.map(row)}
-        {targetable && live && (<li class={`queue-compose${listEmpty ? ' queue-compose-alone' : ''}`}>
+        {targetable && live && (<li ref={composeRef} class={`queue-compose${listEmpty ? ' queue-compose-alone' : ''}`}>
+            {/* In the row that is always there and always in view, so a second message
+                brings the button in without moving the list. */}
+            {(sendable.length > 1 || sendingAll) && (<button
+                type="button"
+                class={`queue-send-all${allAdvice.tone ? ` queue-send-${allAdvice.tone}` : ''}`}
+                title={[allAdvice.hint, t("QueuePane.sendAllHint", { count: sendable.length })].filter(Boolean).join(' ')}
+                // Only for work in progress, never for the advisory verdict.
+                disabled={sendingAll || !!busyId || messages.some(item => item.state === 'delivering')}
+                aria-busy={sendingAll}
+                onClick={() => void sendAll()}
+              >{sendingAll ? t("QueuePane.sending") : t("QueuePane.sendAll", { count: sendable.length })}</button>)}
             <button
               type="button"
               class="queue-new"
@@ -1244,6 +1318,7 @@ export function QueuePane({
           pushed every row down the moment it appeared - including the row whose button
           had just been pressed - and stayed until something replaced it. */}
       {notice && (<div
+          ref={noticeRef}
           key={notice.id}
           class={`queue-notice queue-notice-${notice.tone}`}
           role={notice.tone === 'error' ? 'alert' : 'status'}

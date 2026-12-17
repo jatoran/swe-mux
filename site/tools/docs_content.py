@@ -1347,6 +1347,13 @@ QUEUE = Page(
             "Head-of-line means the queue delivers in order and one at a time: the second message "
             "does not overtake the first because the first is waiting on something.",
         ),
+        (
+            "p",
+            "When you would rather the agent read everything before it starts, press <b>Send "
+            "all</b>. It joins the waiting messages in order, with a line between each, and "
+            "sends them as one message. A command such as <code>/compact</code> has to go on "
+            "its own, because an agent only runs one at the start of a message.",
+        ),
         ("h2", "Automatic delivery is off by default"),
         (
             "p",

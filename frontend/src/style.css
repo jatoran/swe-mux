@@ -5757,7 +5757,8 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
    event, so it floats over the foot of the pane and leaves by itself. As a paragraph above
    the list it pushed every row down the moment it appeared, the pressed one included.
    It clears the compose row rather than covering it: `--queue-notice-lift` is that row's
-   height plus the list's bottom gutter, and the mobile rule raises it with the button. */
+   height plus the list's bottom gutter, and the mobile rule raises it with the button. On a
+   short list that row is partway down instead, and `useNoticeClearance` moves the notice. */
 .queue-notice{--queue-notice-lift:46px;position:absolute;left:10px;right:10px;bottom:var(--queue-notice-lift);z-index:5;display:flex;align-items:flex-start;gap:6px;padding:7px 6px 7px 10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);line-height:1.45;box-shadow:0 6px 18px #000a;animation:queue-notice-in .14s ease-out}
 .queue-notice-error{border-color:color-mix(in srgb,var(--red) 55%,var(--line));background:color-mix(in srgb,var(--red) 9%,var(--panel2))}
 .queue-notice-info{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
@@ -5793,18 +5794,18 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .queue-item-cancelled .queue-item-body,.queue-item-failed .queue-item-body{opacity:.55}
 .queue-item-actions{display:flex;flex-wrap:wrap;gap:5px}
 .queue-item-actions button,.queue-item-actions select,.queue-item-actions .dropdown-trigger{min-height:26px;padding:0 8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;cursor:pointer}
-/* Send is the one filled control in the list: it is on exactly one row, and it is the act
-   the tab is opened for. Its tone says what the press will do before it is pressed - amber
-   sends over a verdict that reads not deliverable, dashed and muted will be refused by a
+/* Send is the one filled act in the list: on exactly one row for the next message, and on
+   the compose row for all of them once there is more than one. Its tone says what the
+   press will do before it is pressed - amber sends over a verdict that reads not deliverable, dashed and muted will be refused by a
    protection - and it is never disabled for either, because the verdict here is advisory
    and the daemon's at the press is the one that acts. */
-.queue-item-actions .queue-send{border-color:color-mix(in srgb,var(--accent) 60%,var(--line));background:color-mix(in srgb,var(--accent) 16%,var(--panel2));color:var(--accent);font-weight:600}
-.queue-item-actions .queue-send:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 26%,var(--panel2))}
-.queue-item-actions .queue-send-override{border-color:color-mix(in srgb,var(--amber) 60%,var(--line));background:color-mix(in srgb,var(--amber) 14%,var(--panel2));color:var(--amber)}
-.queue-item-actions .queue-send-override:hover:not(:disabled){background:color-mix(in srgb,var(--amber) 24%,var(--panel2))}
-.queue-item-actions .queue-send-refused{border-style:dashed;border-color:var(--line);background:transparent;color:var(--muted);font-weight:400}
-.queue-item-actions .queue-send-refused:hover:not(:disabled){background:var(--panel2)}
-.queue-item-actions .queue-send[aria-busy="true"]{cursor:progress}
+.queue-item-actions .queue-send,.queue-send-all{border-color:color-mix(in srgb,var(--accent) 60%,var(--line));background:color-mix(in srgb,var(--accent) 16%,var(--panel2));color:var(--accent);font-weight:600}
+.queue-item-actions .queue-send:hover:not(:disabled),.queue-send-all:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 26%,var(--panel2))}
+.queue-item-actions .queue-send-override,.queue-send-all.queue-send-override{border-color:color-mix(in srgb,var(--amber) 60%,var(--line));background:color-mix(in srgb,var(--amber) 14%,var(--panel2));color:var(--amber)}
+.queue-item-actions .queue-send-override:hover:not(:disabled),.queue-send-all.queue-send-override:hover:not(:disabled){background:color-mix(in srgb,var(--amber) 24%,var(--panel2))}
+.queue-item-actions .queue-send-refused,.queue-send-all.queue-send-refused{border-style:dashed;border-color:var(--line);background:transparent;color:var(--muted);font-weight:400}
+.queue-item-actions .queue-send-refused:hover:not(:disabled),.queue-send-all.queue-send-refused:hover:not(:disabled){background:var(--panel2)}
+.queue-item-actions .queue-send[aria-busy="true"],.queue-send-all[aria-busy="true"]{cursor:progress}
 .queue-item-actions .danger{border-color:color-mix(in srgb,var(--red) 45%,var(--line));color:var(--red)}
 .queue-item-actions .danger.confirming{background:color-mix(in srgb,var(--red) 14%,var(--panel2));border-color:var(--red)}
 /* The row's right-hand cluster is chrome: edit, copy, overflow, delete, all mark-sized, all
@@ -5868,9 +5869,10 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
    did, while this is *in* the list and only stops travelling once it reaches the edge.
    Opaque and eating the list's bottom gutter, because rows scrolling under a transparent
    control read as a rendering fault rather than as scrolling. */
-.queue-compose{display:flex;position:sticky;bottom:calc(-1 * var(--queue-gutter));background:var(--bg);padding-top:6px}
+.queue-compose{display:flex;gap:6px;position:sticky;bottom:calc(-1 * var(--queue-gutter));background:var(--bg);padding-top:6px}
 .queue-new{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:0 10px;border:1px solid color-mix(in srgb,var(--accent) 45%,var(--line));background:var(--panel2);color:var(--accent);font:inherit;cursor:pointer}
 .queue-new svg{width:13px;height:13px;display:block}
+.queue-send-all{flex:0 0 auto;min-height:30px;padding:0 12px;border-width:1px;border-style:solid;font:inherit;font-weight:600;white-space:nowrap;cursor:pointer}
 /* The one state where the button is the whole content of the tab, so it is centred in it
    rather than left at the top of an empty column. `align-content` on the list does the
    vertical half; the row centres itself and sizes to its own text for the horizontal. */
@@ -6011,7 +6013,7 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .observation-request-actions button.primary{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));color:var(--accent)}
 :where(:root[data-workspace-layout="mobile"]) .queue-item-actions button,:where(:root[data-workspace-layout="mobile"]) .queue-item-actions select,:where(:root[data-workspace-layout="mobile"]) .queue-item-actions .dropdown-trigger{min-height:38px}
 :where(:root[data-workspace-layout="mobile"]) .queue-scope button,:where(:root[data-workspace-layout="mobile"]) .queue-done button{min-height:38px}
-:where(:root[data-workspace-layout="mobile"]) .queue-new{min-height:44px}
+:where(:root[data-workspace-layout="mobile"]) .queue-new,:where(:root[data-workspace-layout="mobile"]) .queue-send-all{min-height:44px}
 :where(:root[data-workspace-layout="mobile"]) .queue-notice{--queue-notice-lift:60px}
 :where(:root[data-workspace-layout="mobile"]) .queue-notice-close{min-width:32px;min-height:28px}
 :where(:root[data-workspace-layout="mobile"]) .queue-readiness-info:before{inset:-8px -10px}

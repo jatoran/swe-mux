@@ -290,6 +290,39 @@ export function queueHead(messages: readonly QueueMessage[]): QueueMessage | nul
   return pending.length ? pending.reduce((a, b) => (a.position <= b.position ? a : b)) : null
 }
 
+/** The messages a "send all" covers, in queue order: everything waiting, whatever its
+ *  state, except one whose delivery is already under way. */
+export function sendableMessages(messages: readonly QueueMessage[]): QueueMessage[] {
+  return messages
+    .filter(item => isPendingQueueState(item.state) && item.state !== 'delivering')
+    .sort((a, b) => a.position - b.position)
+}
+
+/** One message of a "send all", at the revision the sender is looking at. */
+export interface QueueBatchItem {
+  id: string
+  revision: number
+}
+
+/** What to send for "send all", from the list on screen and the editor's own last save.
+ *
+ *  The save is needed beside the list because it is the newer of the two: an autosaved
+ *  edit advances its message's revision, and a draft it has just created is in no fetch
+ *  yet. Such a draft is the newest message in the queue, so it goes last. */
+export function queueBatch(
+  messages: readonly QueueMessage[],
+  saved: { messageId: string; revision: number } | null,
+): QueueBatchItem[] {
+  const items = sendableMessages(messages).map(item => ({
+    id: item.id,
+    revision: saved?.messageId === item.id ? saved.revision : item.revision,
+  }))
+  if (saved?.messageId && !messages.some(item => item.id === saved.messageId)) {
+    items.push({ id: saved.messageId, revision: saved.revision })
+  }
+  return items
+}
+
 export const fetchQueueSummary = () =>
   api<{ targets: QueueTargetSummary[] }>('GET', '/api/queue', undefined, { timeoutMs: 10_000 })
 
@@ -481,6 +514,14 @@ export type QueueSendOutcome =
   | { status: 'expired'; error: string }
   | { status: 'error'; error: string }
 
+/** What a "send all" came to: a send's outcomes, and the two only several messages have. */
+export type QueueBatchOutcome =
+  | QueueSendOutcome
+  /** The queue is no longer the list the sender was looking at. */
+  | { status: 'queue_changed' }
+  /** One of them is a CLI command, which runs only as a message of its own. */
+  | { status: 'command'; command: string }
+
 /** Map a queue-operation ApiError to a typed outcome; unknown failures rethrow-as-error. */
 export function mapQueueSendError(cause: unknown): QueueSendOutcome {
   const error = cause as ApiError & { detail?: Record<string, unknown> }
@@ -525,5 +566,45 @@ export async function sendQueueMessage(
     return { status: 'sent', confirmed: !!result.confirmed }
   } catch (cause) {
     return mapQueueSendError(cause)
+  }
+}
+
+/** A refused "send all", typed. Every way the queue can have moved on since it was drawn
+ *  is one outcome here, because there is one thing to do about all of them: look again. */
+export function mapQueueBatchError(cause: unknown): QueueBatchOutcome {
+  const detail = (cause as ApiError & { detail?: Record<string, unknown> }).detail ?? {}
+  switch (String(detail.code || '')) {
+    case 'queue_order_changed':
+    case 'head_of_line_blocked':
+    case 'revision_conflict':
+    case 'invalid_state':
+    case 'not_found':
+      return { status: 'queue_changed' }
+    case 'command_in_batch':
+      return { status: 'command', command: String(detail.command || '') }
+    default:
+      return mapQueueSendError(cause)
+  }
+}
+
+/** Send several queued messages as one prompt. The daemon joins them, writes once and
+ *  submits once; it refuses the lot unless they are exactly what leads the queue now. */
+export async function sendAllQueueMessages(
+  items: readonly QueueBatchItem[],
+  options: { confirm?: boolean; idempotencyKey?: string } = {},
+): Promise<QueueBatchOutcome> {
+  try {
+    const result = await api<{ status: string; confirmed?: boolean }>(
+      'POST',
+      '/api/queue/send-all',
+      {
+        messages: items.map(item => ({ message_id: item.id, revision: item.revision })),
+        confirm: options.confirm ?? false,
+        idempotency_key: options.idempotencyKey,
+      },
+    )
+    return { status: 'sent', confirmed: !!result.confirmed }
+  } catch (cause) {
+    return mapQueueBatchError(cause)
   }
 }

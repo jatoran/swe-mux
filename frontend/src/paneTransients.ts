@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import type { RefObject } from 'preact'
 
 // Two presentation behaviours a drawer pane needs that run on a browser timer: a notice
@@ -67,6 +67,55 @@ export function useNotice(lifetimeMs = NOTICE_MS): NoticeControls {
   }, [notice, held, lifetimeMs])
 
   return { notice, say, dismiss, hold: setHeld }
+}
+
+/** Air between a notice and the controls it makes way for. */
+const NOTICE_GAP = 6
+
+/**
+ * How far above the pane's foot a notice sits so that it covers none of one row of
+ * controls. All in pixels up from the foot: `below` and `above` are that row's two edges.
+ *
+ * The resting place stands unless the row is in it. Then the notice goes under the row if
+ * it fits there, where nothing is, and over it if it does not.
+ */
+export function noticeLift(
+  at: { resting: number; height: number; below: number; above: number },
+): number {
+  if (at.resting >= at.above || at.resting + at.height <= at.below) return at.resting
+  const under = at.below - at.height - NOTICE_GAP
+  return under >= NOTICE_GAP ? under : at.above + NOTICE_GAP
+}
+
+/**
+ * Keeps a notice off a row of controls that moves with the content above it.
+ *
+ * A stylesheet can only clear a row that is always in one place. This one is at the
+ * pane's foot on a long list and partway down it on a short one, where a notice saying
+ * "press Send all again" landed on Send all - and, with the pointer resting on it from
+ * the press, never left. Measured on every draw while a notice is up, since the refusal
+ * it reports also redraws the list.
+ */
+export function useNoticeClearance(
+  notice: Notice | null,
+): { noticeRef: RefObject<HTMLDivElement>; clearRef: RefObject<HTMLLIElement> } {
+  const noticeRef = useRef<HTMLDivElement>(null)
+  const clearRef = useRef<HTMLLIElement>(null)
+  useLayoutEffect(() => {
+    const box = noticeRef.current
+    const pane = box?.offsetParent
+    const row = clearRef.current
+    if (!notice || !box || !pane || !row) return
+    box.style.bottom = ''
+    const foot = pane.getBoundingClientRect().bottom
+    const edges = row.getBoundingClientRect()
+    const resting = parseFloat(getComputedStyle(box).bottom)
+    const lift = noticeLift({
+      resting, height: box.offsetHeight, below: foot - edges.bottom, above: foot - edges.top,
+    })
+    if (lift !== resting) box.style.bottom = `${lift}px`
+  })
+  return { noticeRef, clearRef }
 }
 
 /** '' closed, `hover` while a mouse rests on the mark or the keyboard has reached it,

@@ -947,6 +947,7 @@ def test_queue_routes_are_registered(tmp_path: Path) -> None:
     assert ("POST", "/api/queue/messages/{message_id}/cancel") in routes
     assert ("GET", "/api/queue/messages/{message_id}/deliveries") in routes
     assert ("POST", "/api/queue/send-next") in routes
+    assert ("POST", "/api/queue/send-all") in routes
     assert ("GET", "/api/queue/export") in routes
     # Phase 5 surface.
     assert ("GET", "/api/queue/auto") in routes
@@ -1033,6 +1034,7 @@ async def test_a_v1_database_migrates_in_place(tmp_path: Path) -> None:
         # Mid-turn delivery added two more columns to tables that already exist
         # on every install, so they take the same in-place path.
         assert rows[0]["interjected"] == 0
+        assert rows[0]["batch_id"] is None
         await store.set_auto_policy("s1", accept_agent_interjections=1)
         policy = await store.auto_policy("s1")
         assert policy is not None and policy["accept_agent_interjections"] == 1
