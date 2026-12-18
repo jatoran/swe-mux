@@ -3292,7 +3292,7 @@ Beside the ordinary spawn result it answers `continues: {kind, run_id}` and `bra
 `backend` naming another CLI (`invalid_backend`), any `model` (`invalid_model`), and a cut without `branch_from` (`invalid_branch`) are refused, and so is everything in the Branch route's refusal table, under the same codes.
 
 `request_resume(target, prompt)` reopens a past conversation now and answers the spawn result with `continues`.
-`message: {message_id, state}` is present only when the prompt had to be queued instead of starting the session on it, which is while automatic delivery is held back install-wide.
+`message: {message_id, state}` is present only when the prompt had to be queued instead of starting the session on it, which is while automatic sends are switched off, paused, or in quiet hours.
 A conversation that is already open starts nothing and answers `already_open` with the `notify` result.
 The caller's own conversation is refused as `already_open`; the resume refusals of `POST /history/{id}/resume` are passed through by code.
 Two conversations that share the name given are refused as `ambiguous_target`.

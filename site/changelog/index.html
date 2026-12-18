@@ -1117,10 +1117,10 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       <div class="relgroups">
         <div><span class="k">Added</span> <span class="sep">6 entries</span></div>
         <div><span class="k">Changed</span> <span class="sep">3 entries</span></div>
-        <div><span class="k">Fixed</span> <span class="sep">7 entries</span></div>
+        <div><span class="k">Fixed</span> <span class="sep">8 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 16 entries</summary>
+        <summary>all 17 entries</summary>
         <div class="changetype">Added</div>
         <ul class="bullets">
           <li><span><b>Send a whole queue at once.</b> With two or more messages waiting, the Queue tab has a Send all button. It joins them in order, with a line between each, and sends them as one message, so the agent reads everything before it starts. A message that is a command, such as <code>/compact</code>, has to be sent on its own, and Send all says so instead of sending it.</span></li>
@@ -1138,6 +1138,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         </ul>
         <div class="changetype">Fixed</div>
         <ul class="bullets">
+          <li><span><b>A Resume later message is no longer cut off.</b> The message was pasted into the reopened session, and one that landed while Codex was still loading lost its first words. Claude, Codex and Antigravity now start on the message. It still waits in the Queue tab while auto-delivery is off or paused, and during quiet hours.</span></li>
           <li><span><b>Clicking or tapping in a Codex message moves the cursor there again.</b> Newer Codex versions draw their input box differently, and swe-mux no longer recognised it. Copy input works in Codex again for the same reason, and a queued message is no longer held back because swe-mux could not see that the box was empty.</span></li>
           <li><span><b>A tap on a Codex menu no longer sends it arrow keys.</b> swe-mux could take an open menu such as <code>/permissions</code> for a message being written.</span></li>
           <li><span><b>A Claude limit you reset yourself can be marked as a manual reset.</b> Only Codex offered it. When two providers reset at once, each now has its own answer.</span></li>

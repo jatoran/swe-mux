@@ -59,6 +59,10 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Fixed
 
+- **A Resume later message is no longer cut off.**
+  The message was pasted into the reopened session, and one that landed while Codex was still loading lost its first words.
+  Claude, Codex and Antigravity now start on the message.
+  It still waits in the Queue tab while auto-delivery is off or paused, and during quiet hours.
 - **Clicking or tapping in a Codex message moves the cursor there again.**
   Newer Codex versions draw their input box differently, and swe-mux no longer recognised it.
   Copy input works in Codex again for the same reason, and a queued message is no longer held back because swe-mux could not see that the box was empty.

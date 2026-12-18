@@ -437,6 +437,61 @@ async def test_an_agent_branches_itself_and_the_branch_is_resumed(
 @pytest.mark.live_agent
 @pytest.mark.live_mcp
 @pytest.mark.skipif(not RUN_MCP, reason="set SWEMUX_RUN_LIVE_MCP_TESTS=1")
+@pytest.mark.parametrize("backend", BRANCHABLE_HARNESSES)
+async def test_an_agent_schedules_its_own_return_and_comes_back_to_the_whole_prompt(
+    backend: str, tmp_path: Path
+) -> None:
+    """Schedule yourself, end, and be reopened: the prompt arrives with its beginning.
+
+    The fire is pressed by hand rather than waited for, which changes when it happens and
+    nothing about how. What the CLI received is read back as well as what it answered: a
+    model answers well enough from a message that lost its first words.
+    """
+    root = tmp_path / "repo"
+    if backend == "claude":
+        if not TRUSTED_ROOT:
+            pytest.skip("set SWEMUX_LIVE_TRUSTED_ROOT to a scratch folder Claude trusts")
+        root = Path(TRUSTED_ROOT)
+    async with isolated_daemon(
+        tmp_path, root=root, harness_args=_trusting(backend, root), auto_delivery_enabled=True
+    ) as daemon:
+        project_id = await daemon.register_project()
+        sid, _pid, token = await _spawn_agent(
+            daemon, project_id, backend, "sleeper",
+            "The code word is PERSIMMON. Reply with the single word READY.",
+        )
+        _watcher_sid, _watcher_pid, watcher = await _spawn_agent(
+            daemon, project_id, backend, "watcher", _IDLE_SEED
+        )
+        await _until_said(daemon, token, sid, "assistant", "READY", seconds=60)
+        made, is_error = await daemon.call_tool(
+            token,
+            "request_schedule",
+            {"action": "resume", "target": "self", "in_minutes": 600,
+             "prompt": "Reply with the code word in lower case, then the word RETURNED."},
+        )
+        assert not is_error and made["status"] == "scheduled", made
+        ended, is_error = await daemon.call_tool(watcher, "end_session", {"target": sid})
+        assert not is_error, ended
+
+        response = await daemon.client.post(f"/api/schedules/{made['schedule_id']}/run")
+        fired = (await response.json())["run"]
+        assert response.status == 200, fired
+        assert fired["outcome"] == "spawned" and not fired["queued_messages"], fired
+        back = str(fired["session_id"])
+        heard = await _until_said(daemon, watcher, back, "assistant", "RETURNED", seconds=90)
+        assert any("persimmon" in text for text in heard), heard
+        asked = (await _said(daemon, watcher, back, "user"))[-1]
+        assert asked.startswith("[swe-mux] Scheduled message:"), asked
+        assert "\n\nReply with the code word" in asked, asked
+        pane = await daemon.session(back)
+        # Nobody typed it, however long the CLI took to load.
+        assert pane is not None and pane["last_human_prompt_at"] is None, pane
+
+
+@pytest.mark.live_agent
+@pytest.mark.live_mcp
+@pytest.mark.skipif(not RUN_MCP, reason="set SWEMUX_RUN_LIVE_MCP_TESTS=1")
 @pytest.mark.parametrize("backend", CONTROL_HARNESSES)
 async def test_request_schedule_is_attributed_listed_and_withdrawn(
     backend: str, tmp_path: Path

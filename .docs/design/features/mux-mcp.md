@@ -543,7 +543,7 @@ Both name the conversation the same way: `self`, a session id or name, live or e
 - **A resume is not a copy.**
   The same conversation continues and inherits its history row.
   It starts on its prompt from the CLI's command line, headed by a line naming the caller, because a paste into a CLI that is still loading loses its beginning (`session_continuation.py`).
-  While automatic delivery is held back for the whole install the prompt waits in the queue instead, as it does for a CLI not known to take a prompt when it resumes.
+  While automatic sends are held back (switched off, paused, or quiet hours) the prompt waits in the queue instead, as it does for a CLI not known to take a prompt when it resumes.
 - **An open conversation is messaged, not resumed.**
   A CLI opens a conversation once, so the prompt goes to the pane that has it, through `notify` and every bound `notify` has.
 - **A draft fixes the branch point when it is asked for.**

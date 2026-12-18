@@ -2197,7 +2197,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         automation_store=automation_store,
         events=events,
         enqueue=prompt_queue.enqueue,
-        delivery_brake=auto_delivery.install_brake,
+        send_hold=auto_delivery.send_hold,
     )
     publish(app, {keys.CONTINUATIONS: continuations})
 
@@ -2696,6 +2696,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         automation_gate=_enabled_automations,
         spawn_op=lambda body: session_routes._spawn_from_body(app, body),
         enqueue=prompt_queue.enqueue,
+        send_hold=auto_delivery.send_hold,
         notify=automation_store.notify,
         # Read-only, and only for a schedule whose action is `resume`: the conversation
         # is named by a history run id, and following one to where it has got to walks

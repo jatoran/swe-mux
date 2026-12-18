@@ -1050,6 +1050,26 @@ async def test_the_emergency_pause_is_persisted_and_stops_everything(
 
 
 @pytest.mark.asyncio
+async def test_a_session_opening_during_a_pass_does_not_fail_it(tmp_path: Path) -> None:
+    """Writing a grant awaits, and a session can open in that moment."""
+    harness = Harness(tmp_path, live_session("s1"), live_session("s2"))
+    grant = harness.auto._enable_session_unlocked
+
+    async def grant_while_another_opens(session_id: str, **kwargs: Any) -> Any:
+        harness.manager.sessions.setdefault("s3", live_session("s3"))
+        return await grant(session_id, **kwargs)
+
+    harness.auto._enable_session_unlocked = grant_while_another_opens  # type: ignore[method-assign]
+    try:
+        await harness.auto.tick()
+        await harness.auto.tick()
+        rows = await harness.store.auto_policies(["s1", "s2", "s3"])
+        assert {row["session_id"] for row in rows if row["enabled"]} == {"s1", "s2", "s3"}
+    finally:
+        harness.close()
+
+
+@pytest.mark.asyncio
 async def test_quiet_hours_pause_automatic_sends_only() -> None:
     # Window helper, independent of the loop, including the midnight wrap.
     midday = time.struct_time((2026, 7, 29, 12, 0, 0, 2, 210, -1))
@@ -1074,6 +1094,11 @@ async def test_quiet_hours_block_the_controller(tmp_path: Path) -> None:
         )
         await harness.settle()
         assert await harness.auto.tick() == []
+        # And a caller about to start a session on a prompt is told to hold it, which the
+        # install-wide brake alone would not say.
+        assert await harness.auto.install_brake() is None
+        assert await harness.auto.send_hold() == "quiet hours are active"
+        assert (await harness.auto.outlook("s1"))["blocked_by"] == "quiet hours are active"
         # A manual send is unaffected by quiet hours.
         result = await harness.service.send_next(message["id"], revision=message["revision"])
         assert result["status"] == "sent"

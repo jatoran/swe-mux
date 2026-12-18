@@ -16,7 +16,7 @@ Organised by the three places the rules are enforced:
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -33,16 +33,18 @@ from swe_mux.project_files import (
 from swe_mux.prompt_queue import QueueError
 from swe_mux.schedule_authoring import ScheduleAuthoringService
 from swe_mux.schedule_store import ScheduleAuthor, ScheduleStore
-from swe_mux.scheduler import ScheduleService, spec_from_row
+from swe_mux.scheduler import OPENING_PROMPT_LOAD_SECONDS, ScheduleService, spec_from_row
 from swe_mux.schedules import (
     FREQUENCY_COUNT_CEILING,
     MAX_EXPIRY_HORIZON_SECONDS,
     MAX_ONCE_HORIZON_SECONDS,
+    FollowUp,
     ScheduleError,
     agent_schedule_verdict,
     fires_per_day,
     parse_spec,
 )
+from swe_mux.session_resume import ResumeOutcome
 
 from .support.claude_transcript import SOURCE_ID, write_source
 
@@ -342,6 +344,7 @@ class World:
         self.events = FakeEvents()
         self.queued: list[dict[str, Any]] = []
         self.spawned: list[dict[str, Any]] = []
+        self.hold: str | None = None
         self.caller = self.sessions.add(
             FakeRecord(
                 id="pty-me", name="planner", agent_run_id="run_me", native_session_id=SOURCE_ID
@@ -368,6 +371,7 @@ class World:
             automation_gate=self._gate,
             spawn_op=self._spawn,
             enqueue=self._enqueue,
+            send_hold=self._send_hold,
             history=self.history,
             automation_store=FakeAutomationStore(),
             schedule_grant=self._grant,
@@ -376,6 +380,9 @@ class World:
 
     async def _gate(self, root: str) -> frozenset[str]:
         return frozenset() if root in self.opted_out else frozenset({"scheduled_runs"})
+
+    async def _send_hold(self) -> str | None:
+        return self.hold
 
     def _grant(self, root: str) -> str:
         return self.levels.get(root, "granted")
@@ -1070,6 +1077,65 @@ async def test_resuming_yourself_while_open_delivers_into_your_pane(world: World
     # A pane this schedule did not open never becomes its own live session.
     assert row is not None and row["last_session_id"] is None
     assert world.spawned == []
+
+
+@pytest.mark.parametrize("held", [False, True])
+async def test_resuming_yourself_after_ending_starts_on_the_attributed_prompt(
+    world: World, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    """"Pick this up later" with the pane gone: the conversation reopens on the prompt."""
+    result = await world.ask(action="resume", in_minutes=60, prompt="Check CI again.")
+    row = await world.store.get(result["schedule_id"])
+    assert row is not None
+    world.sessions.sessions.clear()
+    opened: list[dict[str, Any]] = []
+
+    async def resume(_row: dict[str, Any], **kwargs: Any) -> Any:
+        opened.append(kwargs)
+        session = world.sessions.add(FakeRecord(id="pty-again", name="planner"))
+        return ResumeOutcome(session, "run_me", 1, SOURCE_ID)
+
+    monkeypatch.setattr("swe_mux.scheduler.resume_run", resume)
+    world.hold = "auto-delivery is paused install-wide" if held else None
+    world.now += 3600
+    settled = await world.scheduler.tick(now=world.now)
+
+    assert settled[0]["outcome"] == "spawned", settled
+    if held:
+        assert opened[0]["prompt"] == ""
+        message = world.queued[-1]
+        assert message["target_session_id"] == "pty-again"
+        assert message["solicited_by"] == result["schedule_id"]
+        said = message["body"]
+    else:
+        assert not world.queued
+        said = opened[0]["prompt"]
+    assert said.startswith("[swe-mux] Scheduled message: you set up the schedule")
+    assert said.endswith("\n\nCheck CI again.")
+
+
+async def test_an_armed_message_waits_out_the_load_behind_an_opening_prompt(
+    world: World,
+) -> None:
+    """Queued behind nothing, it would be pasted into a CLI that is still loading."""
+    result = await world.ask(action="resume", in_minutes=60, prompt="Check CI again.")
+    row = await world.store.get(result["schedule_id"])
+    assert row is not None
+    spec = replace(
+        spec_from_row(row),
+        follow_ups=(FollowUp(body="then summarize"), FollowUp(body="later", delay_seconds=600)),
+    )
+    await world.scheduler._queue_messages(
+        row, spec, "pty-me", run_id="r1", started_on_prompt=True
+    )
+    assert [(item["body"], item["armed"]) for item in world.queued] == [
+        ("then summarize", True),
+        ("later", True),
+    ]
+    assert [item["constraints"]["not_before"] - world.now for item in world.queued] == [
+        OPENING_PROMPT_LOAD_SECONDS,
+        600,
+    ]
 
 
 async def test_a_delivery_still_respects_the_skip_policy(world: World) -> None:

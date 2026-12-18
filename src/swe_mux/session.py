@@ -2995,6 +2995,11 @@ class Session:
         # indistinguishable from one a person typed, so the queue leaves this
         # behind for the observer to consume and expire.
         self.queue_delivery_mark: tuple[float, bool] | None = None
+        # The same fact for a prompt mux put on the command line that started this pane:
+        # the first submit is that prompt and not a person typing now. A flag rather than
+        # a dated mark, because a CLI can load for longer than the mark lives, and
+        # consumed by the first submit, which can only be the prompt it describes.
+        self.opening_prompt_unattended = False
         # Set when this PTY was promoted around a nested agent CLI; used to
         # ignore shell-prompt echoes from just before/around the promotion.
         self.agent_promoted_at: float | None = None
@@ -3543,6 +3548,7 @@ class SessionManager:
         initial_output: bytes | None = None,
         start_cwd: str | None = None,
         model_requested: str | None = None,
+        opening_prompt_unattended: bool = False,
     ) -> Session:
         startup_started_at = startup_started_at or time.perf_counter()
         startup_timing_ms = dict(startup_timing_ms or {})
@@ -3858,6 +3864,8 @@ class SessionManager:
             session.scrollback.append(initial_output)
         # Set on the spawn path and nowhere else; see the attribute's own comment.
         session.hook_channel_watch_since = time.time()
+        # Before the session is reachable, so the hook it describes cannot come first.
+        session.opening_prompt_unattended = opening_prompt_unattended
         self.sessions[sid] = session
         self._attach_ledger_sink(session)
         self._attach_operator_input(session)

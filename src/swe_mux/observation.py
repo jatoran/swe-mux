@@ -3260,8 +3260,12 @@ def _note_prompt_authorship(session: Session) -> None:
     An unmarked submit is a person: typing in the pane, the web terminal, and the
     mobile composer all reach the PTY without passing the queue. Only a delivery
     mux performed can claim otherwise, and only an agent-authored one disowns the
-    prompt — a human's queued message is still the human speaking.
+    prompt — a human's queued message is still the human speaking. A prompt mux started
+    the pane on (`Session.opening_prompt_unattended`) is the other kind it performed.
     """
+    if getattr(session, "opening_prompt_unattended", False):
+        session.opening_prompt_unattended = False
+        return
     mark = getattr(session, "queue_delivery_mark", None)
     now = _session_now(session)
     if isinstance(mark, tuple) and len(mark) == 2:

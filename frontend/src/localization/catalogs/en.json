@@ -4382,7 +4382,7 @@
   "ScheduleTab.c13e0702db": "No runs recorded yet.",
   "ScheduleTab.c40ee4fea2": "The conversation this resumes is no longer in History, so it can never open.",
   "ScheduleTab.c79d3fa09e": " · manual",
-  "ScheduleTab.c7a3712de4": "Staged in the resumed pane''s queue rather than typed. It is delivered when the agent is ready, which means automatically only where this conversation has auto-delivery granted; otherwise it waits in the Queue tab for you.",
+  "ScheduleTab.c7a3712de4": "The reopened conversation starts on this. It waits in the Queue tab instead while auto-delivery is off or paused, during quiet hours, or when the agent can''t start on a message (Pi, OMP and OpenCode).",
   "ScheduleTab.c86ae1e9af": "Start another session",
   "ScheduleTab.c9eb1a6329": "Cron{value1}{value2}",
   "ScheduleTab.d0fc7b77ee": "Skip this run",

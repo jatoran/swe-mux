@@ -215,7 +215,7 @@ The sweep runs on the shared background-task supervisor (`background_tasks.py`),
    A spawn goes through `_spawn_from_body`, the identical path the Run menu, the Fleet Queue approval, and the granted agent spawn use.
    A resume goes through `session_resume.resume_run`, the identical path the History browser's Resume button uses, after resolving its target and (for `fork_point`) writing the fork.
    A second spawn path or a second resume path would be a second authority, and the one that drifted would do so silently at 3 a.m.
-8. **Queue the messages** through `PromptQueueService.enqueue`. Bind-on-first-run keys each message to the session *and* its first agent run, so one can never land in a conversation it was not written for, and a per-message delay becomes a `not_before` constraint the queue enforces (`prompt-queue.md`, `auto-delivery.md`). Never a timer owned by this feature. Who the message is *from* decides how it may be armed ("What an agent's schedule says").
+8. **Queue the messages** that did not start the session ("Where a resume's prompt goes") through `PromptQueueService.enqueue`. Bind-on-first-run keys each message to the session *and* its first agent run, so one can never land in a conversation it was not written for, and a per-message delay becomes a `not_before` constraint the queue enforces (`prompt-queue.md`, `auto-delivery.md`). Never a timer owned by this feature. Who the message is *from* decides how it may be armed ("What an agent's schedule says").
 9. **Record the outcome** (`spawned`, `delivered`, `skipped`, `failed`, `missed`) with its reason, and notify on a failure.
 
 A failed spawn is contained: it is recorded, alerted, and the loop continues.
@@ -241,12 +241,22 @@ A stored value is ignored on load and dropped on the next save.
 
 The row reports `run_in_progress`, the same live reading the overlap guard takes, so the Schedule tab can say "session open" before a fire is skipped for it.
 
-### Where a resume's prompt goes, and why not argv
+### Where a resume's prompt goes
 
-A spawn's prompt rides argv as the seed (`stage_seed_argv`).
-A resume's does not: the resumed pane's argv is already `--resume <id>`, and whether a positional prompt may follow that is per-harness luck rather than a contract.
-It is enqueued as the first queue item instead, ahead of the follow-ups.
-For a person's schedule that prompt (the editor's "Then say") is **the person's own message, armed**: `sender_kind = "user"`, with the schedule as its `origin`.
+A spawn's prompt rides argv as the seed (`stage_seed_argv`), and so does the prompt of a resume that opens a pane.
+It used to be pasted through the queue, and that lost its beginning: Codex replaces its composer when it finishes loading, about twenty seconds in, and a paste that lands across that moment is cut (measured 2026-12-18 on 0.178.0).
+Nothing on the daemon's side can see the moment, because a reopened conversation looks idle throughout.
+
+The prompt is the first queue item instead, ahead of the follow-ups, in three cases (`_prompt_hold`, `_deliver_into`):
+
+- **Sending is held back**: auto-delivery is switched off or paused, or it is quiet hours (`AutoDeliveryController.send_hold`). Each is a person saying nothing goes out unseen, and once a prompt is on the command line nothing can hold it.
+- **The CLI is not known to take a prompt when it resumes** (`resumes_on_a_prompt`): Pi, OMP and OpenCode. Claude, Codex and Antigravity are measured.
+- **The conversation was already open**, so there is no pane to start.
+
+A prompt on the command line does not count as a person prompting at that moment (`Session.opening_prompt_unattended`), as a queued one does not.
+An agent schedule's further messages are armed, so behind an opening prompt they wait at least `OPENING_PROMPT_LOAD_SECONDS`; nothing is ahead of them in the queue any more to hold them through the load.
+
+For a person's schedule a queued prompt (the editor's "Then say") is **the person's own message, armed**: `sender_kind = "user"`, with the schedule as its `origin`.
 A person's schedule is a deferred press of a button they could have pressed themselves, and the text they wrote for the conversation is theirs, so it is sent the way anything they typed and armed is sent: automatically where the conversation has auto-delivery, and otherwise waiting armed in the Queue tab.
 This is the operator's decision of 2026-12-06 (engineering roadmap Q65).
 Before it the prompt was staged as a `rule` message, which the queue never arms, so it waited as a draft even with auto-delivery on while the editor said it would be delivered.
@@ -377,7 +387,8 @@ A manual Run now is a person's own press and is never withheld.
 Agent-authored text is attributed rather than anonymous.
 A spawn's seed and a resume's first message are headed by a daemon-written line naming the schedule, its id, the authoring agent and when it was set up - the disclosure `notify`'s envelope makes, at its fullest, because the schedule fires long after anyone could ask the author what it meant.
 
-How the message is armed follows the receiver-side consent rule (`agent-messaging.md`), never the sender's claim:
+A reopened conversation starts on that message.
+When it is queued instead, how it is armed follows the receiver-side consent rule (`agent-messaging.md`), never the sender's claim:
 
 - A resume of **the author's own conversation** (`target_run_id` is the author's run - the "pick this up later" case) is the answer to a request that conversation made, so it is staged armed by naming the schedule in `solicited_by`, exactly like a settle-watch notice. It is sent without a person wherever the conversation's auto-delivery grant and the install brakes allow, and the request result says so when an install brake would hold it.
 - A resume of **another conversation** is the authoring agent's message (`sender_kind = agent`), armed only under that conversation's own `accept_agent_messages` grant, like `notify`.

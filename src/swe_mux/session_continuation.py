@@ -19,9 +19,9 @@ when it finishes loading, about twenty seconds in, and a paste that lands across
 moment arrives without its beginning (measured 2026-12-18 on 0.178.0). Nothing on the
 daemon's side can see the moment, because a reopened conversation looks idle throughout.
 
-The prompt queue still carries a resume's prompt in two cases: while automatic delivery is
-held back for the whole install, which is a person saying nothing is to be sent unseen, and
-for a CLI not known to take a prompt when it resumes.
+The prompt queue still carries a resume's prompt in two cases: while automatic sends are
+held back (switched off, paused, or quiet hours), which is a person saying nothing is to be
+sent unseen, and for a CLI not known to take a prompt when it resumes.
 """
 
 from __future__ import annotations
@@ -33,7 +33,6 @@ from typing import Any
 
 from . import session_titles
 from .conversation_target import ConversationTarget, pane_on, resolve_conversation_target
-from .harness import branch_strategy
 from .prompt_queue import QueueError
 from .session_branch import (
     BranchOutcome,
@@ -44,7 +43,12 @@ from .session_branch import (
     source_from_row,
     source_from_session,
 )
-from .session_resume import ResumeRefused, record_lineage, resume_run
+from .session_resume import (
+    ResumeRefused,
+    record_lineage,
+    resume_run,
+    resumes_on_a_prompt,
+)
 
 log = logging.getLogger(__name__)
 
@@ -93,7 +97,7 @@ class SessionContinuations:
         automation_store: Any,
         events: Any,
         enqueue: Callable[..., Awaitable[dict[str, Any]]],
-        delivery_brake: Callable[[], Awaitable[str | None]],
+        send_hold: Callable[[], Awaitable[str | None]],
     ) -> None:
         self._sessions = sessions
         self._projects = projects
@@ -101,7 +105,7 @@ class SessionContinuations:
         self._store = automation_store
         self._events = events
         self._enqueue = enqueue
-        self._delivery_brake = delivery_brake
+        self._send_hold = send_hold
 
     async def target(self, caller: Any, named: Any, project: Any) -> ConversationTarget:
         """The conversation an agent named."""
@@ -184,11 +188,8 @@ class SessionContinuations:
         live = target.live_session
         if live is None:
             row = dict(target.row)
-            # A branch is a resume of the copy that was made for it, so a harness that can
-            # be branched is one whose resume has been measured taking a prompt.
             starts_on_it = (
-                branch_strategy(row.get("backend")) is not None
-                and await self._delivery_brake() is None
+                resumes_on_a_prompt(row.get("backend")) and await self._send_hold() is None
             )
             titles = await session_titles.generated_titles(
                 self._store, {session_titles.row_run_id(row)}

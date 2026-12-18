@@ -540,6 +540,7 @@ async def _spawn_sibling(
             *descriptor(source.backend).seed_prompt_argv,
             await asyncio.to_thread(stage_seed_argv, source.cwd, prompt),
         ]
+        identity["opening_prompt_unattended"] = True
     return await spawn_settled(
         manager,
         flow=f"branch sibling for {source.label}",

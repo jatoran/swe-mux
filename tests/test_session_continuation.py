@@ -74,7 +74,7 @@ class World:
             automation_store=self.store,
             events=self.events,
             enqueue=self._enqueue,
-            delivery_brake=self._brake,
+            send_hold=self._brake,
         )
         self.control = SessionControlService(
             sessions=manager,
@@ -336,9 +336,9 @@ async def test_an_agent_resumes_a_past_conversation_now(world: World) -> None:
 async def test_a_resume_waits_in_the_queue_while_nothing_may_be_sent_unseen(
     world: World,
 ) -> None:
-    """The install-wide hold is a person's, and reopening a session is no way around it."""
+    """The hold is a person's, and reopening a session is no way around it."""
     world.end(world.worker)
-    world.brake = "auto-delivery is paused install-wide"
+    world.brake = "quiet hours are active"
 
     result = await world.control.resume(
         world.caller, target="run-worker", prompt="Is the migration safe to run?"

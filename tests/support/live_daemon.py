@@ -75,6 +75,7 @@ _GRANT_CONFIG = (
     "\n"
     "[automations]\n"
     "session_control = true\n"
+    "scheduled_runs = true\n"
     # Phase 14: the land queue is its own capability with its own switch, so the
     # scratch Project has to opt into it separately from session control.
     "land_queue = true\n"

@@ -662,6 +662,7 @@ Two timings cross the API boundary so a client can age a session without a secon
   The open turn is deliberately **not** added on the record: a client that wants a live figure adds `now - turn_started_at` itself, rather than the daemon writing a field on every tick for a number that can be derived.
   Run-scoped like the rest of the turn fields.
 - `last_human_prompt_at` is when a **person** last submitted a request here, and is deliberately a different question from `turn_started_at`.
+  A prompt a resume or an agent's branch was started on does not count (`Session.opening_prompt_unattended`).
   Plenty of turns are opened by something other than a person: mux delivering an agent-authored queued message, or a Stop hook injecting a teammate message the instant the previous turn ends.
   A session can therefore be minutes into a fresh turn and an hour past anything its operator said — measured live at a `3m22` turn on a session thirteen minutes into work asked for once.
   Run-scoped like the turn fields, and `None` rather than guessed when unknown.

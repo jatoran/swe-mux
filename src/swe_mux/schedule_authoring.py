@@ -1056,8 +1056,9 @@ class ScheduleAuthoringService:
                 )
             if own:
                 parts.append(
-                    "The prompt arrives as a message you asked for, so it is sent without "
-                    "waiting for a person wherever auto-delivery is on."
+                    "A reopened conversation starts on the prompt, and an open one gets it "
+                    "as a message you asked for, without waiting for a person wherever "
+                    "auto-delivery is on."
                 )
                 if self._delivery_brake is not None:
                     brake = await self._delivery_brake()
@@ -1068,8 +1069,9 @@ class ScheduleAuthoringService:
                         )
             else:
                 parts.append(
-                    "The prompt is attributed to you, and is sent automatically only if "
-                    "that conversation accepts agent-authored messages."
+                    "The prompt is attributed to you. A reopened conversation starts on it; "
+                    "an open one is sent it automatically only if it accepts agent-authored "
+                    "messages."
                 )
         if spec.action == "spawn" and spec.recurring:
             parts.append(

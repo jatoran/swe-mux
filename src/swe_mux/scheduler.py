@@ -94,6 +94,7 @@ from .session_resume import (
     record_lineage,
     resolve_latest_run,
     resume_run,
+    resumes_on_a_prompt,
 )
 from .ui_messages import ui_message
 
@@ -106,6 +107,11 @@ SCHEDULE_LOOP = "schedules"
 # any legal interval, so an ordinary busy daemon never trips it and a laptop that
 # was shut always does.
 MISSED_GRACE_SECONDS = 900.0
+
+# How long an armed message waits behind a prompt its session was started on. The CLI
+# is still loading for about the first twenty seconds (Codex, measured 2026-12-18) and
+# looks idle meanwhile; past it, the turn the prompt opened is what holds the message.
+OPENING_PROMPT_LOAD_SECONDS = 60.0
 
 # Reasons a fire did not start a session. These are user-facing strings in the
 # Schedule tab's `last outcome`, so they say what happened rather than which
@@ -218,6 +224,19 @@ def agent_message_header(row: dict[str, Any], *, kind: str) -> str:
     )
 
 
+def _resume_prompt(row: dict[str, Any], spec: ScheduleSpec) -> str:
+    """What a resume says first, headed by who it is from when an agent wrote it.
+
+    A person's is their own text and stands alone. Empty when the schedule says nothing.
+    """
+    if not spec.prompt.strip():
+        return ""
+    if str(row.get("author_kind")) != AUTHOR_AGENT:
+        return spec.prompt
+    kind = "self" if _resumes_its_author(row) else "other"
+    return f"{agent_message_header(row, kind=kind)}\n\n{spec.prompt}"
+
+
 def _resumes_its_author(row: dict[str, Any]) -> bool:
     """Whether this agent schedule reopens the conversation that wrote it."""
     author_run = str(row.get("author_run_id") or "")
@@ -238,6 +257,7 @@ class ScheduleService:
         automation_gate: Callable[[str], Awaitable[frozenset[str]]],
         spawn_op: Callable[[dict[str, Any]], Awaitable[Any]],
         enqueue: Callable[..., Awaitable[dict[str, Any]]],
+        send_hold: Callable[[], Awaitable[str | None]] | None = None,
         notify: Callable[..., Awaitable[dict[str, Any]]] | None = None,
         history: Any = None,
         automation_store: Any = None,
@@ -256,6 +276,9 @@ class ScheduleService:
         self._gate = automation_gate
         self._spawn = spawn_op
         self._enqueue = enqueue
+        # Why nothing may be sent unseen right now. Unwired, a resume's prompt waits in
+        # the queue, where whatever gate there is still decides.
+        self._send_hold = send_hold
         self._notify = notify
         # Read-only, and only for `action: resume`: the conversation to reopen is named
         # by a history run id, and following one to where it has got to walks lineage.
@@ -641,6 +664,9 @@ class ScheduleService:
                     mode=spec.target_cut_mode,
                 )
                 conversation_id = str(fork["conversation_id"])
+            # Asked last, so a hold that arrived while a fork was written still counts.
+            held = await self._prompt_hold(row)
+            opening = "" if held else _resume_prompt(schedule, spec)
             outcome = await resume_run(
                 row,
                 sessions=self.sessions,
@@ -650,6 +676,7 @@ class ScheduleService:
                 flow=f"scheduled resume {spec.label!r}",
                 conversation_id=conversation_id,
                 fork=fork,
+                prompt=opening,
             )
         except ResumeRefused as refusal:
             # The pre-check in `_execute` can lose a race with a pane opening the
@@ -683,16 +710,29 @@ class ScheduleService:
             return "failed", f"{type(exc).__name__}: {exc}"[:400], None, 0
         session_id = str(outcome.session.record.id)
         await record_lineage(self._automation_store, row, outcome, origin="schedule")
-        queued = await self._queue_messages(schedule, spec, session_id, run_id=str(run["id"]))
+        queued = await self._queue_messages(
+            schedule, spec, session_id, run_id=str(run["id"]), started_on_prompt=bool(opening)
+        )
         log.info(
-            "scheduled_resume schedule_id=%s run_id=%s session_id=%s author=%s queued=%d",
+            "scheduled_resume schedule_id=%s run_id=%s session_id=%s author=%s "
+            "started_on_prompt=%s held=%r queued=%d",
             schedule_id,
             row.get("id"),
             session_id,
             schedule.get("author_kind") or "user",
+            bool(opening),
+            held,
             queued,
         )
         return "spawned", "", session_id, queued
+
+    async def _prompt_hold(self, row: dict[str, Any]) -> str | None:
+        """Why this resume's prompt has to wait in the queue, or None to start on it."""
+        if not resumes_on_a_prompt(row.get("backend")):
+            return "this CLI is not known to take a prompt when it resumes"
+        if self._send_hold is None:
+            return "nothing here can say whether sending is held back"
+        return await self._send_hold()
 
     async def _deliver_if_live(
         self, schedule: dict[str, Any], spec: ScheduleSpec, run: dict[str, Any]
@@ -794,7 +834,13 @@ class ScheduleService:
     # ------------------------------------------------------------- follow-ups
 
     async def _queue_messages(
-        self, schedule: dict[str, Any], spec: ScheduleSpec, session_id: str, *, run_id: str
+        self,
+        schedule: dict[str, Any],
+        spec: ScheduleSpec,
+        session_id: str,
+        *,
+        run_id: str,
+        started_on_prompt: bool = False,
     ) -> int:
         """Stage what this schedule says, in order, through the ordinary prompt queue.
 
@@ -803,12 +849,13 @@ class ScheduleService:
         never land in a conversation it was not written for. A delay becomes a
         `not_before` constraint enforced by the queue, never a timer here.
 
-        A **spawn**'s prompt is not here - it rides argv as the seed. A **resume**'s is,
-        and has to be: the resumed pane's argv is already `--resume <id>`, and whether a
-        positional prompt may follow that is per-harness luck rather than a contract.
-        The queue is the contract, so the prompt goes through it like every other
-        rule-authored message, which also means it obeys the auto-delivery gate rather
-        than walking around it.
+        A **spawn**'s prompt is not here - it rides argv as the seed - and neither is the
+        prompt of a **resume** that started on it (``started_on_prompt``). Pasted into a
+        pane that has just opened, a prompt loses its beginning: Codex replaces its
+        composer when it finishes loading, and the pane looks idle until then
+        (`session_continuation.py`). The prompt is here in the cases where nothing may be
+        sent yet or the CLI cannot start on one (`_prompt_hold`), and when the
+        conversation turned out to be open already, whose pane loaded long ago.
 
         Who the message is *from* decides how it may be armed, and the queue - not this
         method - enforces it (`prompt_queue.enqueue`):
@@ -833,19 +880,21 @@ class ScheduleService:
         queued = 0
         base = self._clock()
         messages = list(spec.follow_ups)
-        prompt_first = spec.action == "resume" and bool(spec.prompt.strip())
+        has_prompt = spec.action == "resume" and bool(spec.prompt.strip())
+        prompt_first = has_prompt and not started_on_prompt
         if prompt_first:
-            messages.insert(0, FollowUp(body=spec.prompt))
+            messages.insert(0, FollowUp(body=_resume_prompt(schedule, spec)))
         by_agent = str(schedule.get("author_kind")) == AUTHOR_AGENT
         own = by_agent and _resumes_its_author(schedule)
-        header = ""
-        if by_agent and spec.action == "resume":
-            header = agent_message_header(schedule, kind="self" if own else "other")
-        for index, item in enumerate(messages):
-            constraints = {"not_before": base + item.delay_seconds} if item.delay_seconds else None
+        # A message keeps its place in what the schedule says, wherever the first one went.
+        first = 1 if has_prompt and started_on_prompt else 0
+        for index, item in enumerate(messages, start=first):
+            delay = item.delay_seconds
+            if started_on_prompt and by_agent:
+                # Armed below, with nothing ahead of it in the queue any more to wait for.
+                delay = max(delay, OPENING_PROMPT_LOAD_SECONDS)
+            constraints = {"not_before": base + delay} if delay else None
             body = item.body
-            if header and index == 0:
-                body = f"{header}\n\n{body}"
             sender: dict[str, Any] = {
                 "armed": item.armed,
                 "sender_kind": "rule",

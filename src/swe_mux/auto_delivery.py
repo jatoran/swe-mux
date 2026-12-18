@@ -617,6 +617,20 @@ class AutoDeliveryController:
             return "auto-delivery is paused install-wide"
         return None
 
+    async def send_hold(self) -> str | None:
+        """Why nothing may be sent unseen right now, whoever it is for, or None.
+
+        `install_brake` and quiet hours together: the question for a caller about to
+        start a session on a prompt, which nothing downstream could hold back any more.
+        """
+        if (brake := await self.install_brake()) is not None:
+            return brake
+        if in_quiet_window(
+            self.config.auto_delivery_quiet_start, self.config.auto_delivery_quiet_end
+        ):
+            return "quiet hours are active"
+        return None
+
     async def outlook(self, session_id: str) -> dict[str, Any]:
         """Whether anything will press send at this session, and what stops it.
 
@@ -628,20 +642,11 @@ class AutoDeliveryController:
         target's own grant, and it is derived rather than stored.
         """
         row = await self.queue.store.auto_policy(session_id)
-        master = bool(self.config.auto_delivery_enabled)
-        paused = await self.paused()
-        quiet = in_quiet_window(
-            self.config.auto_delivery_quiet_start, self.config.auto_delivery_quiet_end
-        )
         enabled = bool(row and row.get("enabled"))
         accepts = bool(row and row.get("accept_agent_messages"))
-        blocked_by: str | None = None
-        if not master:
-            blocked_by = "auto-delivery is switched off for this install"
-        elif paused:
-            blocked_by = "auto-delivery is paused install-wide"
-        elif quiet:
-            blocked_by = "quiet hours are active"
+        blocked_by = await self.send_hold()
+        if blocked_by is not None:
+            pass
         elif row is None:
             # A live agent run gets its grant on the next controller tick, so
             # this is a sub-second window rather than a standing state. Worded so
@@ -712,7 +717,9 @@ class AutoDeliveryController:
             ]
             windows = await self.reply_windows(lapsed_ids) if lapsed_ids else {}
             changed = False
-            for session_id, session in self.sessions.sessions.items():
+            # A copy: granting awaits, and a session that opens meanwhile would end
+            # the pass. The next one, a second later, grants it.
+            for session_id, session in list(self.sessions.sessions.items()):
                 record = getattr(session, "record", None)
                 run_id = str(getattr(record, "agent_run_id", "") or "")
                 if (

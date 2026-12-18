@@ -4345,7 +4345,7 @@
   "ScheduleTab.c13e0702db": "尚无运行记录。",
   "ScheduleTab.c40ee4fea2": "要恢复的对话已不在历史记录中，因此无法再打开。",
   "ScheduleTab.c79d3fa09e": " · 手动",
-  "ScheduleTab.c7a3712de4": "消息会暂存到恢复后窗格的队列中，而非直接输入。智能体就绪后才会发送；仅在此对话获得自动发送授权时自动发送，否则在队列标签页中等待你操作。",
+  "ScheduleTab.c7a3712de4": "重新打开的对话会直接从这条消息开始。如果自动发送已关闭或暂停、处于免打扰时段，或智能体无法以消息启动（Pi、OMP 和 OpenCode），消息会改为在队列标签页中等待。",
   "ScheduleTab.c86ae1e9af": "再启动一个会话",
   "ScheduleTab.c9eb1a6329": "Cron{value1}{value2}",
   "ScheduleTab.d0fc7b77ee": "跳过此次运行",

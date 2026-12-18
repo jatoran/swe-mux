@@ -133,6 +133,16 @@ class ResumeOutcome:
     fork: dict[str, Any] | None = field(default=None)
 
 
+def resumes_on_a_prompt(backend: Any) -> bool:
+    """Whether this CLI is known to take a prompt on the command line that resumes it.
+
+    A branch is a resume of the copy that was made for it, so a harness that can be
+    branched is one whose resume has been measured taking one. For any other, a prompt
+    goes through the queue.
+    """
+    return branch_strategy(backend) is not None
+
+
 def resumable_refusal(
     row: dict[str, Any],
     *,
@@ -288,7 +298,9 @@ async def resume_run(
     earns its own run row rather than inheriting the source's.
 
     ``prompt`` is what the CLI starts the reopened conversation on, from its command line.
-    Only for a harness measured to take one there (`session_continuation.py`).
+    Only for a harness measured to take one there (`resumes_on_a_prompt`), and only while
+    nothing holds automatic sends back (`AutoDeliveryController.send_hold`): once it is on
+    the command line nothing can.
 
     Layout attachment and lineage stay with the caller. They are what the two callers
     genuinely differ on: the route attaches beside the pane the operator was looking
@@ -334,6 +346,7 @@ async def resume_run(
             *descriptor(str(row["backend"])).seed_prompt_argv,
             await asyncio.to_thread(stage_seed_argv, str(project.root), prompt),
         ]
+        opening["opening_prompt_unattended"] = True
     session, attempts, failure = await spawn_settled(
         sessions,
         alive=_conversation_taken(sessions, row, conversation_id or str(row["native_id"])),

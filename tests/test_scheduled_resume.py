@@ -8,8 +8,8 @@ Three questions, and this file is organised by them:
 - **Which conversation is it now** (`session_resume.resolve_latest_run`). A rolling
   target follows rollovers and resumes and nothing else; a branch or a review edge is
   different work and following one would silently retarget the schedule.
-- **What happens when it fires** (`scheduler.ScheduleService`). The prompt goes through
-  the queue rather than argv, a conversation somebody is already in is skipped rather
+- **What happens when it fires** (`scheduler.ScheduleService`). The conversation starts on
+  the prompt unless sending is held back, one somebody is already in is skipped rather
   than alerted, a full one is refused, and a fork starts from the pinned point.
 """
 
@@ -663,6 +663,7 @@ class ResumeHarness:
         self.events = FakeEvents()
         self.queued: list[dict[str, Any]] = []
         self.notifications: list[dict[str, Any]] = []
+        self.hold: str | None = None
         self.service = ScheduleService(
             store=store,
             projects=self.projects,
@@ -672,6 +673,7 @@ class ResumeHarness:
             automation_gate=self._gate,
             spawn_op=self._spawn,
             enqueue=self._enqueue,
+            send_hold=self._send_hold,
             notify=self._notify,
             history=self.history,
             automation_store=self.automation,
@@ -688,6 +690,9 @@ class ResumeHarness:
         self.queued.append(kwargs)
         return {"id": f"m{len(self.queued)}"}
 
+    async def _send_hold(self) -> str | None:
+        return self.hold
+
     async def _notify(self, **kwargs: Any) -> dict[str, Any]:
         self.notifications.append(kwargs)
         return kwargs
@@ -703,7 +708,7 @@ class ResumeHarness:
         )
 
 
-async def test_a_due_resume_reopens_the_conversation_and_queues_its_prompt(
+async def test_a_due_resume_reopens_the_conversation_on_its_prompt(
     store: ScheduleStore, conversation: tuple[Path, dict[str, Any]], tmp_path: Path
 ) -> None:
     _transcript, row = conversation
@@ -712,9 +717,43 @@ async def test_a_due_resume_reopens_the_conversation_and_queues_its_prompt(
     settled = await harness.service.tick(now=harness.now)
 
     assert [item["outcome"] for item in settled] == ["spawned"]
+    spawn = harness.sessions.spawns[0]
+    assert spawn["resume_native_id"] == SOURCE_ID
+    # On the command line, whole and unheaded: it is the person's own text. Pasted into a
+    # CLI that is still loading, it would arrive without its beginning.
+    assert spawn["args"] == ["Carry on where we left off."]
+    # They wrote it earlier, so its submit is not a person typing now.
+    assert spawn["opening_prompt_unattended"] is True
+    # Only what comes after it is queued, in its own place.
+    (after,) = harness.queued
+    assert (after["body"], after["origin"]["index"]) == ("then summarize", 1)
+    assert (after["sender_kind"], after["armed"]) == ("rule", False)
+    assert after["constraints"] == {"not_before": harness.now + 60}
+
+
+@pytest.mark.parametrize(
+    "case", ["auto-delivery is paused install-wide", "quiet hours are active", "unmeasured CLI"]
+)
+async def test_a_resume_that_may_not_start_on_its_prompt_queues_it(
+    store: ScheduleStore,
+    conversation: tuple[Path, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+) -> None:
+    """A hold is a person saying nothing goes out unseen, and the clock is no way round it."""
+    _transcript, row = conversation
+    harness = ResumeHarness(store, tmp_path, row)
+    if case == "unmeasured CLI":
+        monkeypatch.setattr("swe_mux.scheduler.resumes_on_a_prompt", lambda _backend: False)
+    else:
+        harness.hold = case
+    await harness.arm(follow_ups=[{"body": "then summarize", "delay_seconds": 60}])
+    settled = await harness.service.tick(now=harness.now)
+
+    assert [item["outcome"] for item in settled] == ["spawned"]
     assert harness.sessions.spawns[0]["resume_native_id"] == SOURCE_ID
-    # The prompt is the first queue item rather than argv: the resume argv is already
-    # `--resume <id>`, and whether a positional prompt may follow it is per-harness luck.
+    assert "args" not in harness.sessions.spawns[0]
     assert [item["body"] for item in harness.queued] == [
         "Carry on where we left off.",
         "then summarize",
@@ -804,6 +843,8 @@ async def test_a_scheduled_fork_records_a_branch_edge_rather_than_a_resume_one(
 
     assert settled[0]["outcome"] == "spawned"
     assert harness.sessions.spawns[0]["resume_native_id"] != SOURCE_ID
+    assert harness.sessions.spawns[0]["args"] == ["Carry on where we left off."]
+    assert not harness.queued
     # `resolve_latest_run` follows `resume` edges, so calling a fork a resume would make
     # every later fire of a rolling schedule chase last night's fork.
     assert [edge[2] for edge in harness.automation.added] == ["branch"]

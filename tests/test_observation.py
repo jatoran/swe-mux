@@ -1791,6 +1791,22 @@ async def test_stale_terminal_id_cannot_close_the_new_turn() -> None:
     assert session.status_health_counters["stale_turn_terminal_ignored"] == 1
 
 
+async def test_the_prompt_a_pane_was_started_on_is_nobody_typing() -> None:
+    """Only the first submit is that prompt; the next one is a person again."""
+    from swe_mux.observation import apply_hook_observation
+
+    session = cast(Any, ReplaySession("codex"))
+    session.record.parser_status = "ready"
+    session.opening_prompt_unattended = True
+    events = EventBus()
+
+    await apply_hook_observation(session, "UserPromptSubmit", {"prompt": "carry on"}, events)
+    assert session.record.last_human_prompt_at is None
+
+    await apply_hook_observation(session, "UserPromptSubmit", {"prompt": "and this"}, events)
+    assert session.record.last_human_prompt_at == session.clock.wall()
+
+
 async def test_a_human_submit_dates_the_last_prompt() -> None:
     from swe_mux.observation import apply_hook_observation
 
