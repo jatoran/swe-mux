@@ -44,6 +44,7 @@ from .hook_bounds import client_bounds, hook_output_text, text_metrics
 from .models import SessionState
 from .path_identity import same_path
 from .preview_pages import PAGES_ANNOUNCED_EVENT, PREVIEW_PAGES_SUBSCRIBER, announced_pages
+from .prompt_arrival import note_received
 from .session import (
     STANDING_ACTIVITY_TTL_SLACK_SECONDS,
     Session,
@@ -3299,6 +3300,8 @@ def _remember_user_prompt(session: Session, payload: dict[str, Any]) -> None:
     # a fault that keeps being replayed after the source is fixed.
     text = utf8_safe(prompt.strip())
     if text:
+        if not getattr(session, "observation_replay", False):
+            note_received(session, text, time.time())
         session.last_user_prompt = text[:MAX_REMEMBERED_PROMPT_CHARS]
         if getattr(session, "first_user_prompt", None) is None:
             session.first_user_prompt = session.last_user_prompt

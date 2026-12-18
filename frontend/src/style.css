@@ -5797,6 +5797,9 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .queue-item-reasons{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .queue-item-body{margin:0;max-height:150px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:inherit;line-height:1.4}
 .queue-item-sent{text-decoration:line-through;opacity:.55}
+/* A message that arrived damaged is not over with: its body is still struck out, its flag is not. */
+.queue-item-damaged{text-decoration:none;opacity:1}
+.queue-item-damage{color:var(--amber)}
 .queue-item-cancelled .queue-item-body,.queue-item-failed .queue-item-body{opacity:.55}
 .queue-item-actions{display:flex;flex-wrap:wrap;gap:5px}
 .queue-item-actions button,.queue-item-actions select,.queue-item-actions .dropdown-trigger{min-height:26px;padding:0 8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;cursor:pointer}

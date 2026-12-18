@@ -376,6 +376,7 @@ Fields and invariants: `features/daemon-resilience.md`.
   deletes the rows. Secret-shaped and oversized copies never become rows at all; see
   `features/ui.md`.
 - `queue_messages`: the persistent manual prompt queue (`features/prompt-queue.md`).
+  `arrival` (schema version 9) is what the CLI reported receiving against what was sent, NULL when never matched up.
   Keyed to `target_session_id` + the bound `target_agent_run_id` (nullable until the
   target's first run binds, then never re-bound), with a target label/backend/project
   snapshot for stranded queues, gap-free `position` per target (renumbered only by the operations

@@ -10,6 +10,7 @@
 // regression would otherwise hide.
 import { render } from 'preact'
 import { QueuePane } from '../../src/QueuePane'
+import type { QueueMessage } from '../../src/queueApi'
 import type { DeliveryReadiness, Session } from '../../src/types'
 import '../../src/deviceMode'
 import '../../src/style.css'
@@ -20,12 +21,32 @@ const params = new URLSearchParams(location.search)
 const rowState = params.get('row') || 'blocked'
 //: Held open until the spec releases it, so the pre-fetch paint is observable at all.
 const holdFetch = params.get('hold') === '1'
+//: Two sent messages, the second of which reached the agent without its line breaks.
+const withDamaged = params.get('damaged') === '1'
+
+const sentMessage = (id: string, body: string, arrival: QueueMessage['arrival']): QueueMessage => ({
+  id, body, arrival, target_session_id: 'session', target_agent_run_id: 'run-1',
+  target_backend: 'claude', target_label: 'claude-1', project_id: 'p1', position: 0,
+  state: 'sent', revision: 1, sender_kind: 'user', sender_id: null, sender_label: null,
+  origin_session_id: null, correlation_id: null, chain_depth: 0, origin: null,
+  constraints: null, blocked_reasons: null, stranded_reason: null, cancel_kind: null,
+  retargeted_from: null, created_at: 1, updated_at: 1, edited_at: null, armed_at: 1, sent_at: 1,
+})
 
 const READINGS: Record<string, DeliveryReadiness> = {
   blocked: {
     state: 'blocked',
     reason: 'terminal_input_after_completion',
     reasons: ['terminal_input_after_completion'],
+    protected: [],
+    interject_state: 'blocked',
+    observed_at: Date.now() / 1000,
+    authorized: false,
+  },
+  starting: {
+    state: 'blocked',
+    reason: 'agent_still_starting',
+    reasons: ['agent_still_starting'],
     protected: [],
     interject_state: 'blocked',
     observed_at: Date.now() / 1000,
@@ -100,7 +121,10 @@ window.fetch = (async (input: RequestInfo | URL) => {
           authorized: false,
         },
       },
-      messages: [],
+      messages: withDamaged
+        ? [sentMessage('m1', 'Run the tests.', 'intact'),
+           sentMessage('m2', 'Check the build.\n\nThen report.', 'line_breaks_lost')]
+        : [],
       pending: 0,
     })
   }

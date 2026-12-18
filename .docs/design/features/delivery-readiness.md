@@ -335,6 +335,31 @@ only on evidence that the composer emptied - a turn opening, a non-queue operato
 submits or discards it, or a current screen reading of an empty composer - and never on a timer,
 because an unsubmitted paste does not become submitted by waiting.
 
+## A CLI that is still starting
+
+A pane this daemon started is blocked as `agent_still_starting` until its CLI can take a paste (`cli_startup.py`).
+Text that reaches the terminal before then is damaged rather than held, measured 2026-12-18:
+
+| CLI | Sent before it was ready |
+|---|---|
+| Codex 0.178.0 | The words arrive and every line break is lost: all 19 pastes sent before it turned paste mode on, or up to 0.9 s after. From 1.0 s on, all 9 arrived whole. |
+| Antigravity | Nothing arrives. |
+
+The signal is the CLI's own `ESC[?2004h`, which Claude, Codex, Antigravity, Pi, OMP and OpenCode all emit as they take the terminal over: three to six seconds after the spawn on an idle host, about twenty on a busy one.
+Delivery waits for it and then `PASTE_MODE_SETTLE_SECONDS` (8) more.
+
+Nothing else here sees this moment.
+A reopened conversation is settled according to its saved transcript (`_adopt_catchup_settle`), so every other check was positive about 2.5 s in, before the process had drawn anything.
+
+- **Only a pane this daemon started is asked.** A session adopted across a restart did its starting long ago, and the switch may have scrolled out of its kept output.
+- **The wait is bounded** (`PASTE_MODE_DEADLINE_SECONDS`, 120), so a CLI that stops announcing itself delays its messages rather than holding them for good.
+- **It starts again if paste mode goes off during startup**, which is a CLI handing over from a trust or onboarding dialog. Once startup is over the gate is done with and never returns.
+- **A person can still send anyway**, like any block that is not protected.
+- `cli_paste_mode_on` in the daemon log dates the switch for every pane.
+
+The wait cannot be shown to prevent every loss: the message that led here also lost its first 35 characters, which no probe reproduced.
+So what arrived is checked as well (`prompt-queue.md`, "Whether it arrived whole").
+
 ## The composer
 
 `partial_input_absent` asks whether the composer holds anything a delivery would land on.

@@ -56,6 +56,7 @@ from .harness import (
     delivers_prompts_through_pty,
     paste_submit_settle_seconds,
 )
+from .prompt_arrival import INTACT, REPORT_WINDOW_SECONDS, SentPrompt
 from .sqlite_store import (
     connect_or_quarantine,
     database_operation_lock,
@@ -92,7 +93,7 @@ DELIVERY_JUDGEMENT_ATTEMPTS = 3
 READ_CACHE_LIMIT = 512
 _MISS = object()
 
-QUEUE_SCHEMA_VERSION = 8
+QUEUE_SCHEMA_VERSION = 9
 QUEUE_EVENT_LOOP = "prompt-queue-events"
 
 # States exactly per the roadmap. `delivering` is transient but persisted so a
@@ -369,6 +370,9 @@ CREATE TABLE IF NOT EXISTS queue_messages (
   edited_at REAL,
   armed_at REAL,
   sent_at REAL,
+  -- What the CLI reported receiving, against what was sent (`prompt_arrival.py`):
+  -- `intact`, or the damage. NULL is "never matched up" and not "fine".
+  arrival TEXT,
   deleted_at REAL
 );
 CREATE INDEX IF NOT EXISTS idx_queue_messages_target
@@ -633,6 +637,7 @@ class PromptQueueStore:
             ("chain_depth", "INTEGER NOT NULL DEFAULT 0"),
             ("deleted_at", "REAL"),
             ("solicited_by", "TEXT"),
+            ("arrival", "TEXT"),
         )
         for name, declaration in additions:
             if name not in columns:
@@ -1513,6 +1518,22 @@ class PromptQueueStore:
 
         return await self._run(op)
 
+    async def set_arrival(self, message_ids: Sequence[str], arrival: str) -> None:
+        """Record how sent messages reached the CLI (`prompt_arrival.py`).
+
+        Neither ``revision`` nor ``updated_at`` moves: nothing about the message changed,
+        and the second orders lists that a late report must not reshuffle.
+        """
+
+        def op() -> None:
+            self._db.executemany(
+                "UPDATE queue_messages SET arrival=? WHERE id=?",
+                [(arrival, message_id) for message_id in message_ids],
+            )
+            self._db.commit()
+
+        await self._run(op)
+
     # -- Phase 5: constraints, mailbox, relay bounds --------------------------
 
     async def set_constraints(
@@ -2165,6 +2186,9 @@ class PromptQueueService:
         self._submit_confirm_seconds = submit_confirm_seconds
         self._submit_retry_delays = tuple(submit_retry_delays)
         self._queue: asyncio.Queue[Any] | None = None
+        # Arrival reports being written down. Held because a task nothing references can
+        # be collected mid-write, and awaited on stop because the store closes after it.
+        self._arrivals: set[asyncio.Task[None]] = set()
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -2178,6 +2202,8 @@ class PromptQueueService:
         if self._queue is not None:
             self.events.unsubscribe(self._queue)
             self._queue = None
+        if self._arrivals:
+            await asyncio.gather(*self._arrivals, return_exceptions=True)
 
     async def _consume(self) -> None:
         assert self._queue is not None
@@ -2375,6 +2401,39 @@ class PromptQueueService:
             if await self._await_turn(session, baseline):
                 return True
         return False
+
+    def _await_arrival(self, session: Any, message_ids: list[str], body: str) -> None:
+        """Have the CLI's own report of this prompt recorded against its messages."""
+        target_id = str(session.record.id)
+
+        def report(arrival: str) -> None:
+            if arrival != INTACT:
+                log.warning(
+                    "queue delivery %s reached %s damaged: %s (%d characters sent)",
+                    ",".join(message_ids),
+                    target_id,
+                    arrival,
+                    len(body),
+                )
+            task = asyncio.get_running_loop().create_task(
+                self._record_arrival(message_ids, target_id, arrival)
+            )
+            self._arrivals.add(task)
+            task.add_done_callback(self._arrivals.discard)
+
+        session.sent_prompt = SentPrompt(body, time.time() + REPORT_WINDOW_SECONDS, report)
+
+    async def _record_arrival(
+        self, message_ids: list[str], target_id: str, arrival: str
+    ) -> None:
+        try:
+            await self.store.set_arrival(message_ids, arrival)
+        except Exception:  # noqa: BLE001 - the delivery stands; only its footnote is lost
+            log.exception("could not record how %s arrived", ",".join(message_ids))
+            return
+        if arrival != INTACT:
+            for message_id in message_ids:
+                await self._emit_updated(message_id, target_id, "sent")
 
     # -- target resolution ----------------------------------------------------
 
@@ -2946,7 +3005,13 @@ class PromptQueueService:
             await asyncio.sleep(self._paste_settle(byte_count, session.record.backend))
             if session.record.state in {"exited", "crashed"}:
                 raise RuntimeError(ui_message("prompt_queue.174e21c282"))
+            # Before the submit: the CLI's report can come back inside it.
+            self._await_arrival(session, [item.id for item in claimed], body)
             submitted = await self._submit(session, head.id, byte_count)
+            if submitted is not True:
+                # Unsubmitted, a person may edit it before sending it; merged into a
+                # running turn, there is no telling which prompt the report is of.
+                session.sent_prompt = None
             # Who asked, recorded at the only moment it is knowable. The CLI is
             # about to fire a submit hook indistinguishable from one a person
             # typed, and the transcript will record the prompt identically —

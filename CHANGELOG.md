@@ -60,9 +60,13 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 ### Fixed
 
 - **A Resume later message is no longer cut off.**
-  The message was pasted into the reopened session, and one that landed while Codex was still loading lost its first words.
+  The message was pasted into the reopened session, and one that landed while the agent was still starting could lose its first words or its line breaks.
   Claude, Codex and Antigravity now start on the message.
   It still waits in the Queue tab while auto-delivery is off or paused, and during quiet hours.
+- **A message queued for an agent that is still starting waits until it is ready.**
+  Text sent too early reached the agent damaged, most often in a session that had just been reopened.
+  The Queue tab now says the agent is still starting, and the message goes a few seconds after it is ready.
+  If a message does arrive damaged, the Queue tab says what went missing.
 - **Clicking or tapping in a Codex message moves the cursor there again.**
   Newer Codex versions draw their input box differently, and swe-mux no longer recognised it.
   Copy input works in Codex again for the same reason, and a queued message is no longer held back because swe-mux could not see that the box was empty.

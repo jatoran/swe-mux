@@ -31,6 +31,7 @@ from .adapters import BackendAdapter, SpawnOptions, SpawnSpec
 from .adapters.claude import claude_data_home
 from .agent_environment import capture_config_baseline
 from .background_tasks import background
+from .cli_startup import CliStartup
 from .cli_state import CliStateMonitor, ConversationHolder, ParkedMove
 from .composer_input import (
     ComposerScreenReading,
@@ -53,6 +54,7 @@ from .harness import (
     HARNESSES,
     Backend,
     assigns_conversation_id,
+    delivers_prompts_through_pty,
     descriptor,
     has_observable_transcript,
     native_id_from_args,
@@ -78,6 +80,7 @@ from .models import (
     StandingActivityKind,
 )
 from .process_reaper import ProcessReaper
+from .prompt_arrival import SentPrompt
 from .pty_host import PtyHost, merge_environment
 from .runtime_cwd import Osc7Parser, Osc133Parser, OscSignalParser, classify_osc7_location
 from .screen_mode import BracketedPasteParser, ScreenModeParser, StickyModeParser
@@ -2832,6 +2835,9 @@ class Session:
         # reason to speak again for hours - reading that as a fault would flag
         # every healthy session after every reload.
         self.hook_channel_watch_since: float | None = None
+        # How far the agent CLI this daemon started here is from taking a paste. None for
+        # a shell and for a session adopted already running (`cli_startup.py`).
+        self.cli_startup: CliStartup | None = None
         # Only hooks whose event *must* have produced transcript records — a prompt
         # submitted, a tool run, a turn stopped. Staleness detection keys off this
         # and not `last_hook_ts`, because the hook that fires most often on a quiet
@@ -3000,6 +3006,8 @@ class Session:
         # a dated mark, because a CLI can load for longer than the mark lives, and
         # consumed by the first submit, which can only be the prompt it describes.
         self.opening_prompt_unattended = False
+        # The queued prompt submitted last, until the CLI reports what it received.
+        self.sent_prompt: SentPrompt | None = None
         # Set when this PTY was promoted around a nested agent CLI; used to
         # ignore shell-prompt echoes from just before/around the promotion.
         self.agent_promoted_at: float | None = None
@@ -3866,6 +3874,8 @@ class SessionManager:
         session.hook_channel_watch_since = time.time()
         # Before the session is reachable, so the hook it describes cannot come first.
         session.opening_prompt_unattended = opening_prompt_unattended
+        if delivers_prompts_through_pty(backend):
+            session.cli_startup = CliStartup(time.monotonic())
         self.sessions[sid] = session
         self._attach_ledger_sink(session)
         self._attach_operator_input(session)
@@ -8013,6 +8023,16 @@ class SessionManager:
             stream = session.terminal.stream
             stream.screen.feed(chunk)
             stream.bracketed_paste.feed(chunk)
+            startup = getattr(session, "cli_startup", None)
+            if startup is not None and startup.note(
+                stream.bracketed_paste.enabled, at := time.monotonic()
+            ):
+                log.info(
+                    "cli_paste_mode_on session_id=%s backend=%s after_s=%.1f",
+                    session.record.id,
+                    session.record.backend,
+                    at - startup.started_at,
+                )
             stream.sticky_modes.feed(chunk)
             previous_status = getattr(session.osc_signals, "status", None)
             osc_values = session.osc_signals.feed(chunk)

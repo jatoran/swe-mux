@@ -91,6 +91,7 @@ from .project_scope import (
     resolve_project_scope,
     split_qualified_target,
 )
+from .prompt_arrival import INTACT
 from .prompt_queue import (
     DELIVERY_MODES,
     DELIVERY_NOW,
@@ -1490,7 +1491,14 @@ class AgentMessagingService:
             "blocked_reasons": message.get("blocked_reasons") or [],
             "stranded_reason": message.get("stranded_reason"),
             "cancel_kind": message.get("cancel_kind"),
+            # `intact`, the damage, or null when the CLI's report was never matched to it.
+            "arrival": message.get("arrival"),
         }
+        if message.get("arrival") not in {None, INTACT}:
+            result["note"] = (
+                "The target received this message damaged and has already started on it. "
+                "Nothing was sent again; check what it made of it before you do."
+            )
         if status == "armed" and target_id:
             # "Armed" alone cannot be acted on: it is the same word for a peer
             # that is merely busy and for one nothing can reach without a human.

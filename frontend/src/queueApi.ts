@@ -55,6 +55,8 @@ export interface QueueMessage {
   edited_at: number | null
   armed_at: number | null
   sent_at: number | null
+  /** What the CLI reported receiving against what was sent; null when never matched up. */
+  arrival?: 'intact' | 'line_breaks_lost' | 'start_lost' | 'end_lost' | 'middle_lost' | null
   target_live?: boolean
 }
 

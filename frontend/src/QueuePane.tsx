@@ -232,6 +232,17 @@ function describeAuto(status: QueueAutoStatus | null, sessionId: string): string
   return t("QueuePane.011d7823b6", { value1: parts.join(' · ') })
 }
 
+/** What the agent is missing of a message it has already started on, or '' when nothing is. */
+function arrivalDamage(message: QueueMessage): string {
+  switch (message.arrival) {
+    case 'line_breaks_lost': return t("QueuePane.arrivedWithoutLineBreaks")
+    case 'start_lost': return t("QueuePane.arrivedWithoutStart")
+    case 'end_lost': return t("QueuePane.arrivedWithoutEnd")
+    case 'middle_lost': return t("QueuePane.arrivedWithoutMiddle")
+    default: return ''
+  }
+}
+
 /** Targets are registered prompt-delivery harnesses only; a shell would execute a paste. */
 const isAgentSession = (session: Session | null): boolean =>
   !!session && deliversHarnessPrompts(session.backend)
@@ -402,6 +413,8 @@ export function QueuePane({
     ? active.filter(item => item.id !== editing.messageId)
     : active
   const done = useMemo(() => messages.filter(item => isDoneState(item.state)), [messages, uiLocale.value, catalogRevision.value])
+  // Said on the heading, because the rows under it are folded away until asked for.
+  const damagedCount = done.filter(arrivalDamage).length
   /** What "Send all" would send, and whether there is enough of it to offer. */
   const sendable = useMemo(() => sendableMessages(messages), [messages])
   /** Nothing on screen but the compose control - not merely "no pending items", because a
@@ -941,6 +954,7 @@ export function QueuePane({
     const isHead = head?.id === message.id
     const schedule = scheduleStatus(message)
     const from = senderLabel(message)
+    const damage = arrivalDamage(message)
     return (
       <div class="queue-item-meta">
         <span class={`queue-state queue-state-${message.state}`}>
@@ -960,6 +974,7 @@ export function QueuePane({
             {wordReasons(message.blocked_reasons)}
           </span>) : null}
         {message.stranded_reason && (<span class="queue-item-reasons">{message.stranded_reason}</span>)}
+        {damage && (<span class="queue-item-reasons queue-item-damage" title={t("QueuePane.arrivedDamagedHint")}>{damage}</span>)}
       </div>
     )
   }
@@ -972,7 +987,7 @@ export function QueuePane({
     return (
       <li
         key={message.id}
-        class={`queue-item queue-item-${message.state}${isHead ? ' queue-item-head' : ''}${isEditing ? ' queue-item-editing' : ''}`}
+        class={`queue-item queue-item-${message.state}${isHead ? ' queue-item-head' : ''}${isEditing ? ' queue-item-editing' : ''}${arrivalDamage(message) ? ' queue-item-damaged' : ''}`}
       >
         {itemMeta(message)}
         {isEditing ? editorField() : (<pre
@@ -1284,7 +1299,7 @@ export function QueuePane({
         {draftRow()}
         {!targetable && (<li class="queue-empty">{t("QueuePane.7d086337f3")}</li>)}
         {done.length > 0 && (<li class="queue-done">
-            <button type="button" aria-expanded={showDone} onClick={() => setShowDone(value => !value)}>{rich("QueuePane.29dcece0e9", { value1: <span aria-hidden="true">{showDone ? '▾' : '▸'}</span>, length: done.length })}</button>
+            <button type="button" aria-expanded={showDone} onClick={() => setShowDone(value => !value)}>{rich("QueuePane.29dcece0e9", { value1: <span aria-hidden="true">{showDone ? '▾' : '▸'}</span>, length: done.length })}{damagedCount > 0 && (<span class="queue-item-damage">{' · '}{t("QueuePane.arrivedDamagedCount", { count: damagedCount })}</span>)}</button>
           </li>)}
         {showDone && done.map(row)}
         {targetable && live && (<li ref={composeRef} class={`queue-compose${listEmpty ? ' queue-compose-alone' : ''}`}>

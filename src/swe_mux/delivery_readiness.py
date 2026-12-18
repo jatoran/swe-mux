@@ -40,6 +40,10 @@ DISPLAY_SCREEN_MAX_AGE_SECONDS = 2.0
 # sight of the session, with the ordinary readiness debounce on top. Being early
 # means a message the operator believes was delivered was not; being late costs
 # a few seconds of "send anyway" on a session nobody has typed in yet.
+#
+# Since 2026-12-18 it is the floor and no longer the whole guard. The PTY does offer
+# something better: the CLI switching bracketed paste on (`cli_startup.py`), which a
+# slow host delays and this timer does not notice.
 AGENT_FIRST_PROMPT_SETTLE_SECONDS = 8.0
 
 
@@ -63,6 +67,9 @@ class ReadinessSession(Protocol):
     # and the browser's current screen reading of it (`Session.composer_screen`).
     # Both read through ``getattr``: a stand-in without them has no composer evidence.
     composer: Any
+    # The startup of a CLI this daemon launched (`cli_startup.CliStartup`), or None.
+    # Read through ``getattr`` too.
+    cli_startup: Any
 
     @property
     def attended(self) -> bool:
@@ -704,6 +711,12 @@ class DeliveryReadinessTracker:
             # auto-delivery never confirms and so stops here, while a human who
             # has looked at the pane keeps the ability to say the mark is wrong.
             hard_block_reasons.append("unsubmitted_delivery_in_composer")
+        startup = getattr(session, "cli_startup", None)
+        if startup is not None and not startup.ready(now):
+            # The CLI has not taken its terminal over, so a paste would arrive damaged.
+            # Every other check here can already be positive: a reopened conversation
+            # reads as settled from its saved transcript, whatever its process is doing.
+            hard_block_reasons.append("agent_still_starting")
         if getattr(record, "observation_stale_since", None):
             # The followed transcript is no longer the conversation this PTY runs
             # (an unfollowable in-CLI `/clear` or `/new`). Every positive readiness

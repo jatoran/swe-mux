@@ -168,3 +168,25 @@ test('the detail opens over the list, on hover and on a press, and moves nothing
   await expect(detail).toHaveCount(0)
   await expect(mark).toHaveAttribute('aria-expanded', 'false')
 })
+
+test('an agent that is still starting is named as that', async ({ page }) => {
+  await page.goto('/queue-readiness-harness.html?hold=1&row=starting')
+  await expect(page.locator('.queue-readiness-summary')).toHaveText(/still starting up/)
+  await expect(await openDetail(page)).toContainText('clears by itself')
+})
+
+test('a message that arrived damaged is said before its row is unfolded', async ({ page }) => {
+  await page.goto('/queue-readiness-harness.html?damaged=1')
+  const heading = page.locator('.queue-done button')
+  await expect(heading).toContainText('1 arrived damaged')
+  const before = await heading.boundingBox()
+  await heading.click()
+  const rows = page.locator('.queue-item')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).not.toContainText('arrived')
+  await expect(rows.nth(1)).toContainText('arrived without its line breaks')
+  // Every other sent row is struck out and dimmed, which would say this one does not matter.
+  await expect(rows.nth(0)).toHaveCSS('opacity', '0.55')
+  await expect(rows.nth(1)).toHaveCSS('opacity', '1')
+  expect((await heading.boundingBox())?.height).toBe(before?.height)
+})

@@ -325,7 +325,7 @@ async def test_an_agent_resumes_a_past_conversation_now(world: World) -> None:
     # The same conversation and the same run, not a copy of either.
     assert spawn["resume_native_id"] == WORKER and spawn["adopt_run_id"] == "run-worker"
     assert spawn["name"] == "Storage migration"
-    # On the command line, not pasted: a CLI still loading loses the start of a paste.
+    # On the command line, not pasted: a paste would have to wait for the CLI to start.
     header, _, body = world.prompt().partition("\n\n")
     assert body == "Is the migration safe to run?"
     assert 'Agent session "orchestrator" (pane-caller) reopened this conversation' in header

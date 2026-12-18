@@ -25,10 +25,12 @@ from pathlib import Path
 import psutil
 import pytest
 
+from swe_mux import app_keys as keys
 from swe_mux.config import default_harness_args
 from swe_mux.harness import HARNESSES, branch_strategy, live_control_harnesses
 from swe_mux.mcp_contract import WRITE_TOOL_NAMES
 from tests.support.live_daemon import IsolatedDaemon, isolated_daemon
+from tests.support.settle import until
 
 RUN_MCP = os.environ.get("SWEMUX_RUN_LIVE_MCP_TESTS") == "1"
 #: A scratch folder the operator has already answered Claude's trust question for. Claude
@@ -353,7 +355,8 @@ async def _until_said(
         heard = await _said(daemon, token, sid, role)
         if any(words in text for text in heard):
             return heard
-        await asyncio.sleep(0.5)
+        # Under the per-session tool-call rate, for a wait that runs its full length.
+        await asyncio.sleep(1.0)
     snapshot = await daemon.session(sid)
     pytest.fail(f"{role} of {sid} never said {words!r}; state={snapshot and snapshot['state']}, "
                 f"heard={heard}")
@@ -428,8 +431,8 @@ async def test_an_agent_branches_itself_and_the_branch_is_resumed(
         )
         # The conversation it reopened is the branch's own, with everything in it.
         assert any("persimmon" in text for text in heard), heard
-        # And what it was asked arrived whole: a paste into a CLI that is still loading
-        # loses its beginning.
+        # And what it was asked arrived whole: a paste into a CLI that is still starting
+        # arrives damaged.
         asked = (await _said(daemon, token, resumed_sid, "user"))[-1]
         assert "[swe-mux] Agent session" in asked and "\n\nReply with" in asked, asked
 
@@ -487,6 +490,88 @@ async def test_an_agent_schedules_its_own_return_and_comes_back_to_the_whole_pro
         pane = await daemon.session(back)
         # Nobody typed it, however long the CLI took to load.
         assert pane is not None and pane["last_human_prompt_at"] is None, pane
+
+
+@pytest.mark.live_agent
+@pytest.mark.live_mcp
+@pytest.mark.skipif(not RUN_MCP, reason="set SWEMUX_RUN_LIVE_MCP_TESTS=1")
+@pytest.mark.parametrize("backend", BRANCHABLE_HARNESSES)
+async def test_a_message_sent_to_a_reopening_agent_arrives_whole(
+    backend: str, tmp_path: Path
+) -> None:
+    """Held while its CLI is starting, then delivered whole and known to have been.
+
+    The conversation is reopened with no prompt, as the Resume button does. The hold is read
+    at the moment a paste would be damaged, since an idle host is past it before a queued
+    message gets its turn. Arrival is read off the daemon's own comparison, so a CLI that
+    reports its prompt in a form the comparison cannot match fails here too.
+    """
+    root = tmp_path / "repo"
+    if backend == "claude":
+        if not TRUSTED_ROOT:
+            pytest.skip("set SWEMUX_LIVE_TRUSTED_ROOT to a scratch folder Claude trusts")
+        root = Path(TRUSTED_ROOT)
+    async with isolated_daemon(
+        tmp_path,
+        root=root,
+        harness_args=_trusting(backend, root),
+        auto_delivery_enabled=True,
+        # So the message goes the moment readiness allows it, with no pause on top.
+        auto_delivery_stable_seconds=0.0,
+    ) as daemon:
+        project_id = await daemon.register_project()
+        sid, _pid, token = await _spawn_agent(
+            daemon, project_id, backend, "target",
+            "The code word is PERSIMMON. Reply with the single word READY.",
+        )
+        _caller_sid, _caller_pid, caller = await _spawn_agent(
+            daemon, project_id, backend, "caller", _IDLE_SEED
+        )
+        await _until_said(daemon, token, sid, "assistant", "READY", seconds=60)
+        ended, is_error = await daemon.call_tool(caller, "end_session", {"target": sid})
+        assert not is_error, ended
+
+        # The session object itself, because the moment in question is over before a resume
+        # answers: an ordinary send right as the CLI takes its terminal over.
+        live = daemon.app[keys.SESSIONS].sessions
+        before = set(live)
+        resuming = asyncio.create_task(
+            daemon.client.post(f"/api/history/{sid}/resume", json={"project_id": project_id})
+        )
+        while not (fresh := [item for item in live if item not in before]):
+            assert not resuming.done(), await (await resuming).text()
+            await asyncio.sleep(0.02)
+        back = fresh[0]
+        startup = live[back].cli_startup
+        assert startup is not None
+        await until(lambda: startup.paste_mode_at is not None, seconds=45)
+        verdict = daemon.app[keys.PROMPT_QUEUE].readiness.evaluate(live[back], adopt=False)
+        assert "agent_still_starting" in verdict["reasons"], verdict["reasons"]
+
+        response = await resuming
+        assert response.status in {200, 201}, await response.text()
+        sent, is_error = await daemon.call_tool(
+            caller,
+            "notify",
+            {"target": back, "body": "This is the first line of three.\n\n"
+             "- and this is the second, which is a list item\n"
+             "Reply with the code word in lower case, then the word RECEIVED."},
+        )
+        assert not is_error, sent
+        heard = await _until_said(daemon, caller, back, "assistant", "RECEIVED", seconds=90)
+        assert any("persimmon" in text for text in heard), heard
+        asked = (await _said(daemon, caller, back, "user"))[-1]
+        assert "first line of three.\n\n- and this" in asked.replace("\r\n", "\n"), asked
+
+        status: dict[str, object] = {}
+        for _ in range(20):
+            status, _ = await daemon.call_tool(
+                caller, "message_status", {"message_id": sent["message_id"]}
+            )
+            if status.get("arrival"):
+                break
+            await asyncio.sleep(0.5)
+        assert status["arrival"] == "intact", (status, asked)
 
 
 @pytest.mark.live_agent

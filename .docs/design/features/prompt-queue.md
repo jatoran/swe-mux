@@ -389,6 +389,12 @@ newlines**. One message is unaccounted for entirely. The queue reported all seve
   turn opening, or an operator write that submits or discards the composer. The
   queue's own carriage return is excluded from that second seam, because it
   classifies as a submit whether or not the CLI took it.
+- **Whether it arrived whole** (`prompt_arrival.py`).
+  A turn opening says the CLI took something, not that it took what was sent, and a model answers well enough from a damaged message that nobody notices.
+  Every CLI but OpenCode, whose plugin sends no prompt text, reports the prompt it was given through its submit hook or its transcript, so the first report after a confirmed submit is compared with the body and the answer is kept in `queue_messages.arrival`: `intact`, `line_breaks_lost`, `start_lost`, `end_lost` or `middle_lost`.
+  NULL means never matched up, not fine: damage is named only on positive evidence, so a paste placeholder, an expanded command or a person's own prompt reported first says nothing.
+  A damaged one is logged, said on the row and on the folded heading in the Queue tab, and returned to its sender by `message_status`.
+  Nothing is sent again, because the turn has already started on what arrived.
 - **Overridable, not protected.** Auto-delivery never confirms, so it stops at the
   block; a human who has looked at the pane keeps the ability to say the mark is
   wrong.

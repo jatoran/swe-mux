@@ -244,8 +244,8 @@ The row reports `run_in_progress`, the same live reading the overlap guard takes
 ### Where a resume's prompt goes
 
 A spawn's prompt rides argv as the seed (`stage_seed_argv`), and so does the prompt of a resume that opens a pane.
-It used to be pasted through the queue, and that lost its beginning: Codex replaces its composer when it finishes loading, about twenty seconds in, and a paste that lands across that moment is cut (measured 2026-12-18 on 0.178.0).
-Nothing on the daemon's side can see the moment, because a reopened conversation looks idle throughout.
+It used to be pasted through the queue, where a paste that landed before the CLI had taken its terminal over arrived damaged (`delivery-readiness.md`, "A CLI that is still starting").
+The queue now waits for that moment; on the command line there is none to wait for.
 
 The prompt is the first queue item instead, ahead of the follow-ups, in three cases (`_prompt_hold`, `_deliver_into`):
 

@@ -108,9 +108,10 @@ SCHEDULE_LOOP = "schedules"
 # was shut always does.
 MISSED_GRACE_SECONDS = 900.0
 
-# How long an armed message waits behind a prompt its session was started on. The CLI
-# is still loading for about the first twenty seconds (Codex, measured 2026-12-18) and
-# looks idle meanwhile; past it, the turn the prompt opened is what holds the message.
+# How long an armed message waits behind a prompt its session was started on. Until the
+# CLI has started on that prompt the session looks idle, and a message delivered then
+# would be answered first; past it, the turn the prompt opened is what holds the message.
+# A busy host has taken about twenty seconds to get there.
 OPENING_PROMPT_LOAD_SECONDS = 60.0
 
 # Reasons a fire did not start a session. These are user-facing strings in the
@@ -850,12 +851,10 @@ class ScheduleService:
         `not_before` constraint enforced by the queue, never a timer here.
 
         A **spawn**'s prompt is not here - it rides argv as the seed - and neither is the
-        prompt of a **resume** that started on it (``started_on_prompt``). Pasted into a
-        pane that has just opened, a prompt loses its beginning: Codex replaces its
-        composer when it finishes loading, and the pane looks idle until then
-        (`session_continuation.py`). The prompt is here in the cases where nothing may be
-        sent yet or the CLI cannot start on one (`_prompt_hold`), and when the
-        conversation turned out to be open already, whose pane loaded long ago.
+        prompt of a **resume** that started on it (``started_on_prompt``), which spares it
+        the wait for the CLI to be ready for a paste (`cli_startup.py`). The prompt is
+        here in the cases where nothing may be sent yet or the CLI cannot start on one
+        (`_prompt_hold`), and when the conversation turned out to be open already.
 
         Who the message is *from* decides how it may be armed, and the queue - not this
         method - enforces it (`prompt_queue.enqueue`):

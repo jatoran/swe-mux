@@ -76,6 +76,10 @@ const EXPLANATIONS: Record<string, Explanation> = {
     get summary() { return t("deliveryReadiness.587d03cacb") },
     get clears() { return t("deliveryReadiness.5a86827dd6") },
   },
+  agent_still_starting: {
+    get summary() { return t("deliveryReadiness.agentStarting") },
+    get clears() { return t("deliveryReadiness.agentStartingClears") },
+  },
   screen_not_at_agent_prompt: {
     get summary() { return t("deliveryReadiness.2db6c91aa2") },
     get clears() { return t("deliveryReadiness.267d45c635") },

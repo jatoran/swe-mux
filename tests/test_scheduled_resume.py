@@ -719,8 +719,7 @@ async def test_a_due_resume_reopens_the_conversation_on_its_prompt(
     assert [item["outcome"] for item in settled] == ["spawned"]
     spawn = harness.sessions.spawns[0]
     assert spawn["resume_native_id"] == SOURCE_ID
-    # On the command line, whole and unheaded: it is the person's own text. Pasted into a
-    # CLI that is still loading, it would arrive without its beginning.
+    # On the command line, whole and unheaded: it is the person's own text.
     assert spawn["args"] == ["Carry on where we left off."]
     # They wrote it earlier, so its submit is not a person typing now.
     assert spawn["opening_prompt_unattended"] is True

@@ -14,10 +14,9 @@ told what it is, what the other session is doing, and that they share a director
 fixed words with only names and ids filled in.
 
 Both start on their prompt, from the CLI's own command line, as a spawned session does.
-Pasting it into the new pane instead loses the start of it: Codex replaces its composer
-when it finishes loading, about twenty seconds in, and a paste that lands across that
-moment arrives without its beginning (measured 2026-12-18 on 0.178.0). Nothing on the
-daemon's side can see the moment, because a reopened conversation looks idle throughout.
+Pasting it into the new pane instead means waiting for the CLI to take its terminal over,
+because what arrives before then is damaged (`cli_startup.py`); on the command line there
+is no such moment.
 
 The prompt queue still carries a resume's prompt in two cases: while automatic sends are
 held back (switched off, paused, or quiet hours), which is a person saying nothing is to be

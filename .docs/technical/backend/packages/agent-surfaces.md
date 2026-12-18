@@ -188,6 +188,21 @@ The persistent prompt queue.
 
 **Not:** *when* an automatic send happens (`auto_delivery.py`), who may address whom (`agent_messaging.py`), the classification itself (`delivery_readiness.py` - this projects a verdict, it never reaches one), PTY ownership (delivery writes go through the injected operator-input helper), or aiohttp handlers.
 
+### `cli_startup.py`
+
+Whether the CLI just started in a pane can take pasted text: `CliStartup`, from the spawn to the CLI turning bracketed paste on plus a settle.
+`session.py` creates one per agent spawn and feeds it the paste mode its output shows; `delivery_readiness.py` blocks on it.
+The measurements are in its docstring and in `design/features/delivery-readiness.md`.
+
+**Not:** tracking the mode itself (`screen_mode.BracketedPasteParser`), or any session adopted already running.
+
+### `prompt_arrival.py`
+
+Whether a delivered prompt reached the CLI as it was sent: the pure `compare`, and `SentPrompt`, the wait `prompt_queue.py` leaves on the session before it submits.
+`observation._remember_user_prompt` is where every report arrives, so it is the one caller of `note_received`.
+
+**Not:** storage (`prompt_queue.set_arrival`), or sending anything again.
+
 ### `auto_delivery.py`
 
 The gate on automatic sends: the install master, a default-on bounded grant per live agent run, conversation opt-out, run binding, expiry, the consecutive cap, the stability window over `delivery_state`, quiet hours, the persisted emergency pause, the expiry sweep, and proving-period counters with `promotion_status`.

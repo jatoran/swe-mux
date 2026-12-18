@@ -1479,7 +1479,8 @@ TOOLS: list[dict[str, Any]] = [
         "name": "message_status",
         "description": (
             "Read the current delivery outcome of one message you sent with "
-            "notify. Only the attributed sender can read it."
+            "notify. Once delivered, arrival says whether the target's CLI received it "
+            "intact. Only the attributed sender can read it."
         ),
         "inputSchema": {
             "type": "object",

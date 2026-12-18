@@ -1117,7 +1117,7 @@ async def test_resuming_yourself_after_ending_starts_on_the_attributed_prompt(
 async def test_an_armed_message_waits_out_the_load_behind_an_opening_prompt(
     world: World,
 ) -> None:
-    """Queued behind nothing, it would be pasted into a CLI that is still loading."""
+    """Queued behind nothing, it would be answered before the prompt it follows."""
     result = await world.ask(action="resume", in_minutes=60, prompt="Check CI again.")
     row = await world.store.get(result["schedule_id"])
     assert row is not None
