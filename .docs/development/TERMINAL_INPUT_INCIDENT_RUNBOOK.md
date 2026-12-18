@@ -81,6 +81,11 @@ Related events:
 - `terminal_input_diagnostic` with phase `terminal_link_press_withheld`: a Ctrl or Cmd press on a link the pane opened itself, kept from an application holding the mouse.
   Content-free (backend, mouse mode).
   A link that opened twice without this event means the press reached the application, so look at whether xterm considered the pointer to be on a link.
+- `terminal_input_diagnostic` with phase `terminal_caret_composer_unread`: a click or tap in a pane whose caret mux steers with arrow keys (Codex, OMP, pi, agy) found no composer on screen.
+  Content-free (backend, size, cursor row, tapped row, whether the cursor is hidden).
+  With `cursorHidden` true on Codex it is an open menu and expected.
+  With it false and repeating, the CLI has changed how it draws its composer: capture the new screen and extend its resolver in `frontend/src/terminalCaretPlacement.ts`.
+  Copy input and the composer reading behind queue delivery fail with it, because they read the same region.
 
 ## Adjudication
 

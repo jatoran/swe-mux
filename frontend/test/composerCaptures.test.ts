@@ -18,7 +18,7 @@ import test from 'node:test'
 import { readComposerDraft, readComposerState, type ComposerScreenState } from '../src/composerText.ts'
 import { terminalCaretSnapshot } from '../src/terminalCellSnapshot.ts'
 import {
-  caretResolverForBackend, resolveAgyCaretTarget, resolveAnchoredCaretTarget,
+  caretResolverForBackend, resolveAgyCaretTarget, resolveAnchoredCaretTarget, resolveCodexCaretTarget,
 } from '../src/terminalCaretPlacement.ts'
 
 interface Capture {
@@ -235,3 +235,106 @@ test('agy: an anchored target follows the composer when the transcript grows', a
 function cursorOf(snapshot: Awaited<ReturnType<typeof screenAt>>) {
   return { column: snapshot.cursorX, row: snapshot.baseY + snapshot.cursorY }
 }
+
+// Codex 0.178.0, captured 2026-12-18 under a real ConPTY, inline as mux launches it
+// (scrubbed: the capturing user's name, at its own length so the marks stay valid). It
+// replaced the blank rows around its composer with two rules, which is how every reader
+// and the caret steering went blind on it at once. 46x40 is a phone's width; the dialogs
+// are 100x30.
+const codexRuled = capture('codex-0.178.0.json')
+const codexDialogs = capture('codex-0.178.0-dialogs.json')
+
+test('codex 0.178: the two-rule composer reads as empty, a draft, and a turn in progress', async () => {
+  await expectReading(codexRuled, 'startup', 'empty')
+  await expectReading(codexRuled, 'typed', 'draft', 'hello brave new world'.length)
+  await expectReading(codexRuled, 'cleared', 'empty')
+  await expectReading(codexRuled, 'wide', 'draft', '日本語 ok'.length)
+  await expectReading(codexRuled, 'bang', 'draft', 'ping -n 4 127.0.0.1'.length)
+  // The composer stays up, and stays readable, while a command runs.
+  await expectReading(codexRuled, 'midturn', 'empty')
+  assert.equal(readComposerDraft('codex', await screenAt(codexRuled, 'typed')), 'hello brave new world')
+  assert.match(
+    readComposerDraft('codex', await screenAt(codexRuled, 'multiline')) ?? '',
+    /^hello brave new world\n\nsecond line\nthird line word/,
+  )
+})
+
+test('codex 0.178: a click lands inside the composer and clamps after the draft', async () => {
+  const empty = await screenAt(codexRuled, 'startup')
+  assert.deepEqual(resolveCodexCaretTarget(empty, { column: 12, row: 28 }), {
+    current: { column: 2, row: 28 },
+    // The dim hint is not text, so there is nowhere past the start to go.
+    target: { column: 2, row: 28 },
+    promptRow: 27, firstRow: 28, lastRow: 28, textStart: 2, textEnd: 46,
+  })
+  const typed = await screenAt(codexRuled, 'typed')
+  assert.deepEqual(resolveCodexCaretTarget(typed, { column: 9, row: 28 })?.target, { column: 9, row: 28 })
+  assert.deepEqual(resolveCodexCaretTarget(typed, { column: 46, row: 28 })?.target, { column: 23, row: 28 })
+  assert.deepEqual(resolveCodexCaretTarget(typed, { column: 0, row: 28 })?.target, { column: 2, row: 28 })
+  // Trailing spaces are not drawn; the caret past them is where they are.
+  const spaces = await screenAt(codexRuled, 'trailing_spaces')
+  assert.deepEqual(resolveCodexCaretTarget(spaces, { column: 46, row: 28 })?.target, { column: 26, row: 28 })
+  // The second half of a wide character is not a caret position.
+  const wide = await screenAt(codexRuled, 'wide')
+  assert.deepEqual(resolveCodexCaretTarget(wide, { column: 5, row: 28 })?.target, { column: 4, row: 28 })
+})
+
+test('codex 0.178: every row of a wrapped, multi-line draft is reachable, and nothing outside it', async () => {
+  const state = await screenAt(codexRuled, 'multiline')
+  const at = (column: number, row: number) => resolveCodexCaretTarget(state, { column, row })?.target
+  assert.deepEqual(at(7, 28), { column: 7, row: 28 })
+  assert.deepEqual(at(20, 29), { column: 2, row: 29 }, 'a blank line is a line')
+  assert.deepEqual(at(46, 31), { column: 42, row: 31 }, 'a wrapped row ends at its last word')
+  assert.deepEqual(at(8, 34), { column: 8, row: 34 })
+  for (const row of [26, 27, 35, 36]) assert.equal(at(8, row), undefined, `row ${row}`)
+})
+
+test('codex 0.178: a row filled to the last writable column never targets past it', async () => {
+  // The boundary after the last cell is the start of the next row, and the caret is never
+  // reported there: steering at it would push arrow keys until the limit.
+  const state = await screenAt(codexRuled, 'full_row_more')
+  assert.deepEqual(resolveCodexCaretTarget(state, { column: 46, row: 28 })?.target, { column: 44, row: 28 })
+  assert.deepEqual(resolveCodexCaretTarget(state, { column: 46, row: 29 })?.target, { column: 13, row: 29 })
+})
+
+test('codex 0.178: a draft taller than its box keeps the prompt on its first visible row', async () => {
+  const state = await screenAt(codexRuled, 'tall')
+  const resolved = resolveCodexCaretTarget(state, { column: 4, row: 27 })
+  assert.deepEqual(resolved?.target, { column: 4, row: 27 })
+  assert.equal(resolved?.firstRow, 27)
+  assert.equal(resolved?.lastRow, 63)
+})
+
+test('codex 0.178: menus are refused, so a tap never moves a selection', async () => {
+  for (const mark of ['permissions_picker', 'permissions_down', 'model_picker', 'effort_picker']) {
+    const state = await screenAt(codexDialogs, mark)
+    assert.equal(state.cursorHidden, true, mark)
+    for (let row = state.baseY; row < state.baseY + state.rows; row += 1) {
+      assert.equal(resolveCodexCaretTarget(state, { column: 5, row }), null, `${mark} row ${row}`)
+    }
+    await expectReading(codexDialogs, mark, 'unreadable')
+  }
+  // `permissions_down` is the one the older blank-row frame accepts as a draft: only the
+  // hidden cursor refuses it.
+  const down = await screenAt(codexDialogs, 'permissions_down')
+  assert.ok(resolveCodexCaretTarget({ ...down, cursorHidden: false }, cursorOf(down)))
+  for (const mark of ['permissions_closed', 'picker_closed', 'shortcuts', 'shortcuts_closed']) {
+    await expectReading(codexDialogs, mark, 'empty')
+  }
+})
+
+test('codex 0.178: a completion list leaves the draft steerable and is not part of it', async () => {
+  await expectReading(codexDialogs, 'slash_popup', 'draft', '/permissions'.length)
+  await expectReading(codexDialogs, 'file_popup', 'draft', '@read'.length)
+  const slash = await screenAt(codexDialogs, 'slash_popup')
+  // The list marks its selected row with the same `›`, above the top rule.
+  assert.deepEqual(resolveCodexCaretTarget(slash, { column: 4, row: 16 })?.target, { column: 4, row: 16 })
+  assert.equal(resolveCodexCaretTarget(slash, { column: 4, row: 14 }), null)
+})
+
+test('the blank-row composer of older Codex still resolves', async () => {
+  const typed = await screenAt(codex, 'typed')
+  assert.equal(typed.cursorHidden, false)
+  const cursor = cursorOf(typed)
+  assert.deepEqual(resolveCodexCaretTarget(typed, { column: 5, row: cursor.row })?.target, { column: 5, row: cursor.row })
+})

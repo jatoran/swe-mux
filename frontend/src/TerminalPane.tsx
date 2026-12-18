@@ -137,6 +137,7 @@ import {
   type MobileTerminalInputMode,
 } from './mobileTerminalDraft'
 import {
+  CARET_COMPOSER_UNREAD_PHASE,
   caretResolverForBackend,
   caretSteerCommand,
   composerRegionForBackend,
@@ -144,6 +145,7 @@ import {
   resolveAnchoredCaretTarget,
   terminalCaretAtPoint,
   terminalTapAction,
+  unreadComposerTap,
   type CaretPointerType,
   type TerminalCaretPosition,
 } from './terminalCaretPlacement'
@@ -3386,7 +3388,13 @@ function TerminalPaneImpl({ session, onState, onStartupTiming, startupOrigin, br
             const requested=terminalCaretAtPoint(
               endedTap.px,endedTap.py,screen.getBoundingClientRect(),term.cols,term.rows,term.buffer.active.viewportY,
             )
-            startCaretPlacement(requested)
+            if(!startCaretPlacement(requested)&&!replaying&&!paneIsHidden()){
+              const resolveCaret=caretResolverForBackend(backendRef.current)
+              const unread=resolveCaret&&unreadComposerTap(
+                backendRef.current,resolveCaret,terminalCaretSnapshot(term),requested,
+              )
+              if(unread)reportInputDiagnostic(CARET_COMPOSER_UNREAD_PHASE,unread)
+            }
           }
         }
       }

@@ -53,6 +53,12 @@ CLIENT_INPUT_DIAGNOSTIC_PHASES = frozenset(
         # one click a pane deliberately does not deliver: 'my Ctrl+click did nothing' and
         # 'it opened twice' are told apart by whether this fired. Carries no URL.
         "terminal_link_press_withheld",
+        # A tap in a pane whose caret is steered with arrow keys, on a screen where the
+        # harness's resolver recognised no composer. Either a menu is open or the CLI
+        # redrew its composer, and the second ends click-to-place, Copy input and the
+        # composer reading for that harness with nothing else to show for it - Codex
+        # 0.178.0 did exactly that. Content-free: geometry and whether the cursor is hidden.
+        "terminal_caret_composer_unread",
     }
 )
 

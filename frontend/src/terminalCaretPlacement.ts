@@ -26,6 +26,8 @@ export interface TerminalCaretSnapshot {
   baseY: number
   cursorX: number
   cursorY: number
+  /** The application hid the hardware cursor. Absent when the terminal cannot say. */
+  cursorHidden?: boolean
   lines: TerminalCaretLine[]
 }
 
@@ -51,6 +53,16 @@ export interface CaretSteerCommand {
 
 const DEFAULT_BG_MODE = 0
 const CODEX_LIVE_PREFIXES = new Set(['›', '!', '»'])
+// Measured against Codex 0.178.0 (2026-12-18, a real ConPTY at 100x30 and 46x40, inline
+// as mux launches it): the composer is bracketed by two full-width `─` rules with no
+// blank row and no background, where 0.163.0 drew a blank row on each side. The first
+// *visible* row carries the live prefix at column 0 and a blank at column 1, including
+// when a tall draft has scrolled inside the box; continuation rows leave both blank, and
+// text starts at column 2. It word-wraps and never writes the last column. A completion
+// list draws over the status line above the top rule and leaves the caret in the draft.
+const CODEX_RULE = '─'
+const CODEX_TEXT_START = 2
+const CODEX_RIGHT_INSET = 1
 
 function clamp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, value))
@@ -142,16 +154,62 @@ export function contentBoundary(
   return boundary
 }
 
+/** Resolve a target inside the two-rule composer Codex draws since 0.178.0. */
+function resolveRuledCodexCaretTarget(
+  snapshot: TerminalCaretSnapshot,
+  frame: { topRule: number; bottomRule: number },
+  current: TerminalCaretPosition,
+  requested: TerminalCaretPosition,
+): ResolvedCaretTarget | null {
+  const firstRow = frame.topRule + 1
+  const lastRow = frame.bottomRule - 1
+  if (current.column < CODEX_TEXT_START) return null
+  if (!CODEX_LIVE_PREFIXES.has(cellAt(snapshot, firstRow, 0)?.chars ?? '')) return null
+  for (let row = firstRow; row <= lastRow; row += 1) {
+    if (!rowHasEmptyGutter(snapshot, row, CODEX_TEXT_START, { row: firstRow, column: 0 })) return null
+  }
+
+  const targetRow = requested.row
+  if (targetRow < firstRow || targetRow > lastRow) return null
+  // The hint of an empty composer is dim, and nothing an operator types is. A row filled
+  // to its last writable column continues at the start of the next one, so the boundary
+  // past it is a position the caret never reports, and steering at it would not end.
+  const lastReachable = Math.max(
+    snapshot.cols - CODEX_RIGHT_INSET - 1,
+    targetRow === current.row ? current.column : 0,
+  )
+  const end = Math.min(visibleRowEnd(snapshot, targetRow, current, CODEX_TEXT_START, true), lastReachable)
+  let targetColumn = clamp(requested.column, CODEX_TEXT_START, end)
+  if (cellAt(snapshot, targetRow, targetColumn)?.width === 0) {
+    targetColumn = Math.max(CODEX_TEXT_START, targetColumn - 1)
+  }
+  return {
+    current,
+    target: { column: targetColumn, row: targetRow },
+    promptRow: frame.topRule,
+    firstRow,
+    lastRow,
+    textStart: CODEX_TEXT_START,
+    // Word wrap ends a row at its last word, so no column marks a wrapped row.
+    textEnd: snapshot.cols,
+  }
+}
+
 /**
  * Resolve a click/tap to a reachable cursor position inside Codex's live composer.
  *
- * Codex does not negotiate a terminal mouse protocol. Its stable observable contract is
- * the `›`/`!`/`»` live prefix, a two-column textarea inset, the composer frame, and the
- * hardware cursor. A distinct background is used when available, but Codex deliberately
- * falls back to the terminal's default background when palette detection is unavailable.
- * Refusing targets outside the remaining structure is important: arrow keys sent while a
- * dialog, transcript, or ordinary terminal output is active would be a real user-visible
- * mutation rather than a harmless missed click.
+ * Codex does not negotiate a terminal mouse protocol in the inline mode mux launches it
+ * in. Its stable observable contract is the `›`/`!`/`»` live prefix, a two-column textarea
+ * inset, the composer frame, and the hardware cursor. The frame is two full-width rules
+ * since 0.178.0. Before that it was a distinct background, or, where palette detection
+ * was unavailable, blank rows on the terminal's default background; both still resolve.
+ *
+ * Refusing targets outside that structure is important: arrow keys sent while a dialog,
+ * transcript, or ordinary terminal output is active would be a real user-visible mutation
+ * rather than a harmless missed click. A menu marks its selected row with the same `›` and
+ * sits between blank rows, so it passes as the older frame; what tells it apart is that
+ * Codex hides the hardware cursor there and shows it in the composer (every completed
+ * frame of the 0.163.0 and 0.178.0 captures).
  */
 export function resolveCodexCaretTarget(
   snapshot: TerminalCaretSnapshot,
@@ -160,7 +218,11 @@ export function resolveCodexCaretTarget(
   if (snapshot.cols < 4 || snapshot.rows < 1 || snapshot.viewportY !== snapshot.baseY) return null
   const cursorRow = snapshot.baseY + snapshot.cursorY
   if (cursorRow < snapshot.viewportY || cursorRow >= snapshot.viewportY + snapshot.rows) return null
+  if (snapshot.cursorHidden) return null
   const current = { column: clamp(snapshot.cursorX, 0, snapshot.cols), row: cursorRow }
+
+  const frame = rulesAroundRow(snapshot, cursorRow, CODEX_RULE)
+  if (frame) return resolveRuledCodexCaretTarget(snapshot, frame, current, requested)
 
   let prompt: { row: number; column: number; cell: TerminalCaretCell } | null = null
   for (let row = cursorRow; row >= snapshot.viewportY; row -= 1) {
@@ -328,16 +390,32 @@ const PI_TEXT_START = 0
 /**
  * A row that is nothing but `glyph`, edge to edge.
  *
- * Shared because two harnesses bracket their composer with exactly this — pi and
- * Claude both draw a full-width `─` above and below the draft — and a composer
- * reader has to find the same rules the caret resolver does. One definition is
- * what stops the two from disagreeing about where a composer begins.
+ * Shared because most harnesses bracket their composer with exactly this — pi, agy,
+ * Claude and Codex all draw a full-width `─` above and below the draft — and a
+ * composer reader has to find the same rules the caret resolver does. One definition
+ * is what stops the two from disagreeing about where a composer begins.
  */
 export function rowIsFullWidthRule(snapshot: TerminalCaretSnapshot, row: number, glyph: string): boolean {
   for (let column = 0; column < snapshot.cols; column += 1) {
     if (cellAt(snapshot, row, column)?.chars !== glyph) return false
   }
   return true
+}
+
+/** The nearest full-width rules on each side of `row`, or null unless both are on screen. */
+function rulesAroundRow(
+  snapshot: TerminalCaretSnapshot,
+  row: number,
+  glyph: string,
+): { topRule: number; bottomRule: number } | null {
+  if (rowIsFullWidthRule(snapshot, row, glyph)) return null
+  let topRule = row - 1
+  while (topRule >= snapshot.viewportY && !rowIsFullWidthRule(snapshot, topRule, glyph)) topRule -= 1
+  if (topRule < snapshot.viewportY) return null
+  const viewportEnd = snapshot.viewportY + snapshot.rows
+  let bottomRule = row + 1
+  while (bottomRule < viewportEnd && !rowIsFullWidthRule(snapshot, bottomRule, glyph)) bottomRule += 1
+  return bottomRule < viewportEnd ? { topRule, bottomRule } : null
 }
 
 function rowIsPiRule(snapshot: TerminalCaretSnapshot, row: number): boolean {
@@ -369,11 +447,12 @@ function visibleRowEnd(
   row: number,
   current: TerminalCaretPosition,
   textStart: number,
+  ignoreDim = false,
 ): number {
   let end = textStart
   for (let column = textStart; column < snapshot.cols; column += 1) {
     const cell = cellAt(snapshot, row, column)
-    if (!cellHasVisibleText(cell)) continue
+    if (!cellHasVisibleText(cell) || (ignoreDim && cell?.dim)) continue
     end = column + Math.max(1, cell?.width ?? 1)
   }
   return row === current.row ? Math.max(end, current.column) : end
@@ -483,16 +562,9 @@ export function resolveAgyCaretTarget(
   if (cursorRow < snapshot.viewportY || cursorRow >= viewportEnd) return null
   const current = { column: clamp(snapshot.cursorX, 0, snapshot.cols), row: cursorRow }
 
-  let topRule = -1
-  for (let row = cursorRow - 1; row >= snapshot.viewportY; row -= 1) {
-    if (rowIsFullWidthRule(snapshot, row, AGY_RULE)) { topRule = row; break }
-  }
-  if (topRule < 0) return null
-  let bottomRule = -1
-  for (let row = cursorRow + 1; row < viewportEnd; row += 1) {
-    if (rowIsFullWidthRule(snapshot, row, AGY_RULE)) { bottomRule = row; break }
-  }
-  if (bottomRule < 0 || bottomRule - topRule < 2) return null
+  const frame = rulesAroundRow(snapshot, cursorRow, AGY_RULE)
+  if (!frame) return null
+  const { topRule, bottomRule } = frame
 
   const firstRow = topRule + 1
   const lastRow = bottomRule - 1
@@ -629,16 +701,9 @@ export function readClaudeComposerRegion(snapshot: TerminalCaretSnapshot): Compo
   const cursorRow = snapshot.baseY + snapshot.cursorY
   if (cursorRow < snapshot.viewportY || cursorRow >= viewportEnd) return null
 
-  let topRule = -1
-  for (let row = cursorRow - 1; row >= snapshot.viewportY; row -= 1) {
-    if (rowIsFullWidthRule(snapshot, row, CLAUDE_RULE)) { topRule = row; break }
-  }
-  if (topRule < 0) return null
-  let bottomRule = -1
-  for (let row = cursorRow + 1; row < viewportEnd; row += 1) {
-    if (rowIsFullWidthRule(snapshot, row, CLAUDE_RULE)) { bottomRule = row; break }
-  }
-  if (bottomRule < 0 || bottomRule - topRule < 2) return null
+  const frame = rulesAroundRow(snapshot, cursorRow, CLAUDE_RULE)
+  if (!frame) return null
+  const { topRule, bottomRule } = frame
 
   // The prompt glyph is the positive detection. Refusing without it matters
   // because Claude brackets other things in rules too, and reading one of those
@@ -701,8 +766,8 @@ export interface EmptyComposerContract {
   undimmedPlaceholder: RegExp | null
 }
 
-// Measured 2026-10-18 against Claude Code v2.1.302 and Codex v0.163.0: both park
-// the caret at column 2 of an empty composer. After any full-screen repaint
+// Measured 2026-10-18 against Claude Code v2.1.302 and Codex v0.163.0, and 2026-12-18
+// against Codex v0.178.0: all park the caret at column 2 of an empty composer. After any full-screen repaint
 // (leaving the agents view, among others) Claude draws every following frame's
 // `❯ Try "write a test for <filepath>"` with no SGR at all; Codex keeps its hint
 // dim. A harness absent here is never read as `placeholder` and its caret is not
@@ -733,6 +798,35 @@ export function resolveAnchoredCaretTarget(
   const requested={column:target.column,row:composer.promptRow+target.rowOffset}
   const resolved=resolve(snapshot,requested)
   return resolved&&resolved.target.column===requested.column&&resolved.target.row===requested.row?resolved:null
+}
+
+/** A tap in a steered pane whose screen held no composer its resolver recognises. */
+export const CARET_COMPOSER_UNREAD_PHASE = 'terminal_caret_composer_unread'
+
+/**
+ * The content-free report for a tap that steered nothing, or null when nothing is wrong.
+ *
+ * A tap beside a recognised composer, or in scrollback, is an ordinary miss. A tap with no
+ * recognised composer at all is either an open menu or a CLI that redrew its composer: the
+ * second silently ends click-to-place, Copy input and the composer reading for the harness,
+ * as Codex 0.178.0 did. `cursorHidden` is what tells the two apart on Codex.
+ */
+export function unreadComposerTap(
+  backend: string,
+  resolve: CaretTargetResolver,
+  snapshot: TerminalCaretSnapshot,
+  requested: TerminalCaretPosition,
+): Record<string, unknown> | null {
+  if (snapshot.viewportY !== snapshot.baseY) return null
+  if (resolve(snapshot, cursorPosition(snapshot))) return null
+  return {
+    backend,
+    cols: snapshot.cols,
+    rows: snapshot.rows,
+    cursorRow: snapshot.cursorY,
+    tapRow: requested.row - snapshot.viewportY,
+    cursorHidden: snapshot.cursorHidden ?? null,
+  }
 }
 
 /** Map a pointer coordinate to a terminal cursor boundary rather than a character cell. */

@@ -41,6 +41,11 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Fixed
 
+- **Clicking or tapping in a Codex message moves the cursor there again.**
+  Newer Codex versions draw their input box differently, and swe-mux no longer recognised it.
+  Copy input works in Codex again for the same reason, and a queued message is no longer held back because swe-mux could not see that the box was empty.
+- **A tap on a Codex menu no longer sends it arrow keys.**
+  swe-mux could take an open menu such as `/permissions` for a message being written.
 - **A Claude limit you reset yourself can be marked as a manual reset.**
   Only Codex offered it. When two providers reset at once, each now has its own answer.
 - **Closing a session takes you back to the one you were on before it.**

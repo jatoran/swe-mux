@@ -10,6 +10,7 @@ import {
   resolvePiCaretTarget,
   terminalCaretAtPoint,
   terminalTapAction,
+  unreadComposerTap,
   type TerminalCaretCell,
   type TerminalCaretSnapshot,
 } from '../src/terminalCaretPlacement.ts'
@@ -405,4 +406,19 @@ test('steering batches at distance and switches to single-step precision after c
     {sequence:'\x1b[D',count:1,direction:-1,distance:1},
   )
   assert.equal(caretSteerCommand({column:14,row:3},{column:14,row:3},20,-1),null)
+})
+
+test('a tap with no recognised composer is reported, and an ordinary miss is not',()=>{
+  const resolve=resolveCodexCaretTarget
+  // Beside a composer the resolver does recognise: nothing is wrong.
+  assert.equal(unreadComposerTap('codex',resolve,snapshot(),{column:3,row:6}),null)
+  const redrawn=snapshot()
+  redrawn.lines[3].cells[0]={chars:'?',code:63,width:1,bgMode:1,bg:17,dim:false}
+  assert.deepEqual(unreadComposerTap('codex',resolve,redrawn,{column:3,row:3}),{
+    backend:'codex',cols:20,rows:8,cursorRow:4,tapRow:3,cursorHidden:null,
+  })
+  // A menu hides the cursor, and the report says so.
+  assert.equal(unreadComposerTap('codex',resolve,{...snapshot(),cursorHidden:true},{column:3,row:3})?.cursorHidden,true)
+  // Scrollback shows an old frame, so an unread one there says nothing.
+  assert.equal(unreadComposerTap('codex',resolve,{...redrawn,baseY:2},{column:3,row:3}),null)
 })

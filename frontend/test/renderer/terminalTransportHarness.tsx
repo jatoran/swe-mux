@@ -17,7 +17,8 @@ import '../../src/style.css'
  *
  * `terminal-link-click.spec.ts` drives the same pane as an application would: `__feed`
  * writes live output, `__inputs` reads back what the pane sent the child, and `__opened`
- * lists what it asked the browser to open.
+ * lists what it asked the browser to open. `?backend=` renders it as that harness, which is
+ * how `terminal-caret-click.spec.ts` gets the pane to steer a caret.
  */
 
 type Kind = 'gateway' | 'daemon'
@@ -164,7 +165,7 @@ behaviors.daemon = (params.get('daemon') as Behavior | null) ?? 'serve'
 
 const now = Date.now() / 1000
 const session: Session = {
-  id: SESSION_ID, name: 'transport', project_id: 'p', backend: 'shell',
+  id: SESSION_ID, name: 'transport', project_id: 'p', backend: params.get('backend') ?? 'shell',
   native_session_id: 'native', cwd: '/tmp', exe: 'bash', args: [], pid: 4242,
   created_at: now - 60, state: 'idle', tokens_in: 0, process_job_assignment: 'assigned',
   tokens_out: 0, tokens_cache_read: 0, tokens_cache_write: 0, cost_usd: 0,

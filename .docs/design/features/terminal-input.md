@@ -65,8 +65,14 @@ That suppression is also why one tap produces exactly one press/release pair.
 Everything else enables no terminal mouse mode, so its path is bounded cursor steering rather than a fabricated mouse sequence.
 `caretResolverForBackend` is the single declared home for those per-harness deviations: a harness either appears in that registry or gets no tap behaviour, and adding one means measuring its composer rather than adding a name check anywhere else.
 Codex, OMP, pi, and agy are the four entries.
-The client recognizes the Codex composer from its `›`/`!`/`»` prefix, two-column text inset, visible hardware cursor, tail position, and either its background block or its blank-row textarea frame, then sends unicast Left/Right batches through xterm's ordinary input path.
-The frame fallback is required because Codex deliberately uses the terminal's default background when its palette probe is unavailable.
+The client recognizes the Codex composer from its `›`/`!`/`»` prefix, two-column text inset, visible hardware cursor, tail position, and its frame, then sends unicast Left/Right batches through xterm's ordinary input path.
+The frame is two full-width `─` rules with nothing between them and the draft, measured on 0.178.0 (2026-12-18, inline as mux launches it, at 100x30 and 46x40).
+Codex up to at least 0.163.0 drew a background block instead, or blank rows on the terminal's default background when its palette probe was unavailable, and both still resolve.
+The first visible draft row always carries the prefix, even when a tall draft has scrolled inside its box.
+Codex word-wraps and never writes the last column, so a row filled to the last writable one is targeted at that cell and not past it: the boundary after it belongs to the next row, the caret is never reported there, and steering at it would not end.
+Codex menus (`/permissions`, `/model`) mark their selected row with the same `›` between blank rows, which is the older composer frame exactly; they are refused because Codex hides the hardware cursor in a menu and shows it in the composer.
+A completion list draws above the top rule and leaves the caret in the draft, so the draft stays steerable while it is open.
+Codex is mouse-less only because mux launches it with `tui.alternate_screen="never"`; on the alternate screen it negotiates tracking and positions its own caret.
 The OMP composer is its measured 17.2.10 box: a top border embedding the status line that reads `╭── π` at columns 0-4, `│` interior draft rows, the final draft line fused into the `╰─ … ─╯` bottom border, and text starting at column 3 on every draft row.
 The `π` brand cell is the discriminator against OMP's other bordered surfaces - a model picker or dialog carries a title there instead, and refusing those matters because arrows sent into a picker move its selection.
 The pi composer is its measured 0.84.1 shape: two rules of `─` spanning every column bracket the draft, text starts at column 0 with no gutter or border, and the rows between the rules are exactly the wrapped draft, with an empty draft rendering as one blank row.
@@ -79,10 +85,13 @@ agy negotiates no mouse protocol and parks its visible hardware cursor on the ca
 It word-wraps, so a row ends at its own last visible character rather than at a fixed column; Left and Right step one character through the draft across both soft wraps and line breaks, and are inert past either end, so a batch that overshoots cannot do anything but move back.
 Its dialogs are refused by structure rather than by name: the tool approval marks its options with the same `>` at column 0 but draws no bottom rule and hides the caret, the folder-trust dialog draws no rules at all, and `/model` leaves the composer drawn while parking the hidden caret in the picker below it, where Left and Right would change the effort level.
 The `/` completion list draws below the bottom rule and leaves the caret in the draft, so the draft stays steerable while it is open, and so does a composer under a running turn.
-These refusals are asserted against real captured screens (`frontend/test/fixtures/composer/agy-1.5.13*.json`), parsed by the app's own xterm.
+The Codex and agy contracts and refusals are asserted against real captured screens (`frontend/test/fixtures/composer/`), parsed by the app's own xterm.
 Each batch waits for the CLI's redraw and re-reads the hardware cursor before continuing.
 If the movement crosses the target it switches to single-key precision; popup height changes are handled by anchoring the target row to the composer's own anchor row.
 The operation stops on user input, selection, resize, replay, ownership loss, buffer changes, hidden panes, missing progress, or a changed composer.
+A tap that steered nothing because the screen held no composer its resolver recognises is recorded as a `terminal_input_diagnostic` with phase `terminal_caret_composer_unread`: the backend, the terminal's size, the cursor and tapped rows, and whether the cursor is hidden, with no text.
+It means either an open menu or a CLI that redrew its composer, and the second takes click-to-place, Copy input and the composer reading from that harness at once with no other sign.
+A tap beside a recognised composer, or in scrollback, is an ordinary miss and is not recorded.
 The hidden mobile textarea is not used as a document mirror: it remains an end-pinned IME delta bridge and cannot represent the agent's whole draft.
 
 ### Pressing a link

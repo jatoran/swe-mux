@@ -766,6 +766,23 @@ async def test_client_diagnostic_persists_allowlisted_repairs_rate_limited() -> 
             "backend": "claude",
             "mouseTracking": "any",
         }
+
+        # A tap that steered nothing because no composer was recognised on screen: the
+        # one sign that a CLI redrew its composer out from under the resolver.
+        unread = {
+            "backend": "codex", "cols": 100, "rows": 30,
+            "cursorRow": 16, "tapRow": 16, "cursorHidden": False,
+        }
+        await ws.send_json(
+            {
+                "type": "client_diagnostic",
+                "phase": "terminal_caret_composer_unread",
+                "detail": unread,
+            }
+        )
+        unread_event = await _next_event_of(events, "terminal_input_diagnostic")
+        assert unread_event.payload["phase"] == "terminal_caret_composer_unread"
+        assert json.loads(unread_event.payload["detail"]) == unread
         await ws.close()
 
 

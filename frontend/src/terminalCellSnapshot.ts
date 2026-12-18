@@ -50,6 +50,20 @@ function snapshotCell(cell: SnapshotCell | undefined): TerminalCaretCell {
   }
 }
 
+/**
+ * Whether the application has hidden the hardware cursor (`?25l`).
+ *
+ * xterm 6.0 exposes no public getter, so this reads the pinned internal, as
+ * `terminalRenderPause.ts` does for the render service. Undefined when the shape is
+ * not there, which a resolver must treat as "not known to be hidden": a renamed
+ * internal then costs the refusal, not every click.
+ */
+function cursorHidden(term: SnapshotTerminal): boolean | undefined {
+  const hidden = (term as { _core?: { coreService?: { isCursorHidden?: unknown } } })
+    ._core?.coreService?.isCursorHidden
+  return typeof hidden === 'boolean' ? hidden : undefined
+}
+
 /** The visible screen, row by row, with the cursor and scroll position. */
 export function terminalCaretSnapshot(term: SnapshotTerminal): TerminalCaretSnapshot {
   const buffer = term.buffer.active
@@ -67,6 +81,7 @@ export function terminalCaretSnapshot(term: SnapshotTerminal): TerminalCaretSnap
     baseY: buffer.baseY,
     cursorX: buffer.cursorX,
     cursorY: buffer.cursorY,
+    cursorHidden: cursorHidden(term),
     lines,
   }
 }
