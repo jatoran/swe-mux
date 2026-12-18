@@ -40,7 +40,7 @@ Scope: app-owned capture, draft, and history; one app-level dock holding every v
 - `railVoice.ts` - safe focused-session rail adaptation (`actions-and-clipboard.md`).
 - `voiceQueries.ts` - the closed natural query grammar and category-aware spoken formatting.
 - `voiceComms.ts` - the short-response protocol and per-message wrapper.
-- `voiceNavigation.ts` - live global-Project and Project-scoped-session indexes plus non-wrapping adjacent-session traversal derived from rendered sidebar order.
+- `voiceNavigation.ts` - live global-Project and Project-scoped-session indexes plus non-wrapping adjacent-session traversal derived from rendered sidebar order; ended sessions number last and traversal steps over them.
 - `voiceCommandReference.ts` - the single complete catalog model combining configurable capture actions, fixed grammar, and live registry aliases, for Settings, the modal, and spoken discovery.
 - `fleetStatus.ts` - the provenance and freshness projection.
 - `conversationTarget.ts` - target policy and live run and read-aloud accessors.

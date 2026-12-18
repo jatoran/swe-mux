@@ -1479,6 +1479,7 @@
   "keybinding.command.stack.dissolve": "拆散当前标签组",
   "keybinding.command.session.groupStack": "将所选会话与当前会话合为标签组",
   "keybinding.command.session.customSplit": "在拆分窗格中新建自定义终端",
+  "keybinding.command.session.clearEndedEverywhere": "移除所有项目中已结束的会话",
   "keybinding.command.terminal.copy": "从当前终端复制",
   "keybinding.command.terminal.paste": "粘贴到当前终端",
   "keybinding.command.terminal.selectAll": "全选当前终端内容",

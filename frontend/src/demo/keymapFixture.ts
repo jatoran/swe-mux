@@ -14287,6 +14287,11 @@ export const KEYMAP_FIXTURE = {
    "category": "session"
   },
   {
+   "id": "session.clearEndedEverywhere",
+   "label": "Remove every ended session in every project",
+   "category": "session"
+  },
+  {
    "id": "session.pinAttention",
    "label": "Toggle focused agent attention pin",
    "category": "session"

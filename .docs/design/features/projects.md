@@ -66,6 +66,7 @@ persisted ordering organize Project rows without acquiring behavioral ownership.
   than subtracting the visible ids, so an id left behind by something hidden or deleted while
   folded cannot survive and re-fold it later. Only what is on screen is folded — a Project hidden
   from the sidebar has no row to collapse.
+  Folding also folds every Project's `Ended (N)` row; expanding leaves those shut (`ui.md`).
 - **A Group is placed by the member that leads it under the active mode**, since a Group record itself holds only a name and a position and nothing dates it.
   Recently used takes the most recent recorded use in it, so a Group ranks on work that was started rather than on its age.
   Newest first takes its newest Project and Oldest first its oldest, each ignoring undated members: a single Project with no recorded registration date must not pull a Group of old Projects to the bottom of Oldest first.

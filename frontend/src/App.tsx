@@ -114,7 +114,7 @@ import {
   presentationWithTransientDrawerTab, transientDrawerTabForProject, type TransientDrawerTab,
 } from './drawerTransient'
 import { resolveProjectScope, type ProjectScope } from './processFleet'
-import { AlertsIcon, BroadcastIcon, CheckIcon, ClearIcon, ClipboardHistoryIcon, CloseIcon, CogIcon, CommandKeyIcon, CopyIcon, CopyPathIcon, DashboardIcon, DRAWER_TAB_ICONS, FilesIcon, GroupIcon, HelpIcon, HideIcon, HistoryIcon, MailIcon, NavPanelIcon, NotePencilIcon, PackageIcon, PlusIcon, PowerIcon, ProcessesIcon, PromptsIcon, QueueClockIcon, RefreshIcon, RenameIcon, ResumeIcon, RevealIcon, RunIcon, SearchIcon, ServerIcon, ShieldOffIcon, SidePanelIcon, SparkleIcon, SpeakerIcon, SpendIcon, TrashIcon, TrashSweepIcon, UnfoldLessIcon, UnfoldMoreIcon, WrenchIcon } from './railIcons'
+import { AlertsIcon, BroadcastIcon, CheckIcon, ClearIcon, ClipboardHistoryIcon, CloseIcon, CogIcon, CommandKeyIcon, CopyIcon, CopyPathIcon, DashboardIcon, DRAWER_TAB_ICONS, FilesIcon, GroupIcon, HelpIcon, HideIcon, HistoryIcon, MailIcon, NavPanelIcon, NotePencilIcon, PackageIcon, PlusIcon, PowerIcon, ProcessesIcon, PromptsIcon, QueueClockIcon, RefreshIcon, RenameIcon, ResumeIcon, RevealIcon, RunIcon, SearchIcon, ServerIcon, ShieldOffIcon, SidePanelIcon, SparkleIcon, SpeakerIcon, SpendIcon, TrashIcon, TrashEverywhereIcon, TrashSweepIcon, UnfoldLessIcon, UnfoldMoreIcon, WrenchIcon } from './railIcons'
 import {
   CLIPBOARD_CHANGED_EVENT, clearClipboardHistory, configureClipboardCapture,
 } from './clipboardHistory'
@@ -159,7 +159,7 @@ import { speakOnce } from './assistantSpeech'
 import { handleSessionSound, type NormalizedMuxEvent } from './sessionSounds'
 import { applySessionRowPatch, mergeSessionSnapshot, reconcileSessionSnapshots } from './sessionSnapshots'
 import {
-  KILL_TOMBSTONE_TTL_MS, applyKillTombstones, clearableEndedSessions, expiredKillIds,
+  KILL_TOMBSTONE_TTL_MS, applyKillTombstones, expiredKillIds,
   killRemovedTheSession, nextActiveAfterKill, type KillTombstones,
 } from './sessionKills'
 import {
@@ -259,6 +259,7 @@ import {
   reorderForHover, reorderTargetFromContainer, type DropSide, type ListDropTarget, type PointerDragActivation, type ReorderAxis, type ReorderTarget,
 } from './dragReorder'
 import { guardHeldPointer } from './holdMenuGuard.ts'
+import { endedSessionsFor, endedSweep, pruneExpandedEnded } from './endedSessions.ts'
 import { claimPointerDrag, markPointerDragClaims, pointerDragOwnsPointer } from './pointerDragClaim'
 import { relativeStackTab } from './workspaceTabs'
 import {
@@ -437,6 +438,9 @@ type NoteContext = { resourceId:string;projectId:string;x:number;y:number } | nu
  *  session-owned preview rows: those follow their listener and are retired by it stopping,
  *  so there is nothing on them for a menu to do. */
 type StaticPreviewContext = { previewId:string;projectId:string;label:string;x:number;y:number } | null
+/** The menu on a Project's rolled-up `Ended (N)` row. It names a Project and not a session:
+ *  the row stands for all of them, and the count under it can change while it is open. */
+type EndedContext = { projectId:string;x:number;y:number } | null
 type TabContext = { leaf:PaneLeaf;label:string;projectId:string;x:number;y:number;source:'tab'|'mobile' } | null
 type RenameTarget = { kind: 'session'; session: Session } | { kind: 'project'; project: Project }
 type NoteTarget={projectId:string;kind:'note'|'global-note'|'file'|'worktree-file';resourceId:string;worktree?:string}
@@ -694,6 +698,10 @@ export function App() {
   const [pinVisits,setPinVisits]=useState<PinVisits>({})
   const [noteMenu,setNoteMenu]=useState<NoteContext>(null)
   const [staticPreviewMenu,setStaticPreviewMenu]=useState<StaticPreviewContext>(null)
+  const [endedMenu,setEndedMenu]=useState<EndedContext>(null)
+  // Which Projects' `Ended (N)` rows are expanded. Deliberately not stored: the row exists to
+  // keep finished work out of the way, so it starts folded on every load.
+  const [expandedEnded,setExpandedEnded]=useState<Set<string>>(()=>new Set())
   const [tabMenu,setTabMenu]=useState<TabContext>(null)
   const [emptyMenu, setEmptyMenu] = useState<{x:number;y:number} | null>(null)
   const [drawerDisplayMenu,setDrawerDisplayMenu]=useState<{x:number;y:number;surface:'tabs'|'rail';tab?:DrawerTabId}|null>(null)
@@ -3547,18 +3555,18 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   // it, which also keeps that event from reaching the document's dismiss handler —
   // so opening this menu has to close whatever else was open itself.
   const openSortMenu=(x:number,y:number)=>{
-    setContextMenu(null);setProjectMenu(null);setSidebarMenu(null);setNoteMenu(null);setStaticPreviewMenu(null);setTabMenu(null);setEmptyMenu(null);setDrawerDisplayMenu(null);setGroupMenu(null);setMainMenuOpen(false)
+    setContextMenu(null);setProjectMenu(null);setSidebarMenu(null);setNoteMenu(null);setStaticPreviewMenu(null);setEndedMenu(null);setTabMenu(null);setEmptyMenu(null);setDrawerDisplayMenu(null);setGroupMenu(null);setMainMenuOpen(false)
     setSortMenu({x,y})
   }
   const openGroupMenu=(groupId:string,x:number,y:number)=>{
-    setContextMenu(null);setProjectMenu(null);setSidebarMenu(null);setNoteMenu(null);setStaticPreviewMenu(null);setTabMenu(null);setEmptyMenu(null);setDrawerDisplayMenu(null);setSortMenu(null);setRunMenu(null);setMainMenuOpen(false)
+    setContextMenu(null);setProjectMenu(null);setSidebarMenu(null);setNoteMenu(null);setStaticPreviewMenu(null);setEndedMenu(null);setTabMenu(null);setEmptyMenu(null);setDrawerDisplayMenu(null);setSortMenu(null);setRunMenu(null);setMainMenuOpen(false)
     // Each opening starts from "not asked yet", so a confirm armed on one Group cannot
     // be inherited by the next menu the user opens.
     setConfirmGroupDeleteId(null)
     setGroupMenu({groupId,x,y})
   }
   const openDrawerDisplayMenu=(x:number,y:number,surface:'tabs'|'rail',tab?:DrawerTabId)=>{
-    setContextMenu(null);setProjectMenu(null);setSidebarMenu(null);setSortMenu(null);setNoteMenu(null);setStaticPreviewMenu(null);setTabMenu(null);setEmptyMenu(null);setMainMenuOpen(false)
+    setContextMenu(null);setProjectMenu(null);setSidebarMenu(null);setSortMenu(null);setNoteMenu(null);setStaticPreviewMenu(null);setEndedMenu(null);setTabMenu(null);setEmptyMenu(null);setMainMenuOpen(false)
     setDrawerDisplayMenu({x,y,surface,tab})
   }
   const groupIdFor=(project:Project)=>
@@ -3780,6 +3788,10 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     // A filtered tree is missing rows, so the insertion index a drop computes from
     // what is drawn would not be the position the user aimed at.
     if(!sidebarReorderable)return
+    // An ended row sits in the rolled-up list, not at its place in the pane tree, so it has no
+    // position to drag from. Touch still comes through: the hold is what opens its menu.
+    const ended=isEndedSession(session)
+    if(ended&&!mobileWorkspace)return
 
     const list=event.currentTarget.closest<HTMLElement>('.project-group')?.querySelector<HTMLElement>(':scope > .session-list')||null
     const tree=event.currentTarget.closest<HTMLElement>('.project-tree')
@@ -3795,7 +3807,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     // Rows a drop may land on: every session row this Project renders, minus those with no
     // position to hold — a pending terminal is a client-only leaf about to be replaced, and an
     // unpaned session is not in the pane tree the list order is read from.
-    const targetRows=()=>list?Array.from(list.querySelectorAll<HTMLElement>('[data-sidebar-session-id]')).filter(row=>row.dataset.sidebarReorder!=='off'):[]
+    const targetRows=()=>list&&!ended?Array.from(list.querySelectorAll<HTMLElement>('[data-sidebar-session-id]')).filter(row=>row.dataset.sidebarReorder!=='off'):[]
     const clearTarget=()=>{dragSessionTargetRef.current=null;showPointerDropIndicator(null);showDropSlot(null)}
     const preview=(pointer:{clientX:number;clientY:number})=>{
       const bounds=list?.getBoundingClientRect()
@@ -3876,7 +3888,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   // dismiss level, and the single Escape branch in the `mux:command` effect pops one.
 
   useEffect(() => {
-    if (!contextMenu && !projectMenu && !sidebarMenu && !sortMenu && !noteMenu && !staticPreviewMenu && !tabMenu && !emptyMenu && !drawerDisplayMenu && !mainMenuOpen) return
+    if (!contextMenu && !projectMenu && !sidebarMenu && !sortMenu && !noteMenu && !staticPreviewMenu && !endedMenu && !tabMenu && !emptyMenu && !drawerDisplayMenu && !mainMenuOpen) return
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     menuDismissedByPointer.current = false
     const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>('.context-menu button:not(:disabled)')?.focus())
@@ -3906,7 +3918,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       menuDismissedByPointer.current = false
       if (!claimed) previous?.focus()
     }
-  }, [contextMenu, projectMenu, sidebarMenu, sortMenu, noteMenu, staticPreviewMenu, tabMenu, emptyMenu, drawerDisplayMenu, mainMenuOpen])
+  }, [contextMenu, projectMenu, sidebarMenu, sortMenu, noteMenu, staticPreviewMenu, endedMenu, tabMenu, emptyMenu, drawerDisplayMenu, mainMenuOpen])
 
   useEffect(() => {
     if (!confirmKillId) return
@@ -4054,7 +4066,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   }
 
   const openProjectMenuAt=(project:Project,x:number,y:number)=>{
-    setContextMenu(null);setNoteMenu(null);setStaticPreviewMenu(null);setTabMenu(null);setSidebarMenu(null);setRunMenu(null);setGroupMenu(null);setMainMenuOpen(false)
+    setContextMenu(null);setNoteMenu(null);setStaticPreviewMenu(null);setEndedMenu(null);setTabMenu(null);setSidebarMenu(null);setRunMenu(null);setGroupMenu(null);setMainMenuOpen(false)
     setProjectMenu({project,x,y})
   }
 
@@ -4651,7 +4663,12 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     setCollapsedProjects(next)
     localStorage.setItem(COLLAPSED_PROJECTS_KEY,serializeCollapsedProjects(next))
     setSidebarOrder(setAllBucketsCollapsed(sidebarOrder,displayBuckets.map(bucket=>bucket.id),folded))
+    // Folding tidies these too. Unfolding leaves them shut: their resting state is folded, and
+    // "show me my Projects" is not a request for every finished session in them.
+    if(folded)setExpandedEnded(new Set())
   }
+  const toggleEndedExpanded=(id:string)=>setExpandedEnded(current=>toggleCollapsed(current,id))
+  useEffect(()=>setExpandedEnded(current=>pruneExpandedEnded(current,sessions)),[sessions])
 
   // Hiding a project only removes it from the sidebar; its record, notes, and
   // layout stay in the registry. We refuse while live work is attached so a
@@ -4765,7 +4782,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   }
 
   /**
-   * Clear every ended row in one Project off the sidebar at once.
+   * Clear a batch of ended rows off the sidebar at once: one Project's, or every Project's.
    *
    * The single-row remove already skips confirmation, because an ended session has no
    * process to interrupt and no turn left to lose - and that argument does not weaken
@@ -4773,53 +4790,57 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
    * loop: it writes the layout and re-reads the whole fleet once per session, so nine
    * dead rows would be nine layout PATCHes racing each other's revision and nine
    * refreshes, with the sidebar re-sorting under the pointer between each. So the sweep
-   * does what one kill does, once - one optimistic removal, one layout write, one
-   * refresh - with the DELETEs going out together underneath.
+   * does what one kill does, once - one optimistic removal, one layout write per Project
+   * it touched, one refresh - with the DELETEs going out together underneath.
    */
-  const clearEndedSessions = async (targetProjectId: string) => {
-    const ended = clearableEndedSessions(sessions, targetProjectId, pendingKills.current)
-    if (ended.length === 0) return
-    setConfirmKillId(null)
+  const clearEndedSessions = async (batch: readonly Session[]) => {
     setContextMenu(null)
-    const endedIds = new Set(ended.map(session => session.id))
-    const currentLayout = resolveLayout(
-      layoutMap[targetProjectId],
-      projects.find(project => project.id === targetProjectId)?.layout,
-    )
-    const recent = recentFocus(targetProjectId)
-    let nextLayout = currentLayout
-    for (const session of ended) nextLayout = removeLeaf(nextLayout, 'terminal', session.id, recent)
+    setEndedMenu(null)
+    if (batch.length === 0) return
+    setConfirmKillId(null)
+    const batchIds = new Set(batch.map(session => session.id))
+    const projectIds = [...new Set(batch.map(session => session.project_id))]
+    const nextLayouts: Record<string, PaneLayout> = {}
+    for (const id of projectIds) {
+      const recent = recentFocus(id)
+      nextLayouts[id] = batch
+        .filter(session => session.project_id === id)
+        .reduce(
+          (layout, session) => removeLeaf(layout, 'terminal', session.id, recent),
+          resolveLayout(layoutMap[id], projects.find(project => project.id === id)?.layout),
+        )
+    }
     // Focus only has to move when the sweep takes the session holding it, and one
     // `nextActiveAfterKill` answers for the whole batch rather than one call per
     // session: it only returns to a session whose tab is still open, and the layout it
     // reads has every member's leaf out, so none of the batch can succeed another.
-    const focusedOut = activeId && endedIds.has(activeId) ? activeId : null
+    const focusedOut = batch.find(session => session.id === activeId)
     const nextActiveId = focusedOut
       ? nextActiveAfterKill({
-        layout: nextLayout, sessions, killedId: focusedOut,
-        projectId: targetProjectId, activeId, recent,
+        layout: nextLayouts[focusedOut.project_id], sessions, killedId: focusedOut.id,
+        projectId: focusedOut.project_id, activeId, recent: recentFocus(focusedOut.project_id),
       })
       : activeId
-    for (const session of ended) {
+    for (const session of batch) {
       keepFocusHistory(forgetFocusedSession(sessionFocusHistory.current, session.id))
       pendingKills.current[session.id] = {
-        sessionId: session.id, projectId: targetProjectId, startedAt: Date.now(),
+        sessionId: session.id, projectId: session.project_id, startedAt: Date.now(),
       }
     }
-    setSessions(items => items.filter(item => !endedIds.has(item.id)))
-    for (const session of ended) {
+    setSessions(items => items.filter(item => !batchIds.has(item.id)))
+    for (const session of batch) {
       delete startupOrigins.current[session.id]
       delete clientStartupTimingValues.current[session.id]
     }
-    if (activeId && endedIds.has(activeId)) setActiveId(nextActiveId)
-    if (focusedViewId && endedIds.has(focusedViewId)) setFocusedViewId(nextActiveId)
-    if (zoomedId && endedIds.has(zoomedId)) setZoomedId(null)
-    layoutValues.current[targetProjectId] = nextLayout
-    setLayoutMap(current => ({ ...current, [targetProjectId]: nextLayout }))
+    if (focusedOut) setActiveId(nextActiveId)
+    if (focusedViewId && batchIds.has(focusedViewId)) setFocusedViewId(nextActiveId)
+    if (zoomedId && batchIds.has(zoomedId)) setZoomedId(null)
+    Object.assign(layoutValues.current, nextLayouts)
+    setLayoutMap(current => ({ ...current, ...nextLayouts }))
     const removed: Session[] = []
     const failures: string[] = []
     try {
-      await Promise.all(ended.map(async session => {
+      await Promise.all(batch.map(async session => {
         try {
           await deleteSessionOnce(session.id)
           removed.push(session)
@@ -4829,23 +4850,25 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
         }
       }))
     } finally {
-      for (const session of ended) delete pendingKills.current[session.id]
+      for (const session of batch) delete pendingKills.current[session.id]
     }
     // The single kill's rule, applied per session: persist the leaf removal only for the
     // ones the daemon agreed are gone. A failed DELETE keeps its leaf in the written
     // layout, so the refresh below finds that session still there and puts its row back
     // where it was rather than into a pane the layout no longer holds it in.
-    if (removed.length > 0) {
-      let settled = layoutValues.current[targetProjectId] ?? nextLayout
-      for (const session of removed) settled = removeLeaf(settled, 'terminal', session.id, recentFocus(targetProjectId))
-      await updateLayout(targetProjectId, settled)
-    }
+    await Promise.all(projectIds.map(async id => {
+      const gone = removed.filter(session => session.project_id === id)
+      if (gone.length === 0) return
+      let settled = layoutValues.current[id] ?? nextLayouts[id]
+      for (const session of gone) settled = removeLeaf(settled, 'terminal', session.id, recentFocus(id))
+      await updateLayout(id, settled)
+    }))
     // One toast for the batch, naming the first failure. A sweep of nine that loses one
     // is still eight rows cleared, and nine stacked errors would bury which one it was.
     if (failures.length > 0) {
-      setError(failures.length === ended.length
+      setError(failures.length === batch.length
         ? t("App.662ca6185d", { value1: failures[0] })
-        : t("App.b0e7b2f4c8", { value1: removed.length, value2: ended.length, value3: failures[0] }))
+        : t("App.b0e7b2f4c8", { value1: removed.length, value2: batch.length, value3: failures[0] }))
     }
     await refresh()
   }
@@ -5768,14 +5791,22 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
 
   const commandSession = contextMenu?.session || active
   const commandProject = projectMenu?.project || activeProject
-  // Which Project a "clear the ended rows" sweep acts on, and how many rows that is.
-  // The selected session's Project rather than the workspace's: the sidebar draws every
+  // What a "clear the ended rows" sweep would take, here and across the sidebar.
+  // The Project the menu was opened on rather than the workspace's: the sidebar draws every
   // Project's rows at once, so the menu can be opened on a row belonging to a Project that
   // is not the one on screen, and sweeping that other Project would clear rows the operator
   // was not pointing at. Falls back to the workspace's Project for the palette, which has
   // no row under a pointer to read.
-  const clearEndedTarget = commandSession?.project_id || projectId
-  const clearEndedCount = clearableEndedSessions(sessions, clearEndedTarget, pendingKills.current).length
+  const sweep = endedSweep(
+    sessions,
+    endedMenu?.projectId || commandSession?.project_id || projectId,
+    displayProjects.map(project => project.id),
+    pendingKills.current,
+  )
+  // The sessions under an open menu can go without it: another device clears them, or they are
+  // resumed. Its state goes too, or it would go on naming the sweep's Project from nowhere.
+  const endedMenuIsEmpty = !!endedMenu && sweep.project.length === 0
+  useEffect(() => { if (endedMenuIsEmpty) setEndedMenu(null) }, [endedMenuIsEmpty])
   // The focused tab, when it is a file tab holding a previewable document. Derived rather
   // than tracked: the file identity is already encoded in the leaf id, and a second copy of
   // "which file is focused" is one more thing that can disagree with the layout.
@@ -6641,7 +6672,8 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     // session menu's second press shows. No voice phrase, deliberately - ending a process
     // is not something a misheard utterance should be able to do.
     { id: 'session.restartAgent', get label() { return t("App.a2ce9c5e92") }, category: 'session', available: !!commandSession && canOfferRestart(commandSession) && restartingId === null, disabledReason: restartingId ? t("App.65cca861fc") : t("App.27dd980abb"), run: () => commandSession && void restartAgentSession(commandSession) },
-    { id: 'session.clearEnded', get label() { return t("App.c82949aaeb", { value1: clearEndedCount > 1 ? ` (${clearEndedCount})` : '' }) }, category: 'session', available: clearEndedCount > 0, get disabledReason() { return t("App.abfc3bbc54") }, run: () => void clearEndedSessions(clearEndedTarget) },
+    { id: 'session.clearEnded', get label() { return t("App.c82949aaeb", { value1: sweep.project.length > 1 ? ` (${sweep.project.length})` : '' }) }, category: 'session', available: sweep.project.length > 0, get disabledReason() { return t("App.abfc3bbc54") }, run: () => void clearEndedSessions(sweep.project) },
+    { id: 'session.clearEndedEverywhere', get label() { return t("App.clearEndedEverywhere", { value1: sweep.everywhere.length > 1 ? ` (${sweep.everywhere.length})` : '' }) }, category: 'session', available: sweep.everywhere.length > 0, get disabledReason() { return t("App.noEndedAnywhere") }, run: () => void clearEndedSessions(sweep.everywhere) },
     { id: 'session.relaunch', get label() { return t("App.80155dfbee") }, category: 'session', available: !!active && !!active.relaunchable, get disabledReason() { return t("App.c2421b55d4") }, run: () => active && void relaunchSession(active) },
     // Same endpoint, different framing: for a recovered shell this is not
     // "run that task again" but "give me this terminal back", which is the only
@@ -7237,6 +7269,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       setGroupMenu(null)
       setNoteMenu(null)
       setStaticPreviewMenu(null)
+      setEndedMenu(null)
       setTabMenu(null)
       setEmptyMenu(null)
       setDrawerDisplayMenu(null)
@@ -7297,6 +7330,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   useDismissLevel(() => setGroupMenu(null), !!groupMenu, 'group-menu')
   useDismissLevel(() => setNoteMenu(null), !!noteMenu, 'note-menu')
   useDismissLevel(() => setStaticPreviewMenu(null), !!staticPreviewMenu, 'static-preview-menu')
+  useDismissLevel(() => setEndedMenu(null), !!endedMenu, 'ended-menu')
   useDismissLevel(() => setTabMenu(null), !!tabMenu, 'tab-menu')
   useDismissLevel(() => setEmptyMenu(null), !!emptyMenu, 'empty-menu')
   useDismissLevel(() => setDrawerDisplayMenu(null), !!drawerDisplayMenu, 'drawer-display-menu')
@@ -7675,12 +7709,17 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     window.addEventListener('pointercancel', stopResize, { once: true })
   }
 
+  const openEndedMenu=(targetProjectId:string,x:number,y:number)=>{
+    setContextMenu(null);setProjectMenu(null);setSidebarMenu(null);setSortMenu(null);setGroupMenu(null);setNoteMenu(null);setStaticPreviewMenu(null);setTabMenu(null);setEmptyMenu(null);setDrawerDisplayMenu(null);setRunMenu(null);setMainMenuOpen(false)
+    setEndedMenu({projectId:targetProjectId,x,y})
+  }
+
   const openSessionMenu = (session:Session,x:number,y:number,source:NonNullable<ContextState>['source']) => {
     // Context targeting is not workspace activation. Pane-bar menus still focus
     // their own pane; sidebar, desktop-tab, and mobile-tab menus preserve the
     // active Project, active terminal, and focused view.
     if(source==='pane'){setActiveId(session.id);setFocusedViewId(session.id)}
-    setTabMenu(null);setNoteMenu(null)
+    setTabMenu(null);setNoteMenu(null);setEndedMenu(null)
     setContextMenu({session,x,y,source})
   }
 
@@ -8095,7 +8134,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     </div>
   }
   const openStaticPreviewMenu=(preview:Preview,x:number,y:number)=>{
-    setContextMenu(null);setProjectMenu(null);setSidebarMenu(null);setSortMenu(null);setGroupMenu(null);setNoteMenu(null);setTabMenu(null);setEmptyMenu(null);setDrawerDisplayMenu(null);setRunMenu(null);setMainMenuOpen(false)
+    setEndedMenu(null);setContextMenu(null);setProjectMenu(null);setSidebarMenu(null);setSortMenu(null);setGroupMenu(null);setNoteMenu(null);setTabMenu(null);setEmptyMenu(null);setDrawerDisplayMenu(null);setRunMenu(null);setMainMenuOpen(false)
     setStaticPreviewMenu({previewId:preview.id,projectId:preview.project_id,label:previewLabel(preview),x,y})
   }
   const removeStaticPreview=async(preview:Preview)=>{
@@ -8140,8 +8179,9 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   }
   /** `placement` is whether this row's session sits in the Project's pane tree. An unpaned one
    *  is a live session the layout has no leaf for, listed after the tree in creation order — it
-   *  holds no position, so it is not a slot another row can be dropped beside. */
-  const sessionRow=(session:Session,placement:'paned'|'unpaned'='paned')=>{
+   *  holds no position, so it is not a slot another row can be dropped beside. An ended one is
+   *  drawn under the rolled-up row rather than at its leaf, so it is not a slot either. */
+  const sessionRow=(session:Session,placement:'paned'|'unpaned'|'ended'='paned')=>{
     const spawnedPreviews=Object.values(previews).filter(item=>item.session_id===session.id&&item.listed!==false)
     // The phone renders identity only unless parity is enabled: its rows are
     // narrower than any of these tokens are useful in, and a row that truncates
@@ -8163,20 +8203,69 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       {!session.pending && <span class="row-actions" onPointerDown={event=>event.stopPropagation()} onClick={event => event.stopPropagation()}><button class={confirmKillId === session.id ? 'confirming' : ''} title={confirmKillId === session.id ? (isEndedSession(session) ? t("App.10764ef5d0") : t("App.1284a7d280")) : (isEndedSession(session) ? t("App.5a2641ec88") : t("App.ee72959b9b"))} onClick={() => runNamedCommand(`session.requestKill(${session.id})`)}>{confirmKillId === session.id ? '✓' : '×'}</button></span>}
     </button>{spawnedPreviews.map(preview=>sidebarPreviewRow(preview,session))}</div>
   }
+  /** Sessions the rolled-up `Ended (N)` row stands for, which the pane-tree walk therefore
+   *  leaves out. The layout still holds their leaves: that is what keeps their tabs open and
+   *  puts a resumed session back in the place it had. */
+  const rolledUpIds=new Set(sessions.filter(session=>!session.pending&&isEndedSession(session)).map(session=>session.id))
+  const drawnInTree=(id:string)=>sessionPassesFilter(id)&&!rolledUpIds.has(id)
+  /**
+   * One row for everything in a Project that has stopped running, at any count.
+   *
+   * Only the arrow expands it. The row sits where a thumb lands when scrolling, and its body
+   * is also the hold target for its menu, so a tap anywhere opening it would mostly be an
+   * accident - and unlike a session row, the body has nothing of its own to open.
+   *
+   * A folded row answers for what it hides: it takes the selection highlight while the pane
+   * on screen belongs to one of its sessions, and marks a crash, since an ending nobody asked
+   * for is the one a person has to notice. While the sidebar is filtered it draws open over
+   * just the matches, as every other fold does, and the arrow gives way to its spacer.
+   */
+  const endedRollup=(project:Project)=>{
+    const all=endedSessionsFor(sessions,project.id)
+    const drawn=all.filter(session=>sessionPassesFilter(session.id))
+    if(!drawn.length)return null
+    const open=!!sidebarFilter||expandedEnded.has(project.id)
+    const crashed=all.filter(session=>session.state==='crashed').length
+    const toggleLabel=open?t("App.endedRollupHide", { name: project.name }):t("App.endedRollupShow", { count: all.length, name: project.name })
+    return <div class="ended-rollup" data-ended-project-id={project.id}>
+      <div class={`ended-rollup-row ${!open&&all.some(session=>session.id===activeId)?'active':''}`}
+        onPointerDown={event=>{if(mobileWorkspace)beginLongPress(event,(x,y)=>openEndedMenu(project.id,x,y))}}
+        onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerMove={moveLongPress}
+        onContextMenu={event=>{event.preventDefault();event.stopPropagation();if(!mobileWorkspace)openEndedMenu(project.id,event.clientX,event.clientY)}}>
+        {sidebarFilter
+          ? <span class="ended-rollup-toggle" aria-hidden="true"/>
+          : <button type="button" class="ended-rollup-toggle" aria-expanded={open} aria-label={toggleLabel} title={toggleLabel} onClick={event=>{event.stopPropagation();toggleEndedExpanded(project.id)}}>{open ? '▾' : '▸'}</button>}
+        <span class="ended-rollup-label">{t("App.endedRollup", { count: all.length })}</span>
+        {crashed>0 && <span class="ended-rollup-crashed" role="img" aria-label={t("App.endedRollupCrashed", { count: crashed })} title={t("App.endedRollupCrashed", { count: crashed })}/>}
+      </div>
+      {open && <div class="ended-rollup-list">{drawn.map(session=>sessionRow(session,'ended'))}</div>}
+    </div>
+  }
+  /**
+   * The bulk removals, shared by the rolled-up row's menu and an ended session's own.
+   *
+   * `minimum` is the count below which "in this project" is not offered: beside a session's
+   * own Remove row, a batch of one is that row word for word. The wider sweep appears only
+   * when another Project in the sidebar has ended sessions too.
+   */
+  const endedSweepRows=(minimum:1|2)=><>
+    {sweep.project.length>=minimum && <button class="menu-row danger" onClick={()=>runNamedCommand('session.clearEnded')}><span class="menu-row-icon" aria-hidden="true"><TrashSweepIcon/></span><span class="menu-row-label">{t("App.removeEndedHere", { count: sweep.project.length })}</span></button>}
+    {sweep.reachesOthers && <button class="menu-row danger" onClick={()=>runNamedCommand('session.clearEndedEverywhere')}><span class="menu-row-icon" aria-hidden="true"><TrashEverywhereIcon/></span><span class="menu-row-label">{t("App.removeEndedEverywhere", { count: sweep.everywhere.length, projects: sweep.projectCount })}</span></button>}
+  </>
   /** Terminals under `node` that the sidebar is still drawing. The pane tree's own
    *  pruning rule and the typed filter's are the same question asked twice, so they
    *  are one count: a branch with none left is not a branch, and a cluster down to
    *  one stops drawing itself as a cluster. Without the filter half, a split whose
    *  other side was filtered out would draw an empty branch beside the match. */
   const drawnTerminals=(node:PaneNode|PaneLeaf):number=>{
-    if(node.type==='leaf')return node.kind==='terminal'&&sessionPassesFilter(node.id)?1:0
+    if(node.type==='leaf')return node.kind==='terminal'&&drawnInTree(node.id)?1:0
     const children=node.type==='stack'?node.children:[node.first,node.second]
     return children.reduce((total,child)=>total+drawnTerminals(child),0)
   }
   const sidebarNode=(node:PaneNode|PaneLeaf|null|undefined):ComponentChildren=>{
     if(!node)return null
     if(node.type==='leaf'){
-      if(node.kind!=='terminal'||!sessionPassesFilter(node.id))return null
+      if(node.kind!=='terminal'||!drawnInTree(node.id))return null
       const session=sessions.find(item=>item.id===node.id)
       return session?sessionRow(session):null
     }
@@ -8457,7 +8546,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       .sort((a,b)=>a.created_at-b.created_at||a.id.localeCompare(b.id))
     const projectLayout=resolveLayout(layoutMap[project.id],project.layout)
     const projectPaneIds=terminalIds(projectLayout)
-    const unpanedChildren=children.filter(session=>!projectPaneIds.includes(session.id)&&sessionPassesFilter(session.id))
+    const unpanedChildren=children.filter(session=>!projectPaneIds.includes(session.id)&&drawnInTree(session.id))
     const dropClass=dragProject?.overId===project.id&&dragProject.side?t("App.53c2b1f20b", { value1: dragProject.side }):''
     // A fold is a resting-state preference, and a filter that left a match hidden behind
     // one would be answering "where is X" with silence — so while filtering, a Project
@@ -8475,6 +8564,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       {!collapsed && <div class="session-list">
         {sidebarNode(projectLayout.root)}
         {unpanedChildren.map(session=>sessionRow(session,'unpaned'))}
+        {endedRollup(project)}
         {staticPreviewsFor(project.id).map(preview=>sidebarStaticPreviewRow(preview,project))}
       </div>}
     </section>
@@ -9161,7 +9251,7 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
           and a menu that offers the same act twice makes both rows worth reading to find
           out they are the same. Beneath the single remove rather than above it: the
           specific thing the menu was opened on comes first, the bulk act second. */}
-      {isEndedSession(contextMenu.session)&&!isInactiveSession(contextMenu.session)&&clearEndedCount>1 && <button class="menu-row danger" onClick={() => runNamedCommand('session.clearEnded')}><span class="menu-row-icon" aria-hidden="true"><TrashSweepIcon/></span><span class="menu-row-label">{rich("App.35292d12aa", { clearEndedCount: clearEndedCount })}</span></button>}
+      {isEndedSession(contextMenu.session) && endedSweepRows(2)}
     </div>}
 
     {projectMenu && <div ref={el=>fitMenuInViewport(el)} class="context-menu" role="menu" aria-label={t("App.7b40fabecd", { name: projectMenu.project.name })} style={{ left: clampContextMenuLeft(projectMenu.x, innerWidth), top: Math.max(4, Math.min(projectMenu.y, innerHeight - 320)) }}>
@@ -9332,6 +9422,13 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
         setStaticPreviewMenu(null)
         if(target)void removeStaticPreview(target)
       }}>{t("App.7d8ab36821")}</button>
+    </div>}
+
+    {/* The rolled-up row's menu. Titled with the Project because every Project draws a row
+        reading the same words, and this one is about to remove things. */}
+    {endedMenu && sweep.project.length>0 && <div ref={el=>fitMenuInViewport(el)} class="context-menu" role="menu" aria-label={t("App.endedMenuLabel", { name: projects.find(project=>project.id===endedMenu.projectId)?.name||'' })} style={{left:clampContextMenuLeft(endedMenu.x,innerWidth),top:Math.max(4,Math.min(endedMenu.y,innerHeight-120))}}>
+      <div class="context-title"><strong>{projects.find(project=>project.id===endedMenu.projectId)?.name}</strong><small>{t("App.endedRollup", { count: sweep.project.length })}</small></div>
+      {endedSweepRows(1)}
     </div>}
 
     {tabMenu && <div ref={el=>fitMenuInViewport(el)} class="context-menu tab-context-menu" role="menu" aria-label={t("App.a0ca3d6d52", { label: tabMenu.label })} style={{left:clampContextMenuLeft(tabMenu.x,innerWidth),top:Math.max(4,Math.min(tabMenu.y,innerHeight-300))}}>

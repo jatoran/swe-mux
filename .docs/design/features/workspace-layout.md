@@ -90,7 +90,7 @@ PaneLeaf = terminal | note | preview | history | queue
 - Ended sessions are deliberately left out of that join. A pane is *kept* for a session that ended
   in one (above), never minted for one nobody ever opened: a Project's archive of finished
   daemon runs would otherwise spend the 64-leaf budget at boot on sessions with nothing running.
-  They stay listed after the tree and a tap still opens them.
+  They stay listed in the Project's rolled-up `Ended (N)` row (`ui.md`) and a tap on one still opens it.
 - The join is a write nobody asked for, which constrains it twice. It is persisted quietly, so a
   revision race lost to another device reports nothing - each device computes the same join from
   the same fleet, the first PATCH wins, and the loser's refresh finds the leaf already there and

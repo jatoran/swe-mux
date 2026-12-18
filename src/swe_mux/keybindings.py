@@ -142,6 +142,11 @@ KEYBINDING_COMMANDS: tuple[tuple[str, str, str], ...] = (
     ("session.kill", ui_message("keybinding.command.session.kill"), "session"),
     ("session.killImmediate", ui_message("keybinding.command.session.killImmediate"), "session"),
     ("session.clearEnded", ui_message("keybinding.command.session.clearEnded"), "session"),
+    (
+        "session.clearEndedEverywhere",
+        ui_message("keybinding.command.session.clearEndedEverywhere"),
+        "session",
+    ),
     ("session.pinAttention", ui_message("keybinding.command.session.pinAttention"), "session"),
     ("session.standDown", ui_message("keybinding.command.session.standDown"), "session"),
     (

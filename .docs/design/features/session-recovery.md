@@ -168,8 +168,9 @@ Per session, under `<data_dir>/recovery/<session_id>/`:
   A daemon failure inside the stop window leaves enough desired-state evidence for startup to finish the stop instead of adopting the resource as active.
 - An inactive row restores as `state="exited"`, `cold=false`, and a prepared but unspawned PTY host.
   It starts no fanout, ticker, observer, detector, or delivery work.
-- Inactive rows are excluded from closed-row retention, the cold-session count ceiling, and bulk ended-session removal.
+- Inactive rows are excluded from closed-row retention and the cold-session count ceiling.
   Only resume, explicit dismissal, or removal of the owning Project discards one.
+  A bulk removal from the sidebar is an explicit dismissal of everything it counts, inactive rows included (`ui.md`).
 - `POST /api/sessions/{id}/resume` creates and proves a replacement before changing layout identity.
   The route accepts an inactive session or any retained ended agent.
   Agents resume the provider conversation through `session_resume.resume_run`; inactive shells replay the recorded launch contract.

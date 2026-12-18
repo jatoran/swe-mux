@@ -471,6 +471,18 @@ export const TrashSweepIcon = () => <svg {...stroke}>
   <line x1="21" y1="10.5" x2="21" y2="15.5" />
 </svg>
 
+/** The bin beside a column of list headings: clear the ended rows of *every* Project in the
+ *  sidebar. Its neighbour in the menu is `TrashSweepIcon`, which stays inside one Project,
+ *  and the two marks have to differ for the same reason those two labels do. */
+export const TrashEverywhereIcon = () => <svg {...stroke}>
+  <path d="M2.5 8h12" />
+  <path d="M6.5 8V6.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V8" />
+  <path d="M4.5 8v10a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V8" />
+  <line x1="17" y1="8" x2="22" y2="8" />
+  <line x1="17" y1="13.5" x2="22" y2="13.5" />
+  <line x1="17" y1="19" x2="22" y2="19" />
+</svg>
+
 /** An eye struck through: still registered, just not drawn in the sidebar. Deliberately not
  *  the bin — hiding a Project loses nothing, and a mark that suggested otherwise would make
  *  the safe act look like the destructive one directly below it. */

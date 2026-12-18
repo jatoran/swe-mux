@@ -15,7 +15,7 @@ Index: `../packages.md`.
 - `sessionSnapshots.ts` is the pure REST/PTY merge contract.
   It rejects stale same-generation revisions while preserving enriched title and readiness fields across raw PTY updates.
 - `sessionKills.ts` owns optimistic removal: tombstones, TTL, `nextActiveAfterKill`, and
-  `clearableEndedSessions` (which ended rows a Project-wide sweep takes).
+  `clearableEndedSessions` (which ended rows a sweep takes from one Project; `endedSessions.ts` joins those across Projects).
 - `sessionFocusHistory.ts` owns the bounded per-Project most-recently-focused list that every close consults, stored per device so a reload does not empty it.
   It is fed from the settled active session rather than from `setActiveId`'s many call sites (`../workspace-state.md`, "Where focus lands").
 

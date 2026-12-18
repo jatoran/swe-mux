@@ -30,6 +30,12 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Changed
 
+- **Ended sessions take up one row per Project.**
+  Sessions that have ended, crashed or been stood down are now gathered under an `Ended (3)` row below the live ones; its arrow opens the list, and a red mark means one of them crashed.
+  Right-click the row, or hold it on a phone, to remove them all, in that Project or in every Project at once.
+  Remove all now includes stood-down sessions, which it used to leave behind.
+- **Next and previous session skip ended ones.**
+  Spoken session numbers count the live sessions first.
 - **Schedule rows are easier to read.**
   Each says when it runs in words, such as “Weekdays 8:45 AM, 4:45 PM”, instead of the cron expression, and a long name wraps to a second line.
 

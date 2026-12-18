@@ -1218,1385 +1218,1385 @@
   "App.7188d2eb08": [
     {
       "file": "src/App.tsx",
-      "line": 343
+      "line": 344
     }
   ],
   "App.543c9dcf18": [
     {
       "file": "src/App.tsx",
-      "line": 344,
+      "line": 345,
       "values": "{ value1: name }"
     }
   ],
   "App.38fd4b19df": [
     {
       "file": "src/App.tsx",
-      "line": 345,
+      "line": 346,
       "values": "{ value1: (entry.request.submit) ? 'yes' : 'no', value2: name }"
     }
   ],
   "App.4f17694943": [
     {
       "file": "src/App.tsx",
-      "line": 382,
+      "line": 383,
       "values": "{ value1: voiceModeLabel(mode) }"
     }
   ],
   "App.d7c066cfd3": [
     {
       "file": "src/App.tsx",
-      "line": 383
+      "line": 384
     }
   ],
   "App.5af96e42dd": [
     {
       "file": "src/App.tsx",
-      "line": 383
+      "line": 384
     }
   ],
   "App.ce635c4eab": [
     {
       "file": "src/App.tsx",
-      "line": 394
+      "line": 395
     }
   ],
   "App.038080174c": [
     {
       "file": "src/App.tsx",
-      "line": 417
+      "line": 418
     }
   ],
   "App.abe842698c": [
     {
       "file": "src/App.tsx",
-      "line": 417
+      "line": 418
     }
   ],
   "App.0edd0d6d9a": [
     {
       "file": "src/App.tsx",
-      "line": 417
+      "line": 418
     }
   ],
   "App.7e829efc18": [
     {
       "file": "src/App.tsx",
-      "line": 417
+      "line": 418
     }
   ],
   "App.849f7c9681": [
     {
       "file": "src/App.tsx",
-      "line": 597
+      "line": 601
     }
   ],
   "App.7c45eeb78b": [
     {
       "file": "src/App.tsx",
-      "line": 597
+      "line": 601
     }
   ],
   "App.a806626bc9": [
     {
       "file": "src/App.tsx",
-      "line": 1097,
+      "line": 1105,
       "values": "{ value1: cause instanceof Error?cause.message:String(cause) }"
     }
   ],
   "App.e564b4081d": [
     {
       "file": "src/App.tsx",
-      "line": 1146
+      "line": 1154
     }
   ],
   "App.baaf53622a": [
     {
       "file": "src/App.tsx",
-      "line": 1146
+      "line": 1154
     }
   ],
   "App.131ba9631b": [
     {
       "file": "src/App.tsx",
-      "line": 1153
+      "line": 1161
     }
   ],
   "App.76c16ab614": [
     {
       "file": "src/App.tsx",
-      "line": 1237
+      "line": 1245
     }
   ],
   "App.38a711e864": [
     {
       "file": "src/App.tsx",
-      "line": 1266,
+      "line": 1274,
       "values": "{ value1: cause instanceof Error?cause.message:String(cause) }"
     }
   ],
   "App.9c339744a7": [
     {
       "file": "src/App.tsx",
-      "line": 1360,
+      "line": 1368,
       "values": "{ value1: target.edge }"
     }
   ],
   "App.5edd1832df": [
     {
       "file": "src/App.tsx",
-      "line": 1360
+      "line": 1368
     }
   ],
   "App.d6ce14cd29": [
     {
       "file": "src/App.tsx",
-      "line": 1733,
+      "line": 1741,
       "values": "{ value1: Math.round(stallMs/1000) }"
     }
   ],
   "App.8b99d2711a": [
     {
       "file": "src/App.tsx",
-      "line": 1882
+      "line": 1890
     }
   ],
   "App.784bc02183": [
     {
       "file": "src/App.tsx",
-      "line": 2172,
+      "line": 2180,
       "values": "{ value1: cause instanceof Error?cause.message:String(cause) }"
     }
   ],
   "App.0aeb3e93ed": [
     {
       "file": "src/App.tsx",
-      "line": 2187,
+      "line": 2195,
       "values": "{ value1: cause instanceof Error?cause.message:String(cause) }"
     }
   ],
   "App.cd3cc7413b": [
     {
       "file": "src/App.tsx",
-      "line": 2204,
+      "line": 2212,
       "values": "{ value1: cause instanceof Error?cause.message:String(cause) }"
     }
   ],
   "App.3cd5cab42a": [
     {
       "file": "src/App.tsx",
-      "line": 2366,
+      "line": 2374,
       "values": "{ value1: Math.round(next*100), value2: limit }"
     }
   ],
   "App.b24d6d3373": [
     {
       "file": "src/App.tsx",
-      "line": 2708
+      "line": 2716
     },
     {
       "file": "src/App.tsx",
-      "line": 2717
+      "line": 2725
     }
   ],
   "App.5d28a90f44": [
     {
       "file": "src/App.tsx",
-      "line": 2717
+      "line": 2725
     }
   ],
   "App.5e97c4da06": [
     {
       "file": "src/App.tsx",
-      "line": 3023,
+      "line": 3031,
       "values": "{ value1: sessionName(session) }"
     }
   ],
   "App.df72595244": [
     {
       "file": "src/App.tsx",
-      "line": 3038
+      "line": 3046
     }
   ],
   "App.7eeb7d0093": [
     {
       "file": "src/App.tsx",
-      "line": 3097
+      "line": 3105
     }
   ],
   "App.5b070c8309": [
     {
       "file": "src/App.tsx",
-      "line": 3118,
+      "line": 3126,
       "values": "{ value1: (verdict==='confirm') ? 'yes' : 'no', value2: cause instanceof Error?cause.message:String(cause) }"
     }
   ],
   "App.35065fba95": [
     {
       "file": "src/App.tsx",
-      "line": 3135,
+      "line": 3143,
       "values": "{ value1: quoted }"
     }
   ],
   "App.f06a36e1a4": [
     {
       "file": "src/App.tsx",
-      "line": 3135,
+      "line": 3143,
       "values": "{ value1: quoted }"
     }
   ],
   "App.b7c171f991": [
     {
       "file": "src/App.tsx",
-      "line": 3170
+      "line": 3178
     }
   ],
   "App.3a1fcec77c": [
     {
       "file": "src/App.tsx",
-      "line": 3174
+      "line": 3182
     }
   ],
   "App.24f5b675a1": [
     {
       "file": "src/App.tsx",
-      "line": 3177
+      "line": 3185
     }
   ],
   "App.16900f3f2c": [
     {
       "file": "src/App.tsx",
-      "line": 3194,
+      "line": 3202,
       "values": "{ value1: typeof spawned==='object'?spawned.name:'a session' }"
     }
   ],
   "App.632474a6a5": [
     {
       "file": "src/App.tsx",
-      "line": 3195
+      "line": 3203
     }
   ],
   "App.3e89b70a31": [
     {
       "file": "src/App.tsx",
-      "line": 3197
+      "line": 3205
     }
   ],
   "App.f7d4faff20": [
     {
       "file": "src/App.tsx",
-      "line": 3209
+      "line": 3217
     }
   ],
   "App.3d48c8d059": [
     {
       "file": "src/App.tsx",
-      "line": 3229,
+      "line": 3237,
       "values": "{ value1: plan.command.label }"
     }
   ],
   "App.020cb7199e": [
     {
       "file": "src/App.tsx",
-      "line": 3229,
+      "line": 3237,
       "values": "{ value1: plan.command.label }"
     }
   ],
   "App.e990a63d08": [
     {
       "file": "src/App.tsx",
-      "line": 3232
+      "line": 3240
     }
   ],
   "App.052ac8a505": [
     {
       "file": "src/App.tsx",
-      "line": 3248,
+      "line": 3256,
       "values": "{ list: list }"
     }
   ],
   "App.09685c468b": [
     {
       "file": "src/App.tsx",
-      "line": 3250,
+      "line": 3258,
       "values": "{ value1: spoken, value2: voiceStatus?.wake_words?.[0]||'Mux' }"
     }
   ],
   "App.95e114ff26": [
     {
       "file": "src/App.tsx",
-      "line": 3257,
+      "line": 3265,
       "values": "{ value1: command.label }"
     }
   ],
   "App.be90f3b6c7": [
     {
       "file": "src/App.tsx",
-      "line": 3258,
+      "line": 3266,
       "values": "{ label: command.label }"
     }
   ],
   "App.58b2331aaf": [
     {
       "file": "src/App.tsx",
-      "line": 3518
+      "line": 3526
     }
   ],
   "App.02134711ec": [
     {
       "file": "src/App.tsx",
-      "line": 3520
+      "line": 3528
     }
   ],
   "App.f25de257eb": [
     {
       "file": "src/App.tsx",
-      "line": 3940
+      "line": 3952
     }
   ],
   "App.7cdf324bdf": [
     {
       "file": "src/App.tsx",
-      "line": 4034
+      "line": 4046
     }
   ],
   "App.00884c9078": [
     {
       "file": "src/App.tsx",
-      "line": 4145
+      "line": 4157
     }
   ],
   "App.8e92ce9da8": [
     {
       "file": "src/App.tsx",
-      "line": 4157,
+      "line": 4169,
       "values": "{ value1: backend==='shell'?'shell':backend }"
     }
   ],
   "App.6429283d66": [
     {
       "file": "src/App.tsx",
-      "line": 4158
+      "line": 4170
     }
   ],
   "App.72c1dfa20c": [
     {
       "file": "src/App.tsx",
-      "line": 4159,
+      "line": 4171,
       "values": "{ branch: draft.branch, path: draft.path }"
     }
   ],
   "App.22c7c45e25": [
     {
       "file": "src/App.tsx",
-      "line": 4191
+      "line": 4203
     }
   ],
   "App.9c52cdc307": [
     {
       "file": "src/App.tsx",
-      "line": 4192,
+      "line": 4204,
       "values": "{ value1: backend==='shell'?t(\"App.e7d1ea9caf\"):backend }"
     }
   ],
   "App.e7d1ea9caf": [
     {
       "file": "src/App.tsx",
-      "line": 4192
+      "line": 4204
     }
   ],
   "App.d476af89a4": [
     {
       "file": "src/App.tsx",
-      "line": 4203,
+      "line": 4215,
       "values": "{ value1: result.setup?.error||result.setup?.exit_code||result.setup?.status }"
     }
   ],
   "App.a8d6865f96": [
     {
       "file": "src/App.tsx",
-      "line": 4204,
+      "line": 4216,
       "values": "{ value1: result.error||t(\"App.3e4443e522\"), setupDetail: setupDetail }"
     }
   ],
   "App.3e4443e522": [
     {
       "file": "src/App.tsx",
-      "line": 4204
+      "line": 4216
     }
   ],
   "App.2e2da4b693": [
     {
       "file": "src/App.tsx",
-      "line": 4237,
+      "line": 4249,
       "values": "{ value1: result.setup.exit_code }"
     }
   ],
   "App.cb372c7abb": [
     {
       "file": "src/App.tsx",
-      "line": 4238,
+      "line": 4250,
       "values": "{ detail: detail }"
     }
   ],
   "App.5fea531cd0": [
     {
       "file": "src/App.tsx",
-      "line": 4243,
+      "line": 4255,
       "values": "{ path: path, value2: cause instanceof Error?cause.message:String(cause) }"
     }
   ],
   "App.023f3405cf": [
     {
       "file": "src/App.tsx",
-      "line": 4294
+      "line": 4306
     }
   ],
   "App.b353e1ea37": [
     {
       "file": "src/App.tsx",
-      "line": 4303
+      "line": 4315
     }
   ],
   "App.bdd9db1e0f": [
     {
       "file": "src/App.tsx",
-      "line": 4358
+      "line": 4370
     }
   ],
   "App.65d9c16aaa": [
     {
       "file": "src/App.tsx",
-      "line": 4753,
+      "line": 4770,
       "values": "{ value1: sessionName(session), reason: reason }"
     }
   ],
   "App.662ca6185d": [
     {
       "file": "src/App.tsx",
-      "line": 4847,
+      "line": 4870,
       "values": "{ value1: failures[0] }"
     }
   ],
   "App.b0e7b2f4c8": [
     {
       "file": "src/App.tsx",
-      "line": 4848,
-      "values": "{ value1: removed.length, value2: ended.length, value3: failures[0] }"
+      "line": 4871,
+      "values": "{ value1: removed.length, value2: batch.length, value3: failures[0] }"
     }
   ],
   "App.c4e5c07e2a": [
     {
       "file": "src/App.tsx",
-      "line": 4927
+      "line": 4950
     }
   ],
   "App.3e16bd9753": [
     {
       "file": "src/App.tsx",
-      "line": 4946
+      "line": 4969
     },
     {
       "file": "src/App.tsx",
-      "line": 4966
+      "line": 4989
     },
     {
       "file": "src/App.tsx",
-      "line": 4973
+      "line": 4996
     },
     {
       "file": "src/App.tsx",
-      "line": 5010
+      "line": 5033
     }
   ],
   "App.aceefd2f43": [
     {
       "file": "src/App.tsx",
-      "line": 5003
+      "line": 5026
     }
   ],
   "App.f44522ce71": [
     {
       "file": "src/App.tsx",
-      "line": 5052,
+      "line": 5075,
       "values": "{ value1: (autoStatus?.paused) ? 'yes' : 'no', value2: cause instanceof Error?cause.message:String(cause) }"
     }
   ],
   "sessionLinks.openedInDesktop": [
     {
       "file": "src/App.tsx",
-      "line": 5174
+      "line": 5197
     }
   ],
   "App.836e513647": [
     {
       "file": "src/App.tsx",
-      "line": 5289
+      "line": 5312
     }
   ],
   "App.9cdb02011f": [
     {
       "file": "src/App.tsx",
-      "line": 5339
+      "line": 5362
     }
   ],
   "App.8143cf4f8d": [
     {
       "file": "src/App.tsx",
-      "line": 5365,
+      "line": 5388,
       "values": "{ label: label, id: option.id }"
     },
     {
       "file": "src/App.tsx",
-      "line": 5365,
+      "line": 5388,
       "values": "{ label: label, id: option.id }"
     }
   ],
   "App.38ae6c537e": [
     {
       "file": "src/App.tsx",
-      "line": 5393
+      "line": 5416
     }
   ],
   "App.6d0b5788c0": [
     {
       "file": "src/App.tsx",
-      "line": 5416
+      "line": 5439
     }
   ],
   "App.d208f87250": [
     {
       "file": "src/App.tsx",
-      "line": 5431
+      "line": 5454
     }
   ],
   "App.0b6f75000f": [
     {
       "file": "src/App.tsx",
-      "line": 5432,
+      "line": 5455,
       "values": "{ value1: harnessDisplayName(entry.backend) }"
     }
   ],
   "App.59e78640f3": [
     {
       "file": "src/App.tsx",
-      "line": 5496
+      "line": 5519
     }
   ],
   "App.43a86875db": [
     {
       "file": "src/App.tsx",
-      "line": 5648,
+      "line": 5671,
       "values": "{ value1: cause instanceof Error ? cause.message : String(cause) }"
     }
   ],
   "App.pushScopeNoEnabledDevice": [
     {
       "file": "src/App.tsx",
-      "line": 5687
+      "line": 5710
     }
   ],
   "App.pushScopeNoSubscribedDevice": [
     {
       "file": "src/App.tsx",
-      "line": 5687
+      "line": 5710
     }
   ],
   "App.pushScopeSessionOn": [
     {
       "file": "src/App.tsx",
-      "line": 5708
+      "line": 5731
     }
   ],
   "App.pushScopeSessionOff": [
     {
       "file": "src/App.tsx",
-      "line": 5709
+      "line": 5732
     }
   ],
   "App.pushScopeInheritedProjectOn": [
     {
       "file": "src/App.tsx",
-      "line": 5710
+      "line": 5733
     }
   ],
   "App.pushScopeInheritedProjectOff": [
     {
       "file": "src/App.tsx",
-      "line": 5711
+      "line": 5734
     }
   ],
   "App.pushScopeSessionUnselected": [
     {
       "file": "src/App.tsx",
-      "line": 5712
+      "line": 5735
     }
   ],
   "App.pushScopeSessionAll": [
     {
       "file": "src/App.tsx",
-      "line": 5713
+      "line": 5736
     }
   ],
   "App.pushScopeProjectOn": [
     {
       "file": "src/App.tsx",
-      "line": 5718
+      "line": 5741
     }
   ],
   "App.pushScopeProjectOff": [
     {
       "file": "src/App.tsx",
-      "line": 5719
+      "line": 5742
     }
   ],
   "App.pushScopeProjectUnselected": [
     {
       "file": "src/App.tsx",
-      "line": 5720
+      "line": 5743
     }
   ],
   "App.pushScopeProjectAll": [
     {
       "file": "src/App.tsx",
-      "line": 5721
+      "line": 5744
     }
   ],
   "App.6a0fbbcad5": [
     {
       "file": "src/App.tsx",
-      "line": 5794,
+      "line": 5825,
       "values": "{ value1: sessionName(owner) }"
     }
   ],
   "App.3b2fe03e36": [
     {
       "file": "src/App.tsx",
-      "line": 5794
+      "line": 5825
     }
   ],
   "App.1ba070c779": [
     {
       "file": "src/App.tsx",
-      "line": 5800,
+      "line": 5831,
       "values": "{ value1: sessionName(owner) }"
     }
   ],
   "App.fd53359946": [
     {
       "file": "src/App.tsx",
-      "line": 5800
+      "line": 5831
     }
   ],
   "App.0e76960093": [
     {
       "file": "src/App.tsx",
-      "line": 5806
+      "line": 5837
     },
     {
       "file": "src/App.tsx",
-      "line": 8281
+      "line": 8370
     }
   ],
   "App.86dcae960d": [
     {
       "file": "src/App.tsx",
-      "line": 5905
+      "line": 5936
     }
   ],
   "App.55a5599320": [
     {
       "file": "src/App.tsx",
-      "line": 5908
+      "line": 5939
     }
   ],
   "App.fb323efd3a": [
     {
       "file": "src/App.tsx",
-      "line": 5924
+      "line": 5955
     }
   ],
   "App.177bfb9106": [
     {
       "file": "src/App.tsx",
-      "line": 5989
+      "line": 6020
     },
     {
       "file": "src/App.tsx",
-      "line": 5992
+      "line": 6023
     }
   ],
   "App.8a9ec370b4": [
     {
       "file": "src/App.tsx",
-      "line": 6020,
+      "line": 6051,
       "values": "{ value1: drawerTab(drawerTabId).label, value2: edge }"
     }
   ],
   "App.7bdafa4481": [
     {
       "file": "src/App.tsx",
-      "line": 6084
+      "line": 6115
     }
   ],
   "App.01f7553840": [
     {
       "file": "src/App.tsx",
-      "line": 6089
+      "line": 6120
     }
   ],
   "App.b98ceb040e": [
     {
       "file": "src/App.tsx",
-      "line": 6092
+      "line": 6123
     }
   ],
   "App.dc28856282": [
     {
       "file": "src/App.tsx",
-      "line": 6097,
+      "line": 6128,
       "values": "{ name: project.name, length: projectSessions.length, value3: (projectSessions.length===1) ? 'yes' : 'no', normalized: normalized }"
     }
   ],
   "App.caf4f57d4c": [
     {
       "file": "src/App.tsx",
-      "line": 6099,
+      "line": 6130,
       "values": "{ reference: reference }"
     }
   ],
   "App.79d4b25b8c": [
     {
       "file": "src/App.tsx",
-      "line": 6105
+      "line": 6136
     },
     {
       "file": "src/App.tsx",
-      "line": 6122
+      "line": 6153
     }
   ],
   "App.e29d3709fe": [
     {
       "file": "src/App.tsx",
-      "line": 6108
+      "line": 6139
     }
   ],
   "App.633dbbc895": [
     {
       "file": "src/App.tsx",
-      "line": 6112,
+      "line": 6143,
       "values": "{ normalized: normalized, length: displayProjects.length }"
     }
   ],
   "App.2ccc0cbc94": [
     {
       "file": "src/App.tsx",
-      "line": 6114,
+      "line": 6145,
       "values": "{ reference: reference }"
     }
   ],
   "App.7b78a55ee9": [
     {
       "file": "src/App.tsx",
-      "line": 6117
+      "line": 6148
     }
   ],
   "App.84e3eb92c7": [
     {
       "file": "src/App.tsx",
-      "line": 6117
+      "line": 6148
     }
   ],
   "App.6fce368718": [
     {
       "file": "src/App.tsx",
-      "line": 6118
+      "line": 6149
     }
   ],
   "App.d292012eb3": [
     {
       "file": "src/App.tsx",
-      "line": 6118
+      "line": 6149
     }
   ],
   "App.573a80fdf0": [
     {
       "file": "src/App.tsx",
-      "line": 6134,
+      "line": 6165,
       "values": "{ message: message, detail: page.detail }"
     },
     {
       "file": "src/App.tsx",
-      "line": 6140,
+      "line": 6171,
       "values": "{ message: message, detail: page.detail }"
     }
   ],
   "App.f2cfa066ff": [
     {
       "file": "src/App.tsx",
-      "line": 6148
+      "line": 6179
     }
   ],
   "App.2cf5819f58": [
     {
       "file": "src/App.tsx",
-      "line": 6156
+      "line": 6187
     }
   ],
   "App.414a999faf": [
     {
       "file": "src/App.tsx",
-      "line": 6160
+      "line": 6191
     }
   ],
   "App.abc0348213": [
     {
       "file": "src/App.tsx",
-      "line": 6163
+      "line": 6194
     },
     {
       "file": "src/App.tsx",
-      "line": 6191
+      "line": 6222
     }
   ],
   "App.33706b130f": [
     {
       "file": "src/App.tsx",
-      "line": 6169
+      "line": 6200
     },
     {
       "file": "src/App.tsx",
-      "line": 6196
+      "line": 6227
     }
   ],
   "App.110fc99656": [
     {
       "file": "src/App.tsx",
-      "line": 6189,
+      "line": 6220,
       "values": "{ value1: number?`Project ${number}, `:'Project ', value2: project.name, value3: live, value4: (live===1) ? 'yes' : 'no' }"
     }
   ],
   "App.131102386c": [
     {
       "file": "src/App.tsx",
-      "line": 6206,
+      "line": 6237,
       "values": "{ value1: sessionFilterLabel(query.filter), value2: scope.project?` in ${scope.project.name}`:' overall' }"
     }
   ],
   "App.355d416350": [
     {
       "file": "src/App.tsx",
-      "line": 6220,
+      "line": 6251,
       "values": "{ value1: result.item.name }"
     }
   ],
   "App.56a66e5fa9": [
     {
       "file": "src/App.tsx",
-      "line": 6220,
+      "line": 6251,
       "values": "{ value1: result.item.name }"
     }
   ],
   "App.b6b8dfaffc": [
     {
       "file": "src/App.tsx",
-      "line": 6236
+      "line": 6267
     }
   ],
   "App.ceffd8565d": [
     {
       "file": "src/App.tsx",
-      "line": 6236
+      "line": 6267
     }
   ],
   "App.5288cfba9a": [
     {
       "file": "src/App.tsx",
-      "line": 6239,
+      "line": 6270,
       "values": "{ value1: address?`Project ${address.projectNumber}, Session ${address.sessionNumber}, `:'', value2: sessionName(result.item.session), value3: result.item.projectName, value4: ended }"
     }
   ],
   "App.1ed4a13d0f": [
     {
       "file": "src/App.tsx",
-      "line": 6240
+      "line": 6271
     }
   ],
   "App.ce849e1909": [
     {
       "file": "src/App.tsx",
-      "line": 6248
+      "line": 6279
     }
   ],
   "App.21c6e8e9c2": [
     {
       "file": "src/App.tsx",
-      "line": 6250
+      "line": 6281
     }
   ],
   "App.8e06a39267": [
     {
       "file": "src/App.tsx",
-      "line": 6252
+      "line": 6283
     }
   ],
   "App.7393e845a3": [
     {
       "file": "src/App.tsx",
-      "line": 6261,
+      "line": 6292,
       "values": "{ value1: sessionName(session), mode: mode }"
     }
   ],
   "App.79e6e143fd": [
     {
       "file": "src/App.tsx",
-      "line": 6268,
+      "line": 6299,
       "values": "{ value1: sessionName(result.item.session), value2: result.item.projectName, value3: spokenSessionStatus(result.item,true) }"
     }
   ],
   "App.f7c9c43f95": [
     {
       "file": "src/App.tsx",
-      "line": 6287
+      "line": 6318
     }
   ],
   "App.c022b19a38": [
     {
       "file": "src/App.tsx",
-      "line": 6317
+      "line": 6348
     }
   ],
   "App.b12a0f8d97": [
     {
       "file": "src/App.tsx",
-      "line": 6321
+      "line": 6352
     },
     {
       "file": "src/App.tsx",
-      "line": 9249
+      "line": 9339
     },
     {
       "file": "src/App.tsx",
-      "line": 9249
+      "line": 9339
     },
     {
       "file": "src/App.tsx",
-      "line": 9451
+      "line": 9548
     },
     {
       "file": "src/App.tsx",
-      "line": 9451
+      "line": 9548
     }
   ],
   "App.64a22969f8": [
     {
       "file": "src/App.tsx",
-      "line": 6324
+      "line": 6355
     },
     {
       "file": "src/App.tsx",
-      "line": 9250
+      "line": 9340
     },
     {
       "file": "src/App.tsx",
-      "line": 9250
+      "line": 9340
     },
     {
       "file": "src/App.tsx",
-      "line": 9452
+      "line": 9549
     },
     {
       "file": "src/App.tsx",
-      "line": 9452
+      "line": 9549
     }
   ],
   "App.e71a8b379c": [
     {
       "file": "src/App.tsx",
-      "line": 6325
+      "line": 6356
     },
     {
       "file": "src/App.tsx",
-      "line": 9453
+      "line": 9550
     }
   ],
   "App.f81168fb9f": [
     {
       "file": "src/App.tsx",
-      "line": 6326
+      "line": 6357
     }
   ],
   "App.8bd870eb44": [
     {
       "file": "src/App.tsx",
-      "line": 6326
+      "line": 6357
     },
     {
       "file": "src/App.tsx",
-      "line": 6327
+      "line": 6358
     }
   ],
   "App.e4057252ef": [
     {
       "file": "src/App.tsx",
-      "line": 6326
+      "line": 6357
     },
     {
       "file": "src/App.tsx",
-      "line": 6327
+      "line": 6358
     }
   ],
   "App.c51c3f65cd": [
     {
       "file": "src/App.tsx",
-      "line": 6327
+      "line": 6358
     }
   ],
   "App.a1c38a7997": [
     {
       "file": "src/App.tsx",
-      "line": 6328
+      "line": 6359
     }
   ],
   "App.3ae3787f5d": [
     {
       "file": "src/App.tsx",
-      "line": 6328
+      "line": 6359
     },
     {
       "file": "src/App.tsx",
-      "line": 6329
+      "line": 6360
     }
   ],
   "App.29325e1ce7": [
     {
       "file": "src/App.tsx",
-      "line": 6329
+      "line": 6360
     }
   ],
   "App.bfa402b217": [
     {
       "file": "src/App.tsx",
-      "line": 6330
+      "line": 6361
     },
     {
       "file": "src/App.tsx",
-      "line": 8491
+      "line": 8581
     }
   ],
   "App.2cd891f6c4": [
     {
       "file": "src/App.tsx",
-      "line": 6340
+      "line": 6371
     }
   ],
   "App.bf62a8e6ef": [
     {
       "file": "src/App.tsx",
-      "line": 6341
+      "line": 6372
     }
   ],
   "App.26b90a190d": [
     {
       "file": "src/App.tsx",
-      "line": 6344
+      "line": 6375
     }
   ],
   "App.2e1b26cfb3": [
     {
       "file": "src/App.tsx",
-      "line": 6350
+      "line": 6381
     }
   ],
   "App.92b2a9b49e": [
     {
       "file": "src/App.tsx",
-      "line": 6350
+      "line": 6381
     }
   ],
   "App.7442a09e4d": [
     {
       "file": "src/App.tsx",
-      "line": 6353
+      "line": 6384
     }
   ],
   "App.828246e652": [
     {
       "file": "src/App.tsx",
-      "line": 6353
+      "line": 6384
     }
   ],
   "App.e798fab82d": [
     {
       "file": "src/App.tsx",
-      "line": 6364
+      "line": 6395
     }
   ],
   "App.d1cec0c0c2": [
     {
       "file": "src/App.tsx",
-      "line": 6369
+      "line": 6400
     },
     {
       "file": "src/App.tsx",
-      "line": 8594
+      "line": 8684
     },
     {
       "file": "src/App.tsx",
-      "line": 8595
+      "line": 8685
     },
     {
       "file": "src/App.tsx",
-      "line": 8623
+      "line": 8713
     },
     {
       "file": "src/App.tsx",
-      "line": 8623
+      "line": 8713
     }
   ],
   "App.a65fb55e81": [
     {
       "file": "src/App.tsx",
-      "line": 6375
+      "line": 6406
     }
   ],
   "App.3c260ccb5a": [
     {
       "file": "src/App.tsx",
-      "line": 6375
+      "line": 6406
     },
-    {
-      "file": "src/App.tsx",
-      "line": 6376
-    }
-  ],
-  "App.66d92fd7ae": [
-    {
-      "file": "src/App.tsx",
-      "line": 6376
-    }
-  ],
-  "App.232277bb8e": [
-    {
-      "file": "src/App.tsx",
-      "line": 6377
-    }
-  ],
-  "App.baf026d79f": [
-    {
-      "file": "src/App.tsx",
-      "line": 6378
-    }
-  ],
-  "App.329a6532ae": [
-    {
-      "file": "src/App.tsx",
-      "line": 6378
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6383
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6395
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6396
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6462
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6464
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6471
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6813
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6814
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6815
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6816
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6821
-    }
-  ],
-  "App.c80f440fad": [
-    {
-      "file": "src/App.tsx",
-      "line": 6381
-    }
-  ],
-  "App.ae65e027e1": [
-    {
-      "file": "src/App.tsx",
-      "line": 6382
-    }
-  ],
-  "App.04055a6b7b": [
-    {
-      "file": "src/App.tsx",
-      "line": 6383
-    }
-  ],
-  "App.4045566547": [
-    {
-      "file": "src/App.tsx",
-      "line": 6386
-    }
-  ],
-  "App.247a3c027e": [
-    {
-      "file": "src/App.tsx",
-      "line": 6386
-    }
-  ],
-  "App.5bb4264254": [
-    {
-      "file": "src/App.tsx",
-      "line": 6387
-    }
-  ],
-  "App.27c7d1be76": [
-    {
-      "file": "src/App.tsx",
-      "line": 6387
-    }
-  ],
-  "App.18eae2dc32": [
-    {
-      "file": "src/App.tsx",
-      "line": 6388
-    }
-  ],
-  "App.c739916e76": [
-    {
-      "file": "src/App.tsx",
-      "line": 6388
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6389
-    }
-  ],
-  "App.4421e17863": [
-    {
-      "file": "src/App.tsx",
-      "line": 6389
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 9361
-    }
-  ],
-  "App.5ebd1527b6": [
-    {
-      "file": "src/App.tsx",
-      "line": 6392
-    }
-  ],
-  "App.7e01880f87": [
-    {
-      "file": "src/App.tsx",
-      "line": 6393
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 8801
-    }
-  ],
-  "App.55b9ae73e6": [
-    {
-      "file": "src/App.tsx",
-      "line": 6394
-    }
-  ],
-  "App.a64f417658": [
-    {
-      "file": "src/App.tsx",
-      "line": 6395
-    }
-  ],
-  "App.f2aefa6e78": [
-    {
-      "file": "src/App.tsx",
-      "line": 6396
-    }
-  ],
-  "App.3f940108cb": [
-    {
-      "file": "src/App.tsx",
-      "line": 6397
-    }
-  ],
-  "App.01ef57b01c": [
-    {
-      "file": "src/App.tsx",
-      "line": 6398
-    }
-  ],
-  "App.111ad41ebc": [
-    {
-      "file": "src/App.tsx",
-      "line": 6407,
-      "values": "{ name: plugin.name, title: action.title }"
-    }
-  ],
-  "App.812ae034df": [
     {
       "file": "src/App.tsx",
       "line": 6407
     }
   ],
-  "App.4f7c263441": [
+  "App.66d92fd7ae": [
     {
       "file": "src/App.tsx",
-      "line": 6409,
-      "values": "{ name: plugin.name, title: pane.title }"
+      "line": 6407
     }
   ],
-  "App.a8ca7d4346": [
+  "App.232277bb8e": [
+    {
+      "file": "src/App.tsx",
+      "line": 6408
+    }
+  ],
+  "App.baf026d79f": [
     {
       "file": "src/App.tsx",
       "line": 6409
     }
   ],
-  "App.3c299581b6": [
+  "App.329a6532ae": [
     {
       "file": "src/App.tsx",
-      "line": 6415
-    }
-  ],
-  "App.f2d7da0b55": [
+      "line": 6409
+    },
     {
       "file": "src/App.tsx",
-      "line": 6423
-    }
-  ],
-  "feedback.send": [
+      "line": 6414
+    },
     {
       "file": "src/App.tsx",
       "line": 6426
     },
     {
       "file": "src/App.tsx",
-      "line": 9468
+      "line": 6427
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6493
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6495
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6502
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6845
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6846
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6847
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6848
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6853
+    }
+  ],
+  "App.c80f440fad": [
+    {
+      "file": "src/App.tsx",
+      "line": 6412
+    }
+  ],
+  "App.ae65e027e1": [
+    {
+      "file": "src/App.tsx",
+      "line": 6413
+    }
+  ],
+  "App.04055a6b7b": [
+    {
+      "file": "src/App.tsx",
+      "line": 6414
+    }
+  ],
+  "App.4045566547": [
+    {
+      "file": "src/App.tsx",
+      "line": 6417
+    }
+  ],
+  "App.247a3c027e": [
+    {
+      "file": "src/App.tsx",
+      "line": 6417
+    }
+  ],
+  "App.5bb4264254": [
+    {
+      "file": "src/App.tsx",
+      "line": 6418
+    }
+  ],
+  "App.27c7d1be76": [
+    {
+      "file": "src/App.tsx",
+      "line": 6418
+    }
+  ],
+  "App.18eae2dc32": [
+    {
+      "file": "src/App.tsx",
+      "line": 6419
+    }
+  ],
+  "App.c739916e76": [
+    {
+      "file": "src/App.tsx",
+      "line": 6419
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6420
+    }
+  ],
+  "App.4421e17863": [
+    {
+      "file": "src/App.tsx",
+      "line": 6420
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 9458
+    }
+  ],
+  "App.5ebd1527b6": [
+    {
+      "file": "src/App.tsx",
+      "line": 6423
+    }
+  ],
+  "App.7e01880f87": [
+    {
+      "file": "src/App.tsx",
+      "line": 6424
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 8891
+    }
+  ],
+  "App.55b9ae73e6": [
+    {
+      "file": "src/App.tsx",
+      "line": 6425
+    }
+  ],
+  "App.a64f417658": [
+    {
+      "file": "src/App.tsx",
+      "line": 6426
+    }
+  ],
+  "App.f2aefa6e78": [
+    {
+      "file": "src/App.tsx",
+      "line": 6427
+    }
+  ],
+  "App.3f940108cb": [
+    {
+      "file": "src/App.tsx",
+      "line": 6428
+    }
+  ],
+  "App.01ef57b01c": [
+    {
+      "file": "src/App.tsx",
+      "line": 6429
+    }
+  ],
+  "App.111ad41ebc": [
+    {
+      "file": "src/App.tsx",
+      "line": 6438,
+      "values": "{ name: plugin.name, title: action.title }"
+    }
+  ],
+  "App.812ae034df": [
+    {
+      "file": "src/App.tsx",
+      "line": 6438
+    }
+  ],
+  "App.4f7c263441": [
+    {
+      "file": "src/App.tsx",
+      "line": 6440,
+      "values": "{ name: plugin.name, title: pane.title }"
+    }
+  ],
+  "App.a8ca7d4346": [
+    {
+      "file": "src/App.tsx",
+      "line": 6440
+    }
+  ],
+  "App.3c299581b6": [
+    {
+      "file": "src/App.tsx",
+      "line": 6446
+    }
+  ],
+  "App.f2d7da0b55": [
+    {
+      "file": "src/App.tsx",
+      "line": 6454
+    }
+  ],
+  "feedback.send": [
+    {
+      "file": "src/App.tsx",
+      "line": 6457
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 9565
     },
     {
       "file": "src/GettingStarted.tsx",
@@ -2618,148 +2618,136 @@
   "App.87ad9af10e": [
     {
       "file": "src/App.tsx",
-      "line": 6430
+      "line": 6461
     }
   ],
   "App.3c86d28a4a": [
     {
       "file": "src/App.tsx",
-      "line": 6436
+      "line": 6467
     }
   ],
   "App.51cb75c505": [
     {
       "file": "src/App.tsx",
-      "line": 6443,
+      "line": 6474,
       "values": "{ title: topic.title }"
     },
     {
       "file": "src/App.tsx",
-      "line": 9383,
+      "line": 9480,
       "values": "{ title: topic.title }"
     }
   ],
   "App.a440d64bd0": [
     {
       "file": "src/App.tsx",
-      "line": 6449
+      "line": 6480
     },
     {
       "file": "src/App.tsx",
-      "line": 9446
+      "line": 9543
     }
   ],
   "App.c0c9d47a4c": [
     {
       "file": "src/App.tsx",
-      "line": 6451
+      "line": 6482
     }
   ],
   "App.465caedcb5": [
     {
       "file": "src/App.tsx",
-      "line": 6452
+      "line": 6483
     }
   ],
   "App.0854dc1d0e": [
     {
       "file": "src/App.tsx",
-      "line": 6455
+      "line": 6486
     }
   ],
   "App.a88d34b382": [
     {
       "file": "src/App.tsx",
-      "line": 6456
+      "line": 6487
     }
   ],
   "App.94e638b2fa": [
     {
       "file": "src/App.tsx",
-      "line": 6457
+      "line": 6488
     }
   ],
   "App.75e5508edb": [
     {
       "file": "src/App.tsx",
-      "line": 6458
+      "line": 6489
     }
   ],
   "App.569ee4e7f5": [
     {
       "file": "src/App.tsx",
-      "line": 6459
+      "line": 6490
     }
   ],
   "App.c0ac1f716a": [
     {
       "file": "src/App.tsx",
-      "line": 6460,
+      "line": 6491,
       "values": "{ value1: notificationUnread?` (${notificationUnread} new)`:'' }"
     }
   ],
   "App.4b27eaf552": [
     {
       "file": "src/App.tsx",
-      "line": 6461
+      "line": 6492
     }
   ],
   "App.f60943fb7f": [
     {
       "file": "src/App.tsx",
-      "line": 6461
+      "line": 6492
     }
   ],
   "App.e124a8a587": [
     {
       "file": "src/App.tsx",
-      "line": 6461
+      "line": 6492
     }
   ],
   "App.b95fe364f8": [
     {
       "file": "src/App.tsx",
-      "line": 6462
+      "line": 6493
     }
   ],
   "App.d4356feac7": [
     {
       "file": "src/App.tsx",
-      "line": 6463
+      "line": 6494
     }
   ],
   "App.5860e00df2": [
     {
       "file": "src/App.tsx",
-      "line": 6464
+      "line": 6495
     }
   ],
   "App.bff064b36f": [
     {
       "file": "src/App.tsx",
-      "line": 6465
+      "line": 6496
     }
   ],
   "App.ce10cc25bb": [
     {
       "file": "src/App.tsx",
-      "line": 6465
+      "line": 6496
     },
     {
       "file": "src/App.tsx",
-      "line": 6637
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6770
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6793
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6801
+      "line": 6668
     },
     {
       "file": "src/App.tsx",
@@ -2767,1089 +2755,1041 @@
     },
     {
       "file": "src/App.tsx",
-      "line": 6803
+      "line": 6825
     },
     {
       "file": "src/App.tsx",
-      "line": 6804
+      "line": 6833
     },
     {
       "file": "src/App.tsx",
-      "line": 6806
+      "line": 6834
     },
     {
       "file": "src/App.tsx",
-      "line": 6807
+      "line": 6835
     },
     {
       "file": "src/App.tsx",
-      "line": 6808
+      "line": 6836
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6838
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6839
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6840
     }
   ],
   "App.d403cddb38": [
     {
       "file": "src/App.tsx",
-      "line": 6466
+      "line": 6497
     }
   ],
   "App.f5ed091dbc": [
     {
       "file": "src/App.tsx",
-      "line": 6467
+      "line": 6498
     }
   ],
   "App.c85fbfdb51": [
     {
       "file": "src/App.tsx",
-      "line": 6467
+      "line": 6498
     }
   ],
   "App.c2126c213f": [
     {
       "file": "src/App.tsx",
-      "line": 6471
+      "line": 6502
     }
   ],
   "App.7916c43123": [
     {
       "file": "src/App.tsx",
-      "line": 6472
+      "line": 6503
     }
   ],
   "App.8343dbec8a": [
     {
       "file": "src/App.tsx",
-      "line": 6472
+      "line": 6503
     },
     {
       "file": "src/App.tsx",
-      "line": 6621
+      "line": 6652
     }
   ],
   "App.6bb94980eb": [
     {
       "file": "src/App.tsx",
-      "line": 6477
+      "line": 6508
     }
   ],
   "App.ea7040cd28": [
     {
       "file": "src/App.tsx",
-      "line": 6480
+      "line": 6511
     }
   ],
   "App.9d89804bec": [
     {
       "file": "src/App.tsx",
-      "line": 6482
+      "line": 6513
     }
   ],
   "App.296a4d410b": [
     {
       "file": "src/App.tsx",
-      "line": 6485
+      "line": 6516
     }
   ],
   "App.a0f3b91ab4": [
     {
       "file": "src/App.tsx",
-      "line": 6490
+      "line": 6521
     }
   ],
   "App.60e4e15eb0": [
     {
       "file": "src/App.tsx",
-      "line": 6493
+      "line": 6524
     }
   ],
   "App.cb50a002d7": [
     {
       "file": "src/App.tsx",
-      "line": 6498
+      "line": 6529
     }
   ],
   "App.0353d63e2b": [
     {
       "file": "src/App.tsx",
-      "line": 6510
+      "line": 6541
     }
   ],
   "App.95d9d75a8b": [
     {
       "file": "src/App.tsx",
-      "line": 6513
+      "line": 6544
     }
   ],
   "App.9522182643": [
     {
       "file": "src/App.tsx",
-      "line": 6518
+      "line": 6549
     },
     {
       "file": "src/App.tsx",
-      "line": 6522
+      "line": 6553
     },
     {
       "file": "src/App.tsx",
-      "line": 8536
+      "line": 8626
     },
     {
       "file": "src/App.tsx",
-      "line": 8536
+      "line": 8626
     }
   ],
   "App.34919caa88": [
     {
       "file": "src/App.tsx",
-      "line": 6518,
+      "line": 6549,
       "values": "{ value1: DRAWER_TABS.find(tab=>tab.id===drawerTabId)?.label||t(\"App.a78c946754\") }"
     },
     {
       "file": "src/App.tsx",
-      "line": 8536,
+      "line": 8626,
       "values": "{ value1: DRAWER_TABS.find(tab=>tab.id===drawerTabId)?.label||'clipboard' }"
     }
   ],
   "App.a78c946754": [
     {
       "file": "src/App.tsx",
-      "line": 6518
+      "line": 6549
     }
   ],
   "App.22ce859a54": [
     {
       "file": "src/App.tsx",
-      "line": 6519
+      "line": 6550
     }
   ],
   "App.a9aa2069ca": [
     {
       "file": "src/App.tsx",
-      "line": 6525
+      "line": 6556
     }
   ],
   "App.a68cd0fa4c": [
     {
       "file": "src/App.tsx",
-      "line": 6527,
+      "line": 6558,
       "values": "{ label: tab.label }"
     }
   ],
   "App.d1bcb33590": [
     {
       "file": "src/App.tsx",
-      "line": 6531,
+      "line": 6562,
       "values": "{ label: tab.label }"
     },
     {
       "file": "src/App.tsx",
-      "line": 6560,
+      "line": 6591,
       "values": "{ label: segment.label }"
     },
     {
       "file": "src/App.tsx",
-      "line": 6575,
+      "line": 6606,
       "values": "{ label: segment.label }"
     }
   ],
   "App.0f98b9cfc2": [
     {
       "file": "src/App.tsx",
-      "line": 6536,
+      "line": 6567,
       "values": "{ label: tab.label }"
     }
   ],
   "App.c560a25154": [
     {
       "file": "src/App.tsx",
-      "line": 6539
+      "line": 6570
     }
   ],
   "App.3edd53f0ce": [
     {
       "file": "src/App.tsx",
-      "line": 6543
+      "line": 6574
     }
   ],
   "App.77274eef77": [
     {
       "file": "src/App.tsx",
-      "line": 6583
+      "line": 6614
     }
   ],
   "App.d25de08852": [
     {
       "file": "src/App.tsx",
-      "line": 6583
+      "line": 6614
     }
   ],
   "App.f8ff4722b1": [
     {
       "file": "src/App.tsx",
-      "line": 6584
+      "line": 6615
     }
   ],
   "App.1be676d870": [
     {
       "file": "src/App.tsx",
-      "line": 6584
+      "line": 6615
     },
     {
       "file": "src/App.tsx",
-      "line": 6585
+      "line": 6616
     }
   ],
   "App.4b74360c27": [
     {
       "file": "src/App.tsx",
-      "line": 6585
+      "line": 6616
     }
   ],
   "App.bfd230f226": [
     {
       "file": "src/App.tsx",
-      "line": 6588,
+      "line": 6619,
       "values": "{ value1: name.toLowerCase() }"
     }
   ],
   "App.04e7e1e47b": [
     {
       "file": "src/App.tsx",
-      "line": 6591
+      "line": 6622
     }
   ],
   "App.a2da564009": [
     {
       "file": "src/App.tsx",
-      "line": 6597
+      "line": 6628
     }
   ],
   "App.ef9d76255a": [
     {
       "file": "src/App.tsx",
-      "line": 6598
+      "line": 6629
     }
   ],
   "App.e722b55e04": [
     {
       "file": "src/App.tsx",
-      "line": 6598,
+      "line": 6629,
       "values": "{ removed: removed, value2: (removed===1) ? 'yes' : 'no' }"
     }
   ],
   "App.04e54ae286": [
     {
       "file": "src/App.tsx",
-      "line": 6601,
+      "line": 6632,
       "values": "{ value1: entry.item.title||entry.item.label }"
     }
   ],
   "App.5a6231ff2d": [
     {
       "file": "src/App.tsx",
-      "line": 6604
+      "line": 6635
     }
   ],
   "App.25b398abdc": [
     {
       "file": "src/App.tsx",
-      "line": 6609
+      "line": 6640
     }
   ],
   "App.4fad0489ad": [
     {
       "file": "src/App.tsx",
-      "line": 6620,
+      "line": 6651,
       "values": "{ value1: action === 'selectAll' ? 'Select all' : action[0].toUpperCase() + action.slice(1) }"
     }
   ],
   "App.e350bcf252": [
     {
       "file": "src/App.tsx",
-      "line": 6626
+      "line": 6657
     }
   ],
   "App.af45b07b54": [
     {
       "file": "src/App.tsx",
-      "line": 6629
+      "line": 6660
     }
   ],
   "App.58df172a13": [
     {
       "file": "src/App.tsx",
-      "line": 6636
+      "line": 6667
     }
   ],
   "App.a855912983": [
     {
       "file": "src/App.tsx",
-      "line": 6636
+      "line": 6667
     }
   ],
   "App.e49ed53065": [
     {
       "file": "src/App.tsx",
-      "line": 6636
+      "line": 6667
     }
   ],
   "App.a56cbaab96": [
     {
       "file": "src/App.tsx",
-      "line": 6637
+      "line": 6668
     }
   ],
   "App.e4ff3f0b37": [
     {
       "file": "src/App.tsx",
-      "line": 6637
+      "line": 6668
     }
   ],
   "App.56bae84c32": [
     {
       "file": "src/App.tsx",
-      "line": 6638
+      "line": 6669
     }
   ],
   "App.3920993c69": [
     {
       "file": "src/App.tsx",
-      "line": 6638
+      "line": 6669
     }
   ],
   "App.be947c6043": [
     {
       "file": "src/App.tsx",
-      "line": 6639
+      "line": 6670
     }
   ],
   "App.aaabed0eb7": [
     {
       "file": "src/App.tsx",
-      "line": 6639
+      "line": 6670
     }
   ],
   "App.e3d211a81d": [
     {
       "file": "src/App.tsx",
-      "line": 6639
+      "line": 6670
     }
   ],
   "App.a2ce9c5e92": [
     {
       "file": "src/App.tsx",
-      "line": 6643
+      "line": 6674
     }
   ],
   "App.65cca861fc": [
     {
       "file": "src/App.tsx",
-      "line": 6643
+      "line": 6674
     }
   ],
   "App.27dd980abb": [
     {
       "file": "src/App.tsx",
-      "line": 6643
+      "line": 6674
     },
     {
       "file": "src/App.tsx",
-      "line": 6798
+      "line": 6830
     },
     {
       "file": "src/App.tsx",
-      "line": 6799
+      "line": 6831
     }
   ],
   "App.c82949aaeb": [
     {
       "file": "src/App.tsx",
-      "line": 6644,
-      "values": "{ value1: clearEndedCount > 1 ? ` (${clearEndedCount})` : '' }"
+      "line": 6675,
+      "values": "{ value1: sweep.project.length > 1 ? ` (${sweep.project.length})` : '' }"
     }
   ],
   "App.abfc3bbc54": [
     {
       "file": "src/App.tsx",
-      "line": 6644
+      "line": 6675
+    }
+  ],
+  "App.clearEndedEverywhere": [
+    {
+      "file": "src/App.tsx",
+      "line": 6676,
+      "values": "{ value1: sweep.everywhere.length > 1 ? ` (${sweep.everywhere.length})` : '' }"
+    }
+  ],
+  "App.noEndedAnywhere": [
+    {
+      "file": "src/App.tsx",
+      "line": 6676
     }
   ],
   "App.80155dfbee": [
     {
       "file": "src/App.tsx",
-      "line": 6645
+      "line": 6677
     }
   ],
   "App.c2421b55d4": [
     {
       "file": "src/App.tsx",
-      "line": 6645
+      "line": 6677
     }
   ],
   "App.7068f2dbaf": [
     {
       "file": "src/App.tsx",
-      "line": 6649
+      "line": 6681
     }
   ],
   "App.8f83ba9bb9": [
     {
       "file": "src/App.tsx",
-      "line": 6649
+      "line": 6681
     }
   ],
   "App.bd94fc65ac": [
     {
       "file": "src/App.tsx",
-      "line": 6650
+      "line": 6682
     }
   ],
   "App.86aad9e080": [
     {
       "file": "src/App.tsx",
-      "line": 6650
+      "line": 6682
     }
   ],
   "App.8284fb6eac": [
     {
       "file": "src/App.tsx",
-      "line": 6650
+      "line": 6682
     }
   ],
   "App.17575491b0": [
     {
       "file": "src/App.tsx",
-      "line": 6651
+      "line": 6683
     }
   ],
   "App.55aea00597": [
     {
       "file": "src/App.tsx",
-      "line": 6651
+      "line": 6683
     }
   ],
   "App.45d711e85d": [
     {
       "file": "src/App.tsx",
-      "line": 6651
+      "line": 6683
     }
   ],
   "App.f7456aa93b": [
     {
       "file": "src/App.tsx",
-      "line": 6652
+      "line": 6684
     }
   ],
   "App.ea8faf8ed7": [
     {
       "file": "src/App.tsx",
-      "line": 6652
+      "line": 6684
     }
   ],
   "App.d71f0a5a17": [
     {
       "file": "src/App.tsx",
-      "line": 6652
+      "line": 6684
     }
   ],
   "App.db3f12701a": [
     {
       "file": "src/App.tsx",
-      "line": 6653,
+      "line": 6685,
       "values": "{ value1: active && isAgent(active) ? ` (now ${voiceModeLabel(effectiveVoiceMode(active))})` : '' }"
     }
   ],
   "App.a7d7b1b58f": [
     {
       "file": "src/App.tsx",
-      "line": 6653
+      "line": 6685
     },
     {
       "file": "src/App.tsx",
-      "line": 6654
+      "line": 6686
     }
   ],
   "App.53108584cb": [
     {
       "file": "src/App.tsx",
-      "line": 6654
+      "line": 6686
     }
   ],
   "App.874fc4411b": [
     {
       "file": "src/App.tsx",
-      "line": 6655,
+      "line": 6687,
       "values": "{ value1: (autoplayEnabled()) ? 'yes' : 'no' }"
     }
   ],
   "App.15d2914c5b": [
     {
       "file": "src/App.tsx",
-      "line": 6655
+      "line": 6687
     },
     {
       "file": "src/App.tsx",
-      "line": 6661
+      "line": 6693
     }
   ],
   "App.676d51405a": [
     {
       "file": "src/App.tsx",
-      "line": 6661
+      "line": 6693
     }
   ],
   "App.41afccd619": [
     {
       "file": "src/App.tsx",
-      "line": 6662
+      "line": 6694
     }
   ],
   "App.f851ff152e": [
     {
       "file": "src/App.tsx",
-      "line": 6664
+      "line": 6696
     }
   ],
   "App.93cfdc9ce1": [
     {
       "file": "src/App.tsx",
-      "line": 6666
+      "line": 6698
     }
   ],
   "App.74f903464d": [
     {
       "file": "src/App.tsx",
-      "line": 6670
+      "line": 6702
     }
   ],
   "App.bf895fe10c": [
     {
       "file": "src/App.tsx",
-      "line": 6681,
+      "line": 6713,
       "values": "{ label: fuzzy.command.label, text: text }"
     }
   ],
   "App.d3b8f5eaaa": [
     {
       "file": "src/App.tsx",
-      "line": 6690,
+      "line": 6722,
       "values": "{ value1: text, value2: voiceStatus?.wake_words?.[0]||'Mux' }"
     }
   ],
   "App.9650d3bbbc": [
     {
       "file": "src/App.tsx",
-      "line": 6701
+      "line": 6733
     }
   ],
   "App.7797fef43b": [
     {
       "file": "src/App.tsx",
-      "line": 6701
+      "line": 6733
     }
   ],
   "App.6ca0340dae": [
     {
       "file": "src/App.tsx",
-      "line": 6705
+      "line": 6737
     }
   ],
   "App.ca96282239": [
     {
       "file": "src/App.tsx",
-      "line": 6705
+      "line": 6737
     }
   ],
   "App.a072df084e": [
     {
       "file": "src/App.tsx",
-      "line": 6706
+      "line": 6738
     }
   ],
   "App.08e41b2656": [
     {
       "file": "src/App.tsx",
-      "line": 6706
+      "line": 6738
     }
   ],
   "App.8640e76f2f": [
     {
       "file": "src/App.tsx",
-      "line": 6712
+      "line": 6744
     }
   ],
   "App.a7f0c406ab": [
     {
       "file": "src/App.tsx",
-      "line": 6712
+      "line": 6744
     },
     {
       "file": "src/App.tsx",
-      "line": 6713
+      "line": 6745
     }
   ],
   "App.f831795dbe": [
     {
       "file": "src/App.tsx",
-      "line": 6713
+      "line": 6745
     }
   ],
   "App.da0e190b32": [
     {
       "file": "src/App.tsx",
-      "line": 6721
+      "line": 6753
     }
   ],
   "App.5d4944e048": [
     {
       "file": "src/App.tsx",
-      "line": 6725,
+      "line": 6757,
       "values": "{ value1: settingTarget('assistant.enable').where }"
     }
   ],
   "App.d9798813dc": [
     {
       "file": "src/App.tsx",
-      "line": 6736
+      "line": 6768
     }
   ],
   "App.c7c2c34261": [
     {
       "file": "src/App.tsx",
-      "line": 6736
+      "line": 6768
     }
   ],
   "App.6dba6008e6": [
     {
       "file": "src/App.tsx",
-      "line": 6739
+      "line": 6771
     }
   ],
   "App.ae61bba9e7": [
     {
       "file": "src/App.tsx",
-      "line": 6742,
+      "line": 6774,
       "values": "{ value1: prepared.operation, value2: conversation.wake }"
     }
   ],
   "App.345ba2a8f3": [
     {
       "file": "src/App.tsx",
-      "line": 6746
+      "line": 6778
     }
   ],
   "App.d4f7e3fd1e": [
     {
       "file": "src/App.tsx",
-      "line": 6746
+      "line": 6778
     }
   ],
   "App.763536a089": [
     {
       "file": "src/App.tsx",
-      "line": 6750
+      "line": 6782
     }
   ],
   "App.32886aa5cb": [
     {
       "file": "src/App.tsx",
-      "line": 6754,
+      "line": 6786,
       "values": "{ operation: result.operation }"
     }
   ],
   "App.f39aa3e516": [
     {
       "file": "src/App.tsx",
-      "line": 6757
+      "line": 6789
     }
   ],
   "App.8fd1645285": [
     {
       "file": "src/App.tsx",
-      "line": 6757
+      "line": 6789
     }
   ],
   "App.4d7eb63934": [
     {
       "file": "src/App.tsx",
-      "line": 6763
+      "line": 6795
     }
   ],
   "App.2e9577e63b": [
     {
       "file": "src/App.tsx",
-      "line": 6770
+      "line": 6802
     }
   ],
   "App.d7a9ba7d2f": [
     {
       "file": "src/App.tsx",
-      "line": 6771
+      "line": 6803
     }
   ],
   "App.b3757bfd32": [
     {
       "file": "src/App.tsx",
-      "line": 6771
+      "line": 6803
     },
     {
       "file": "src/App.tsx",
-      "line": 6782
+      "line": 6814
     }
   ],
   "App.d9f7f6df66": [
     {
       "file": "src/App.tsx",
-      "line": 6775
+      "line": 6807
     }
   ],
   "App.dde91a7691": [
     {
       "file": "src/App.tsx",
-      "line": 6778,
+      "line": 6810,
       "values": "{ value1: number||'', value2: (number) ? 'yes' : 'no', value3: sessionName(target) }"
     },
     {
       "file": "src/App.tsx",
-      "line": 6789,
+      "line": 6821,
       "values": "{ value1: number||'', value2: (number) ? 'yes' : 'no', value3: sessionName(target) }"
     }
   ],
   "App.97a0a72c11": [
     {
       "file": "src/App.tsx",
-      "line": 6782
+      "line": 6814
     }
   ],
   "App.ab2388317f": [
     {
       "file": "src/App.tsx",
-      "line": 6786
+      "line": 6818
     }
   ],
   "App.fd02814846": [
     {
       "file": "src/App.tsx",
-      "line": 6793
+      "line": 6825
     }
   ],
   "App.62a6393979": [
     {
       "file": "src/App.tsx",
-      "line": 6794
+      "line": 6826
     }
   ],
   "App.a266836557": [
     {
       "file": "src/App.tsx",
-      "line": 6794
+      "line": 6826
     }
   ],
   "App.ae7a816efd": [
     {
       "file": "src/App.tsx",
-      "line": 6795
+      "line": 6827
     }
   ],
   "App.494a239746": [
     {
       "file": "src/App.tsx",
-      "line": 6795
+      "line": 6827
     }
   ],
   "App.8819818f28": [
     {
       "file": "src/App.tsx",
-      "line": 6796
+      "line": 6828
     }
   ],
   "App.4a5629fade": [
     {
       "file": "src/App.tsx",
-      "line": 6796
+      "line": 6828
     }
   ],
   "App.02fdf30ef6": [
     {
       "file": "src/App.tsx",
-      "line": 6797
+      "line": 6829
     }
   ],
   "App.734b5484a4": [
     {
       "file": "src/App.tsx",
-      "line": 6797
+      "line": 6829
     }
   ],
   "App.e319b61138": [
     {
       "file": "src/App.tsx",
-      "line": 6798
+      "line": 6830
     }
   ],
   "App.b793d50251": [
     {
       "file": "src/App.tsx",
-      "line": 6799
+      "line": 6831
     }
   ],
   "App.144a6c9dc8": [
     {
       "file": "src/App.tsx",
-      "line": 6800
+      "line": 6832
     }
   ],
   "App.167e24aa3e": [
     {
       "file": "src/App.tsx",
-      "line": 6800
+      "line": 6832
     }
   ],
   "App.5d2fadc8b2": [
     {
       "file": "src/App.tsx",
-      "line": 6800
+      "line": 6832
     }
   ],
   "App.27d619a882": [
     {
       "file": "src/App.tsx",
-      "line": 6801
+      "line": 6833
     }
   ],
   "App.2472971a19": [
     {
       "file": "src/App.tsx",
-      "line": 6801
+      "line": 6833
     },
     {
       "file": "src/App.tsx",
-      "line": 6802
+      "line": 6834
     }
   ],
   "App.41f3d1fb3f": [
     {
       "file": "src/App.tsx",
-      "line": 6802
+      "line": 6834
     }
   ],
   "App.d2b654797d": [
     {
       "file": "src/App.tsx",
-      "line": 6803
+      "line": 6835
     }
   ],
   "App.37ccbb7ade": [
     {
       "file": "src/App.tsx",
-      "line": 6804
+      "line": 6836
     }
   ],
   "App.df979028b6": [
     {
       "file": "src/App.tsx",
-      "line": 6805
+      "line": 6837
     }
   ],
   "App.111c4a4ed5": [
     {
       "file": "src/App.tsx",
-      "line": 6805
+      "line": 6837
     }
   ],
   "App.cef7318ae2": [
     {
       "file": "src/App.tsx",
-      "line": 6806
+      "line": 6838
     }
   ],
   "App.9ebf0bc3f0": [
     {
       "file": "src/App.tsx",
-      "line": 6807
+      "line": 6839
     }
   ],
   "App.ae321d2fd4": [
     {
       "file": "src/App.tsx",
-      "line": 6808
+      "line": 6840
     }
   ],
   "App.17b2281737": [
     {
       "file": "src/App.tsx",
-      "line": 6808
+      "line": 6840
     }
   ],
   "App.1c46bbec39": [
     {
       "file": "src/App.tsx",
-      "line": 6809
+      "line": 6841
     }
   ],
   "App.94da8a7f14": [
     {
       "file": "src/App.tsx",
-      "line": 6809
+      "line": 6841
     }
   ],
   "App.d9e09b4606": [
     {
       "file": "src/App.tsx",
-      "line": 6812
+      "line": 6844
     }
   ],
   "App.623f06114f": [
     {
       "file": "src/App.tsx",
-      "line": 6812
+      "line": 6844
     }
   ],
   "App.e9f6553ed1": [
     {
       "file": "src/App.tsx",
-      "line": 6813
+      "line": 6845
     }
   ],
   "App.73862b6ac7": [
     {
       "file": "src/App.tsx",
-      "line": 6814
+      "line": 6846
     }
   ],
   "App.1a3e693f19": [
     {
       "file": "src/App.tsx",
-      "line": 6815
+      "line": 6847
     }
   ],
   "App.262a90e83e": [
     {
       "file": "src/App.tsx",
-      "line": 6816
+      "line": 6848
     }
   ],
   "App.534f522f20": [
     {
       "file": "src/App.tsx",
-      "line": 6819
+      "line": 6851
     }
   ],
   "App.bb2e93f2f3": [
     {
       "file": "src/App.tsx",
-      "line": 6819
+      "line": 6851
     }
   ],
   "App.5071052206": [
     {
       "file": "src/App.tsx",
-      "line": 6820
+      "line": 6852
     }
   ],
   "App.d88a593efc": [
     {
       "file": "src/App.tsx",
-      "line": 6820
+      "line": 6852
     }
   ],
   "App.42f2c7844f": [
     {
       "file": "src/App.tsx",
-      "line": 6821
+      "line": 6853
     }
   ],
   "App.e3569a5da5": [
     {
       "file": "src/App.tsx",
-      "line": 6822
+      "line": 6854
     }
   ],
   "App.48e97d8e63": [
     {
       "file": "src/App.tsx",
-      "line": 6822
+      "line": 6854
     },
     {
       "file": "src/App.tsx",
-      "line": 6831
+      "line": 6863
     },
     {
       "file": "src/App.tsx",
-      "line": 6832
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 6833
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 8501
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 8510
-    },
-    {
-      "file": "src/App.tsx",
-      "line": 8571
-    }
-  ],
-  "App.74ce9259f1": [
-    {
-      "file": "src/App.tsx",
-      "line": 6824,
-      "values": "{ value1: sessionName(session) }"
-    }
-  ],
-  "App.d9d3f81edf": [
-    {
-      "file": "src/App.tsx",
-      "line": 6828,
-      "values": "{ value1: (isEndedSession(session)) ? 'yes' : 'no', value2: sessionName(session) }"
-    }
-  ],
-  "App.a1603ecbe2": [
-    {
-      "file": "src/App.tsx",
-      "line": 6831
-    }
-  ],
-  "App.867e91e04c": [
-    {
-      "file": "src/App.tsx",
-      "line": 6832
-    }
-  ],
-  "App.5aed44adca": [
-    {
-      "file": "src/App.tsx",
-      "line": 6833
-    }
-  ],
-  "App.d152447221": [
-    {
-      "file": "src/App.tsx",
-      "line": 6834
-    }
-  ],
-  "App.ca3d384e79": [
-    {
-      "file": "src/App.tsx",
-      "line": 6834
-    }
-  ],
-  "App.a6e32903f4": [
-    {
-      "file": "src/App.tsx",
-      "line": 6843,
-      "values": "{ id: option.id }"
-    }
-  ],
-  "App.c1282f256c": [
-    {
-      "file": "src/App.tsx",
-      "line": 6845
+      "line": 6864
     },
     {
       "file": "src/App.tsx",
@@ -3857,2339 +3797,2464 @@
     },
     {
       "file": "src/App.tsx",
-      "line": 6870
-    }
-  ],
-  "App.5500919926": [
-    {
-      "file": "src/App.tsx",
-      "line": 6849
-    }
-  ],
-  "App.e24cf3e625": [
-    {
-      "file": "src/App.tsx",
-      "line": 6849
-    }
-  ],
-  "App.71e32f4fd8": [
-    {
-      "file": "src/App.tsx",
-      "line": 6849
-    }
-  ],
-  "App.c3144b8ca8": [
-    {
-      "file": "src/App.tsx",
-      "line": 6850
-    }
-  ],
-  "App.901c49958f": [
-    {
-      "file": "src/App.tsx",
-      "line": 6850
+      "line": 8591
     },
     {
       "file": "src/App.tsx",
-      "line": 6851
+      "line": 8600
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 8661
+    }
+  ],
+  "App.74ce9259f1": [
+    {
+      "file": "src/App.tsx",
+      "line": 6856,
+      "values": "{ value1: sessionName(session) }"
+    }
+  ],
+  "App.d9d3f81edf": [
+    {
+      "file": "src/App.tsx",
+      "line": 6860,
+      "values": "{ value1: (isEndedSession(session)) ? 'yes' : 'no', value2: sessionName(session) }"
+    }
+  ],
+  "App.a1603ecbe2": [
+    {
+      "file": "src/App.tsx",
+      "line": 6863
+    }
+  ],
+  "App.867e91e04c": [
+    {
+      "file": "src/App.tsx",
+      "line": 6864
+    }
+  ],
+  "App.5aed44adca": [
+    {
+      "file": "src/App.tsx",
+      "line": 6865
+    }
+  ],
+  "App.d152447221": [
+    {
+      "file": "src/App.tsx",
+      "line": 6866
+    }
+  ],
+  "App.ca3d384e79": [
+    {
+      "file": "src/App.tsx",
+      "line": 6866
+    }
+  ],
+  "App.a6e32903f4": [
+    {
+      "file": "src/App.tsx",
+      "line": 6875,
+      "values": "{ id: option.id }"
+    }
+  ],
+  "App.c1282f256c": [
+    {
+      "file": "src/App.tsx",
+      "line": 6877
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6897
     },
     {
       "file": "src/App.tsx",
       "line": 6902
     }
   ],
+  "App.5500919926": [
+    {
+      "file": "src/App.tsx",
+      "line": 6881
+    }
+  ],
+  "App.e24cf3e625": [
+    {
+      "file": "src/App.tsx",
+      "line": 6881
+    }
+  ],
+  "App.71e32f4fd8": [
+    {
+      "file": "src/App.tsx",
+      "line": 6881
+    }
+  ],
+  "App.c3144b8ca8": [
+    {
+      "file": "src/App.tsx",
+      "line": 6882
+    }
+  ],
+  "App.901c49958f": [
+    {
+      "file": "src/App.tsx",
+      "line": 6882
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6883
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 6934
+    }
+  ],
   "App.848688bb40": [
     {
       "file": "src/App.tsx",
-      "line": 6851
+      "line": 6883
     }
   ],
   "App.b8e2a7d591": [
     {
       "file": "src/App.tsx",
-      "line": 6864,
+      "line": 6896,
       "values": "{ value1: option.id === 'up' ? 'above' : option.id === 'down' ? 'below' : `to the ${option.id}` }"
     }
   ],
   "App.540dab56ec": [
     {
       "file": "src/App.tsx",
-      "line": 6869,
+      "line": 6901,
       "values": "{ value1: option.id === 'up' ? 'above' : option.id === 'down' ? 'below' : `to its ${option.id}` }"
     }
   ],
   "App.46c224a2ed": [
     {
       "file": "src/App.tsx",
-      "line": 6877,
+      "line": 6909,
       "values": "{ id: option.id }"
     }
   ],
   "App.bb195fd939": [
     {
       "file": "src/App.tsx",
-      "line": 6878
+      "line": 6910
     }
   ],
   "App.9cfcc00055": [
     {
       "file": "src/App.tsx",
-      "line": 6886
+      "line": 6918
     }
   ],
   "App.919badf35c": [
     {
       "file": "src/App.tsx",
-      "line": 6886
+      "line": 6918
     }
   ],
   "App.2292599d76": [
     {
       "file": "src/App.tsx",
-      "line": 6896
+      "line": 6928
     }
   ],
   "App.e258c71561": [
     {
       "file": "src/App.tsx",
-      "line": 6896
+      "line": 6928
     },
     {
       "file": "src/App.tsx",
-      "line": 6913
+      "line": 6945
     }
   ],
   "App.c0a0c83304": [
     {
       "file": "src/App.tsx",
-      "line": 6902
+      "line": 6934
     }
   ],
   "App.13ceb77e46": [
     {
       "file": "src/App.tsx",
-      "line": 6911,
+      "line": 6943,
       "values": "{ word: word }"
     }
   ],
   "App.a20a150456": [
     {
       "file": "src/App.tsx",
-      "line": 6928,
+      "line": 6960,
       "values": "{ value1: index + 1 }"
     }
   ],
   "App.7d4e1e1215": [
     {
       "file": "src/App.tsx",
-      "line": 6930
+      "line": 6962
     }
   ],
   "App.837d5f55f7": [
     {
       "file": "src/App.tsx",
-      "line": 6947
+      "line": 6979
     }
   ],
   "App.18493e2edc": [
     {
       "file": "src/App.tsx",
-      "line": 6948
+      "line": 6980
     }
   ],
   "App.dcd3057859": [
     {
       "file": "src/App.tsx",
-      "line": 6952,
+      "line": 6984,
       "values": "{ what: what }"
     }
   ],
   "App.f8f088419d": [
     {
       "file": "src/App.tsx",
-      "line": 6955
+      "line": 6987
     },
     {
       "file": "src/App.tsx",
-      "line": 9458
+      "line": 9555
     }
   ],
   "App.ccacd41592": [
     {
       "file": "src/App.tsx",
-      "line": 6955
+      "line": 6987
     },
     {
       "file": "src/App.tsx",
-      "line": 9458
+      "line": 9555
     }
   ],
   "App.969caba643": [
     {
       "file": "src/App.tsx",
-      "line": 7013
+      "line": 7045
     }
   ],
   "App.11d52d3fb0": [
     {
       "file": "src/App.tsx",
-      "line": 7088
+      "line": 7120
     }
   ],
   "App.e8f5d9e263": [
     {
       "file": "src/App.tsx",
-      "line": 7089
+      "line": 7121
     }
   ],
   "App.9820483daa": [
     {
       "file": "src/App.tsx",
-      "line": 7090
+      "line": 7122
     }
   ],
   "App.f27540b734": [
     {
       "file": "src/App.tsx",
-      "line": 7091
+      "line": 7123
     }
   ],
   "App.679b2f6cba": [
     {
       "file": "src/App.tsx",
-      "line": 7092
+      "line": 7124
     }
   ],
   "App.0edd386d3b": [
     {
       "file": "src/App.tsx",
-      "line": 7111
+      "line": 7143
     }
   ],
   "App.e3a742229a": [
     {
       "file": "src/App.tsx",
-      "line": 7162
+      "line": 7194
     }
   ],
   "App.9a800a88e0": [
     {
       "file": "src/App.tsx",
-      "line": 7206,
+      "line": 7238,
       "values": "{ value1: displayChord(outcome.pending.join(' '), host.platform), value2: displayChord(chord, host.platform) }"
     }
   ],
   "App.6129f5ad6b": [
     {
       "file": "src/App.tsx",
-      "line": 7408
+      "line": 7442
     }
   ],
   "App.aacb940176": [
     {
       "file": "src/App.tsx",
-      "line": 7416,
+      "line": 7450,
       "values": "{ value1: tail || t(\"App.ea6a64264d\") }"
     }
   ],
   "App.ea6a64264d": [
     {
       "file": "src/App.tsx",
-      "line": 7416
+      "line": 7450
     }
   ],
   "App.abb60b2783": [
     {
       "file": "src/App.tsx",
-      "line": 7443
+      "line": 7477
     }
   ],
   "App.01858415cd": [
     {
       "file": "src/App.tsx",
-      "line": 7811,
+      "line": 7850,
       "values": "{ value1: dragStackTab.zone }"
     }
   ],
   "App.751c84c078": [
     {
       "file": "src/App.tsx",
-      "line": 7829
+      "line": 7868
     }
   ],
   "App.70f03cd182": [
     {
       "file": "src/App.tsx",
-      "line": 7829
+      "line": 7868
     },
     {
       "file": "src/App.tsx",
-      "line": 7998
+      "line": 8037
     }
   ],
   "App.21dddb48ee": [
     {
       "file": "src/App.tsx",
-      "line": 7829
+      "line": 7868
     },
     {
       "file": "src/App.tsx",
-      "line": 7998
+      "line": 8037
     }
   ],
   "App.9a266425b0": [
     {
       "file": "src/App.tsx",
-      "line": 7829
+      "line": 7868
     },
     {
       "file": "src/App.tsx",
-      "line": 7998
+      "line": 8037
     }
   ],
   "App.8e5659fe9b": [
     {
       "file": "src/App.tsx",
-      "line": 7830,
+      "line": 7869,
       "values": "{ value1: label }"
     }
   ],
   "App.a14d302264": [
     {
       "file": "src/App.tsx",
-      "line": 7831,
+      "line": 7870,
       "values": "{ title: title, label: label }"
     }
   ],
   "App.312ef4636f": [
     {
       "file": "src/App.tsx",
-      "line": 7839
+      "line": 7878
     }
   ],
   "App.c2a1eae8c5": [
     {
       "file": "src/App.tsx",
-      "line": 7842,
+      "line": 7881,
       "values": "{ value1: dragStackTab.side }"
     }
   ],
   "App.67511128f1": [
     {
       "file": "src/App.tsx",
-      "line": 7849,
+      "line": 7888,
       "values": "{ label: label }"
     }
   ],
   "App.8b13a9d640": [
     {
       "file": "src/App.tsx",
-      "line": 7853,
+      "line": 7892,
       "values": "{ label: label }"
     }
   ],
   "App.df7c61ec6c": [
     {
       "file": "src/App.tsx",
-      "line": 7857
+      "line": 7896
     }
   ],
   "App.ea93c82afd": [
     {
       "file": "src/App.tsx",
-      "line": 7857
+      "line": 7896
     }
   ],
   "App.fc2d497b34": [
     {
       "file": "src/App.tsx",
-      "line": 7861,
+      "line": 7900,
       "values": "{ label: label }"
     }
   ],
   "App.5cb5e8149c": [
     {
       "file": "src/App.tsx",
-      "line": 7865,
+      "line": 7904,
       "values": "{ label: label }"
     }
   ],
   "App.b466c512c1": [
     {
       "file": "src/App.tsx",
-      "line": 7872,
+      "line": 7911,
       "values": "{ label: label }"
     }
   ],
   "App.ed5e4b7c2e": [
     {
       "file": "src/App.tsx",
-      "line": 7880
+      "line": 7919
     }
   ],
   "App.ecef947590": [
     {
       "file": "src/App.tsx",
-      "line": 7880
+      "line": 7919
     },
     {
       "file": "src/App.tsx",
-      "line": 7913
+      "line": 7952
     }
   ],
   "App.bb59775ca8": [
     {
       "file": "src/App.tsx",
-      "line": 7886
+      "line": 7925
     },
     {
       "file": "src/App.tsx",
-      "line": 7893
+      "line": 7932
     }
   ],
   "App.4421c1dd34": [
     {
       "file": "src/App.tsx",
-      "line": 7887
+      "line": 7926
     }
   ],
   "App.bdf1f51447": [
     {
       "file": "src/App.tsx",
-      "line": 7888
+      "line": 7927
     },
     {
       "file": "src/App.tsx",
-      "line": 7895
+      "line": 7934
     }
   ],
   "App.fb8dcf3e43": [
     {
       "file": "src/App.tsx",
-      "line": 7894
+      "line": 7933
     }
   ],
   "App.a110032065": [
     {
       "file": "src/App.tsx",
-      "line": 7899
+      "line": 7938
     }
   ],
   "App.5048a12ad0": [
     {
       "file": "src/App.tsx",
-      "line": 7899
+      "line": 7938
     }
   ],
   "App.9ee9f6fdfa": [
     {
       "file": "src/App.tsx",
-      "line": 7899
+      "line": 7938
     }
   ],
   "App.9457467bcf": [
     {
       "file": "src/App.tsx",
-      "line": 7902
+      "line": 7941
     }
   ],
   "App.921c817efc": [
     {
       "file": "src/App.tsx",
-      "line": 7910
+      "line": 7949
     }
   ],
   "App.b807c1f679": [
     {
       "file": "src/App.tsx",
-      "line": 7913
+      "line": 7952
     }
   ],
   "App.a74942f58e": [
     {
       "file": "src/App.tsx",
-      "line": 7913
+      "line": 7952
     }
   ],
   "App.f0c3cf6828": [
     {
       "file": "src/App.tsx",
-      "line": 7928
+      "line": 7967
     }
   ],
   "App.5553aee702": [
     {
       "file": "src/App.tsx",
-      "line": 7942
+      "line": 7981
     }
   ],
   "App.5a005fab47": [
     {
       "file": "src/App.tsx",
-      "line": 7942
+      "line": 7981
     }
   ],
   "App.077b5d8adc": [
     {
       "file": "src/App.tsx",
-      "line": 7977,
+      "line": 8016,
       "values": "{ value1: (paneFaults.length===1) ? 'yes' : 'no', value2: paneFaults.join('; ') }"
     }
   ],
   "App.9a970c65a4": [
     {
       "file": "src/App.tsx",
-      "line": 7984,
+      "line": 8023,
       "values": "{ label: tab.label, value2: sessionName(session) }"
     }
   ],
   "App.e2221dd3ae": [
     {
       "file": "src/App.tsx",
-      "line": 7984,
+      "line": 8023,
       "values": "{ label: tab.label }"
     }
   ],
   "App.0028d39b58": [
     {
       "file": "src/App.tsx",
-      "line": 7984,
+      "line": 8023,
       "values": "{ pending: pending }"
     }
   ],
   "App.49410d3358": [
     {
       "file": "src/App.tsx",
-      "line": 7986,
+      "line": 8025,
       "values": "{ value1: sessionName(session) }"
     }
   ],
   "App.742ab447c9": [
     {
       "file": "src/App.tsx",
-      "line": 7986
+      "line": 8025
     }
   ],
   "App.1d75e1d442": [
     {
       "file": "src/App.tsx",
-      "line": 7997
+      "line": 8036
     }
   ],
   "App.072787ef71": [
     {
       "file": "src/App.tsx",
-      "line": 7998,
+      "line": 8037,
       "values": "{ value1: sessionName(session) }"
     }
   ],
   "App.efae3eb968": [
     {
       "file": "src/App.tsx",
-      "line": 7998,
+      "line": 8037,
       "values": "{ value1: isEndedSession(session)?'Remove session':confirmKillId===id?'Confirm close terminal':'Close terminal', value2: sessionName(session) }"
     }
   ],
   "App.2489c4ec90": [
     {
       "file": "src/App.tsx",
-      "line": 8040,
+      "line": 8079,
       "values": "{ relative: target.relative }"
     }
   ],
   "App.e2b6a05208": [
     {
       "file": "src/App.tsx",
-      "line": 8041,
+      "line": 8080,
       "values": "{ relative: target.relative }"
     }
   ],
   "App.52ec6927c4": [
     {
       "file": "src/App.tsx",
-      "line": 8045
+      "line": 8084
     }
   ],
   "App.af86163e6a": [
     {
       "file": "src/App.tsx",
-      "line": 8055,
+      "line": 8094,
       "values": "{ url: preview.url, source: preview.source }"
     }
   ],
   "App.0c0ae7ce63": [
     {
       "file": "src/App.tsx",
-      "line": 8056,
+      "line": 8095,
       "values": "{ port: preview.port }"
     }
   ],
   "App.ccf3050d72": [
     {
       "file": "src/App.tsx",
-      "line": 8076,
+      "line": 8115,
       "values": "{ url: preview.url }"
     }
   ],
   "App.8f6f4e6d44": [
     {
       "file": "src/App.tsx",
-      "line": 8094,
+      "line": 8133,
       "values": "{ value1: previewLabel(preview) }"
     },
     {
       "file": "src/App.tsx",
-      "line": 8094,
+      "line": 8133,
       "values": "{ value1: previewLabel(preview) }"
     }
   ],
   "App.10764ef5d0": [
     {
       "file": "src/App.tsx",
-      "line": 8163
+      "line": 8203
     }
   ],
   "App.1284a7d280": [
     {
       "file": "src/App.tsx",
-      "line": 8163
+      "line": 8203
     }
   ],
   "App.5a2641ec88": [
     {
       "file": "src/App.tsx",
-      "line": 8163
+      "line": 8203
     },
     {
       "file": "src/App.tsx",
-      "line": 9155
+      "line": 9245
     }
   ],
   "App.ee72959b9b": [
     {
       "file": "src/App.tsx",
-      "line": 8163
+      "line": 8203
+    }
+  ],
+  "App.endedRollupHide": [
+    {
+      "file": "src/App.tsx",
+      "line": 8229,
+      "values": "{ name: project.name }"
+    }
+  ],
+  "App.endedRollupShow": [
+    {
+      "file": "src/App.tsx",
+      "line": 8229,
+      "values": "{ count: all.length, name: project.name }"
+    }
+  ],
+  "App.endedRollup": [
+    {
+      "file": "src/App.tsx",
+      "line": 8238,
+      "values": "{ count: all.length }"
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 9430,
+      "values": "{ count: sweep.project.length }"
+    }
+  ],
+  "App.endedRollupCrashed": [
+    {
+      "file": "src/App.tsx",
+      "line": 8239,
+      "values": "{ count: crashed }"
+    },
+    {
+      "file": "src/App.tsx",
+      "line": 8239,
+      "values": "{ count: crashed }"
+    }
+  ],
+  "App.removeEndedHere": [
+    {
+      "file": "src/App.tsx",
+      "line": 8252,
+      "values": "{ count: sweep.project.length }"
+    }
+  ],
+  "App.removeEndedEverywhere": [
+    {
+      "file": "src/App.tsx",
+      "line": 8253,
+      "values": "{ count: sweep.everywhere.length, projects: sweep.projectCount }"
     }
   ],
   "App.c084093e7b": [
     {
       "file": "src/App.tsx",
-      "line": 8186
+      "line": 8275
     }
   ],
   "App.a1329cb877": [
     {
       "file": "src/App.tsx",
-      "line": 8186,
+      "line": 8275,
       "values": "{ value1: node.direction }"
     }
   ],
   "App.17bd998ee0": [
     {
       "file": "src/App.tsx",
-      "line": 8198
+      "line": 8287
     }
   ],
   "App.d8da2c49df": [
     {
       "file": "src/App.tsx",
-      "line": 8199
+      "line": 8288
     }
   ],
   "App.50009ce1da": [
     {
       "file": "src/App.tsx",
-      "line": 8200
+      "line": 8289
     }
   ],
   "App.6b9a6ad42f": [
     {
       "file": "src/App.tsx",
-      "line": 8386,
+      "line": 8475,
       "values": "{ label: label, kind: leaf.kind }"
     }
   ],
   "App.cf9f22a31f": [
     {
       "file": "src/App.tsx",
-      "line": 8399
+      "line": 8488
     }
   ],
   "App.b1f076e834": [
     {
       "file": "src/App.tsx",
-      "line": 8400
+      "line": 8489
     }
   ],
   "App.b1e1e8d8d8": [
     {
       "file": "src/App.tsx",
-      "line": 8406,
+      "line": 8495,
       "values": "{ name: activeProject.name }"
     }
   ],
   "App.672398143e": [
     {
       "file": "src/App.tsx",
-      "line": 8407,
+      "line": 8496,
       "values": "{ name: activeProject.name }"
     },
     {
       "file": "src/App.tsx",
-      "line": 8473,
+      "line": 8562,
       "values": "{ name: project.name }"
     },
     {
       "file": "src/App.tsx",
-      "line": 8473,
+      "line": 8562,
       "values": "{ name: project.name }"
     },
     {
       "file": "src/App.tsx",
-      "line": 8571,
+      "line": 8661,
       "values": "{ name: activeProject.name }"
     },
     {
       "file": "src/App.tsx",
-      "line": 8795,
+      "line": 8885,
       "values": "{ name: activeProject.name }"
     },
     {
       "file": "src/App.tsx",
-      "line": 8795,
+      "line": 8885,
       "values": "{ name: activeProject.name }"
     },
     {
       "file": "src/App.tsx",
-      "line": 9180,
+      "line": 9270,
       "values": "{ name: projectMenu.project.name }"
     }
   ],
   "App.2d12a115d6": [
     {
       "file": "src/App.tsx",
-      "line": 8409
+      "line": 8498
     }
   ],
   "App.98527f2285": [
     {
       "file": "src/App.tsx",
-      "line": 8414
+      "line": 8503
     }
   ],
   "App.53c2b1f20b": [
     {
       "file": "src/App.tsx",
-      "line": 8461,
+      "line": 8550,
       "values": "{ value1: dragProject.side }"
     }
   ],
   "App.55092a77d5": [
     {
       "file": "src/App.tsx",
-      "line": 8472
+      "line": 8561
     }
   ],
   "App.1bd21fc49d": [
     {
       "file": "src/App.tsx",
-      "line": 8472
+      "line": 8561
     }
   ],
   "App.a325b9ccc4": [
     {
       "file": "src/App.tsx",
-      "line": 8473,
+      "line": 8562,
       "values": "{ value1: (collapsed) ? 'yes' : 'no', name: project.name }"
     }
   ],
   "App.1e7feb926e": [
     {
       "file": "src/App.tsx",
-      "line": 8473
+      "line": 8562
     }
   ],
   "App.96385e6d4b": [
     {
       "file": "src/App.tsx",
-      "line": 8473
+      "line": 8562
     }
   ],
   "App.00206486d7": [
     {
       "file": "src/App.tsx",
-      "line": 8473,
+      "line": 8562,
       "values": "{ liveCount: liveCount, value2: (liveCount===1) ? 'yes' : 'no' }"
     }
   ],
   "App.7b40fabecd": [
     {
       "file": "src/App.tsx",
-      "line": 8473,
+      "line": 8562,
       "values": "{ name: project.name }"
     },
     {
       "file": "src/App.tsx",
-      "line": 8473,
+      "line": 8562,
       "values": "{ name: project.name }"
     },
     {
       "file": "src/App.tsx",
-      "line": 9167,
+      "line": 9257,
       "values": "{ name: projectMenu.project.name }"
     }
   ],
   "App.f37ff1e765": [
     {
       "file": "src/App.tsx",
-      "line": 8485,
+      "line": 8575,
       "values": "{ attention: attention, value2: (attention === 1) ? 'yes' : 'no' }"
     }
   ],
   "App.996835ecb2": [
     {
       "file": "src/App.tsx",
-      "line": 8485
+      "line": 8575
     }
   ],
   "App.3db65f8c2a": [
     {
       "file": "src/App.tsx",
-      "line": 8491
+      "line": 8581
     }
   ],
   "App.eba869fc99": [
     {
       "file": "src/App.tsx",
-      "line": 8501,
+      "line": 8591,
       "values": "{ name: activeProject.name }"
     }
   ],
   "App.ca4558db95": [
     {
       "file": "src/App.tsx",
-      "line": 8501
+      "line": 8591
     },
     {
       "file": "src/App.tsx",
-      "line": 8571
+      "line": 8661
     }
   ],
   "App.18f56d5b48": [
     {
       "file": "src/App.tsx",
-      "line": 8510,
+      "line": 8600,
       "values": "{ name: activeProject.name, value2: lastLaunchBackend() }"
     }
   ],
   "App.1d744ebf39": [
     {
       "file": "src/App.tsx",
-      "line": 8515,
+      "line": 8605,
       "values": "{ value1: backend }"
     }
   ],
   "App.b0f0b76f48": [
     {
       "file": "src/App.tsx",
-      "line": 8522
+      "line": 8612
     },
     {
       "file": "src/App.tsx",
-      "line": 8571
+      "line": 8661
     }
   ],
   "App.87b4e8546c": [
     {
       "file": "src/App.tsx",
-      "line": 8536,
+      "line": 8626,
       "values": "{ value1: DRAWER_TABS.find(tab=>tab.id===drawerTabId)?.label||'clipboard' }"
     }
   ],
   "App.6738f41375": [
     {
       "file": "src/App.tsx",
-      "line": 8563
+      "line": 8653
     }
   ],
   "App.d6bd37c269": [
     {
       "file": "src/App.tsx",
-      "line": 8564
+      "line": 8654
     }
   ],
   "App.401ed5e6c7": [
     {
       "file": "src/App.tsx",
-      "line": 8565
+      "line": 8655
     }
   ],
   "App.359bd50d1e": [
     {
       "file": "src/App.tsx",
-      "line": 8567
+      "line": 8657
     }
   ],
   "App.b44bd0c67d": [
     {
       "file": "src/App.tsx",
-      "line": 8567
+      "line": 8657
     }
   ],
   "App.2cff249286": [
     {
       "file": "src/App.tsx",
-      "line": 8567
+      "line": 8657
     }
   ],
   "App.37a5d6485e": [
     {
       "file": "src/App.tsx",
-      "line": 8571
+      "line": 8661
     },
     {
       "file": "src/App.tsx",
-      "line": 8571
+      "line": 8661
     }
   ],
   "App.aab31cde23": [
     {
       "file": "src/App.tsx",
-      "line": 8571
+      "line": 8661
     },
     {
       "file": "src/App.tsx",
-      "line": 8571
+      "line": 8661
     }
   ],
   "App.86c4f62a77": [
     {
       "file": "src/App.tsx",
-      "line": 8571
+      "line": 8661
     }
   ],
   "App.25e3c4be47": [
     {
       "file": "src/App.tsx",
-      "line": 8571
+      "line": 8661
     }
   ],
   "App.a7b5eafa49": [
     {
       "file": "src/App.tsx",
-      "line": 8617
+      "line": 8707
     },
     {
       "file": "src/App.tsx",
-      "line": 8617
+      "line": 8707
     }
   ],
   "App.59891d08e1": [
     {
       "file": "src/App.tsx",
-      "line": 8619
+      "line": 8709
     },
     {
       "file": "src/App.tsx",
-      "line": 9240
+      "line": 9330
     }
   ],
   "App.9e6cc33add": [
     {
       "file": "src/App.tsx",
-      "line": 8624
+      "line": 8714
     },
     {
       "file": "src/App.tsx",
-      "line": 8624
+      "line": 8714
     }
   ],
   "App.d2335e8ee5": [
     {
       "file": "src/App.tsx",
-      "line": 8624
+      "line": 8714
     },
     {
       "file": "src/App.tsx",
-      "line": 8624
+      "line": 8714
     }
   ],
   "App.c5cd999b8c": [
     {
       "file": "src/App.tsx",
-      "line": 8625
+      "line": 8715
     },
     {
       "file": "src/App.tsx",
-      "line": 9303
+      "line": 9393
     }
   ],
   "App.a4e9ed5a7f": [
     {
       "file": "src/App.tsx",
-      "line": 8625,
+      "line": 8715,
       "values": "{ value1: projectSortLabel(sidebarOrder.projectSort) }"
     }
   ],
   "App.c75540e1e4": [
     {
       "file": "src/App.tsx",
-      "line": 8626
+      "line": 8716
     },
     {
       "file": "src/App.tsx",
-      "line": 8626
+      "line": 8716
     }
   ],
   "App.aae9d74909": [
     {
       "file": "src/App.tsx",
-      "line": 8630
+      "line": 8720
     },
     {
       "file": "src/App.tsx",
-      "line": 8630
+      "line": 8720
     }
   ],
   "App.029f017305": [
     {
       "file": "src/App.tsx",
-      "line": 8658,
+      "line": 8748,
       "values": "{ value1: sidebarSearchQuery.trim() }"
     }
   ],
   "App.df01256539": [
     {
       "file": "src/App.tsx",
-      "line": 8667
+      "line": 8757
     }
   ],
   "App.b33455619e": [
     {
       "file": "src/App.tsx",
-      "line": 8670
+      "line": 8760
     }
   ],
   "App.1c7320593c": [
     {
       "file": "src/App.tsx",
-      "line": 8670
+      "line": 8760
     }
   ],
   "App.b951558bcf": [
     {
       "file": "src/App.tsx",
-      "line": 8671
+      "line": 8761
     }
   ],
   "App.297b8af343": [
     {
       "file": "src/App.tsx",
-      "line": 8671
+      "line": 8761
     }
   ],
   "App.a32fcd7af9": [
     {
       "file": "src/App.tsx",
-      "line": 8692
+      "line": 8782
     }
   ],
   "App.294facb407": [
     {
       "file": "src/App.tsx",
-      "line": 8717,
+      "line": 8807,
       "values": "{ name: bucket.name, value2: (bucketCollapsed) ? 'yes' : 'no' }"
     }
   ],
   "App.cd5536fcf4": [
     {
       "file": "src/App.tsx",
-      "line": 8717,
+      "line": 8807,
       "values": "{ name: bucket.name, value2: (bucketCollapsed) ? 'yes' : 'no' }"
     }
   ],
   "App.05bb31a475": [
     {
       "file": "src/App.tsx",
-      "line": 8730,
+      "line": 8820,
       "values": "{ length: bucketItems.length, value2: (bucketItems.length===1) ? 'yes' : 'no' }"
     }
   ],
   "App.f531879276": [
     {
       "file": "src/App.tsx",
-      "line": 8731,
+      "line": 8821,
       "values": "{ liveCount: bucketStatus.liveCount, value2: (bucketStatus.liveCount===1) ? 'yes' : 'no', value3: projectRailActivityLabel[bucketStatus.activity], value4: (bucketStatus.unread) ? 'yes' : 'no' }"
     }
   ],
   "App.98d254a311": [
     {
       "file": "src/App.tsx",
-      "line": 8736
+      "line": 8826
     }
   ],
   "App.ca777a4462": [
     {
       "file": "src/App.tsx",
-      "line": 8736,
+      "line": 8826,
       "values": "{ name: bucket.name }"
     }
   ],
   "App.4d2606ab76": [
     {
       "file": "src/App.tsx",
-      "line": 8740
+      "line": 8830
     }
   ],
   "App.760c69958f": [
     {
       "file": "src/App.tsx",
-      "line": 8765
+      "line": 8855
     }
   ],
   "App.8ac79273d9": [
     {
       "file": "src/App.tsx",
-      "line": 8765
+      "line": 8855
     }
   ],
   "App.97e77d6397": [
     {
       "file": "src/App.tsx",
-      "line": 8765
+      "line": 8855
     }
   ],
   "App.6bc52fee00": [
     {
       "file": "src/App.tsx",
-      "line": 8765
+      "line": 8855
     }
   ],
   "App.49a3b54e82": [
     {
       "file": "src/App.tsx",
-      "line": 8765,
+      "line": 8855,
       "values": "{ value1: <span>:</span> }"
     }
   ],
   "App.2886e9cd42": [
     {
       "file": "src/App.tsx",
-      "line": 8774
+      "line": 8864
     }
   ],
   "App.04e2a9728a": [
     {
       "file": "src/App.tsx",
-      "line": 8775
+      "line": 8865
     },
     {
       "file": "src/App.tsx",
-      "line": 8801
+      "line": 8891
     },
     {
       "file": "src/App.tsx",
-      "line": 9444
+      "line": 9541
     }
   ],
   "App.418c326081": [
     {
       "file": "src/App.tsx",
-      "line": 8776
+      "line": 8866
     }
   ],
   "App.36c385b1f6": [
     {
       "file": "src/App.tsx",
-      "line": 8776,
+      "line": 8866,
       "values": "{ value1: status.liveCount, value2: (status.liveCount===1) ? 'yes' : 'no' }"
     }
   ],
   "App.0c62c2ad6e": [
     {
       "file": "src/App.tsx",
-      "line": 8780,
+      "line": 8870,
       "values": "{ name: project.name, value2: projectRailActivityLabel[status.activity], readLabel: readLabel }"
     }
   ],
   "App.73bac2afa0": [
     {
       "file": "src/App.tsx",
-      "line": 8782,
+      "line": 8872,
       "values": "{ name: project.name, value2: projectRailActivityLabel[status.activity], readLabel: readLabel, countLabel: countLabel }"
     }
   ],
   "App.00d60e31a4": [
     {
       "file": "src/App.tsx",
-      "line": 8795
+      "line": 8885
     },
     {
       "file": "src/App.tsx",
-      "line": 8795
+      "line": 8885
     },
     {
       "file": "src/App.tsx",
-      "line": 9187
+      "line": 9277
     }
   ],
   "App.afe2a15062": [
     {
       "file": "src/App.tsx",
-      "line": 8800
+      "line": 8890
     }
   ],
   "App.99af6606ff": [
     {
       "file": "src/App.tsx",
-      "line": 8800
+      "line": 8890
     }
   ],
   "App.243854b4d0": [
     {
       "file": "src/App.tsx",
-      "line": 8803
+      "line": 8893
     }
   ],
   "App.301fb4a40a": [
     {
       "file": "src/App.tsx",
-      "line": 8803
+      "line": 8893
     }
   ],
   "App.e0bd39aeab": [
     {
       "file": "src/App.tsx",
-      "line": 8837
+      "line": 8927
     }
   ],
   "App.b4c5c4ca34": [
     {
       "file": "src/App.tsx",
-      "line": 8930
+      "line": 9020
     }
   ],
   "App.d3819dae46": [
     {
       "file": "src/App.tsx",
-      "line": 8937
+      "line": 9027
     }
   ],
   "App.c28cdd9864": [
     {
       "file": "src/App.tsx",
-      "line": 8949
+      "line": 9039
     }
   ],
   "App.a0863486c6": [
     {
       "file": "src/App.tsx",
-      "line": 8963,
+      "line": 9053,
       "values": "{ title: tab.title, value2: (tab.scope==='session') ? 'yes' : 'no', value3: badge?` ${badge.label}.`:'' }"
     }
   ],
   "App.be2a29f044": [
     {
       "file": "src/App.tsx",
-      "line": 8964,
+      "line": 9054,
       "values": "{ title: tab.title, value2: (tab.scope==='session') ? 'yes' : 'no', value3: badge?` - ${badge.label}`:'' }"
     }
   ],
   "App.1e913d5e4a": [
     {
       "file": "src/App.tsx",
-      "line": 8979
+      "line": 9069
     }
   ],
   "App.18c08f0170": [
     {
       "file": "src/App.tsx",
-      "line": 9009
+      "line": 9099
     }
   ],
   "App.09b5dc45ad": [
     {
       "file": "src/App.tsx",
-      "line": 9010,
+      "line": 9100,
       "values": "{ value1: projects.find(project => project.id === launcherProject)?.name?.toUpperCase(), value2: (launcherSplit) ? 'yes' : 'no' }"
     }
   ],
   "App.71bc63c3eb": [
     {
       "file": "src/App.tsx",
-      "line": 9012,
+      "line": 9102,
       "values": "{ value1: <Dropdown value={launcherProfile} onChange={setLauncherProfile} options={profiles.filter(profile=>profile.backend==='shell').map(profile=>({value:profile.id,get label() { return t(\"App.31b3c58588\", { marker: profile.marker, label: profile.label }) }}))}/>, value2: <small>{profiles.find(pro"
     }
   ],
   "App.31b3c58588": [
     {
       "file": "src/App.tsx",
-      "line": 9012,
+      "line": 9102,
       "values": "{ marker: profile.marker, label: profile.label }"
     }
   ],
   "App.e059c6f9a7": [
     {
       "file": "src/App.tsx",
-      "line": 9013,
+      "line": 9103,
       "values": "{ value1: <input value={projects.find(project=>project.id===launcherProject)?.root||''} readOnly /> }"
     }
   ],
   "App.f5cc17a5ad": [
     {
       "file": "src/App.tsx",
-      "line": 9014,
+      "line": 9104,
       "values": "{ value1: profiles.find(item=>item.id===launcherProfile)?.label || t(\"App.4e686af7bd\") }"
     }
   ],
   "App.4e686af7bd": [
     {
       "file": "src/App.tsx",
-      "line": 9014
+      "line": 9104
     }
   ],
   "App.0347f794d6": [
     {
       "file": "src/App.tsx",
-      "line": 9030
+      "line": 9120
     },
     {
       "file": "src/App.tsx",
-      "line": 9461
+      "line": 9558
     }
   ],
   "App.853543bdf0": [
     {
       "file": "src/App.tsx",
-      "line": 9042
+      "line": 9132
     }
   ],
   "App.39a9db3c8f": [
     {
       "file": "src/App.tsx",
-      "line": 9046
+      "line": 9136
     }
   ],
   "App.f4c0e73e3a": [
     {
       "file": "src/App.tsx",
-      "line": 9057,
+      "line": 9147,
       "values": "{ value1: sessionName(contextMenu.session) }"
     }
   ],
   "App.c0c0fd2ee4": [
     {
       "file": "src/App.tsx",
-      "line": 9064
+      "line": 9154
     }
   ],
   "App.7778542076": [
     {
       "file": "src/App.tsx",
-      "line": 9064
+      "line": 9154
     }
   ],
   "App.db4ea3d36c": [
     {
       "file": "src/App.tsx",
-      "line": 9064
+      "line": 9154
     }
   ],
   "App.4a52d42108": [
     {
       "file": "src/App.tsx",
-      "line": 9064,
+      "line": 9154,
       "values": "{ pid: contextMenu.session.pid }"
     }
   ],
   "App.821b9f7c3a": [
     {
       "file": "src/App.tsx",
-      "line": 9065,
+      "line": 9155,
       "values": "{ branch: contextMenu.session.git.branch, value2: contextMenu.session.git.dirty?t(\"App.dc70947324\", { value1: contextMenu.session.git.dirty }):' · clean' }"
     }
   ],
   "App.dc70947324": [
     {
       "file": "src/App.tsx",
-      "line": 9065,
+      "line": 9155,
       "values": "{ value1: contextMenu.session.git.dirty }"
     }
   ],
   "App.ee9f31f742": [
     {
       "file": "src/App.tsx",
-      "line": 9065,
+      "line": 9155,
       "values": "{ branch: contextMenu.session.git.branch, value2: contextMenu.session.git.dirty ? t(\"App.8b8ea2c384\", { dirty: contextMenu.session.git.dirty }) : '' }"
     }
   ],
   "App.8b8ea2c384": [
     {
       "file": "src/App.tsx",
-      "line": 9065,
+      "line": 9155,
       "values": "{ dirty: contextMenu.session.git.dirty }"
     }
   ],
   "App.3064d79a29": [
     {
       "file": "src/App.tsx",
-      "line": 9067
+      "line": 9157
     },
     {
       "file": "src/App.tsx",
-      "line": 9219
+      "line": 9309
     },
     {
       "file": "src/App.tsx",
-      "line": 9477
+      "line": 9574
     }
   ],
   "App.54e1a1dc23": [
     {
       "file": "src/App.tsx",
-      "line": 9068
+      "line": 9158
     }
   ],
   "App.0c709e67bb": [
     {
       "file": "src/App.tsx",
-      "line": 9071
+      "line": 9161
     },
     {
       "file": "src/App.tsx",
-      "line": 9073
+      "line": 9163
     }
   ],
   "App.d640c7421d": [
     {
       "file": "src/App.tsx",
-      "line": 9071
+      "line": 9161
     },
     {
       "file": "src/App.tsx",
-      "line": 9072
+      "line": 9162
     }
   ],
   "App.5f0a6f3c63": [
     {
       "file": "src/App.tsx",
-      "line": 9074
+      "line": 9164
     }
   ],
   "App.2a9bee245e": [
     {
       "file": "src/App.tsx",
-      "line": 9075
+      "line": 9165
     }
   ],
   "App.005a08f7b9": [
     {
       "file": "src/App.tsx",
-      "line": 9080
+      "line": 9170
     }
   ],
   "App.50c8b81faf": [
     {
       "file": "src/App.tsx",
-      "line": 9081
+      "line": 9171
     }
   ],
   "App.2c19d584bf": [
     {
       "file": "src/App.tsx",
-      "line": 9081
+      "line": 9171
     }
   ],
   "App.pushScopeTurnOffHint": [
     {
       "file": "src/App.tsx",
-      "line": 9091
+      "line": 9181
     },
     {
       "file": "src/App.tsx",
-      "line": 9226
+      "line": 9316
     }
   ],
   "App.pushScopeTurnOnHint": [
     {
       "file": "src/App.tsx",
-      "line": 9091
+      "line": 9181
     },
     {
       "file": "src/App.tsx",
-      "line": 9226
+      "line": 9316
     }
   ],
   "App.a0901579bf": [
     {
       "file": "src/App.tsx",
-      "line": 9093
+      "line": 9183
     }
   ],
   "App.60dc16499e": [
     {
       "file": "src/App.tsx",
-      "line": 9103
+      "line": 9193
     }
   ],
   "App.134ad179f9": [
     {
       "file": "src/App.tsx",
-      "line": 9104
+      "line": 9194
     }
   ],
   "App.f545b74597": [
     {
       "file": "src/App.tsx",
-      "line": 9118,
+      "line": 9208,
       "values": "{ value1: voiceModeLabel(effectiveVoiceMode(contextMenu.session)) }"
     }
   ],
   "App.d6d89023c1": [
     {
       "file": "src/App.tsx",
-      "line": 9118
+      "line": 9208
     }
   ],
   "App.ca7981b46e": [
     {
       "file": "src/App.tsx",
-      "line": 9125
+      "line": 9215
     }
   ],
   "App.7be15cd189": [
     {
       "file": "src/App.tsx",
-      "line": 9125
+      "line": 9215
     }
   ],
   "App.73f6b80d85": [
     {
       "file": "src/App.tsx",
-      "line": 9125
+      "line": 9215
     }
   ],
   "App.737add4912": [
     {
       "file": "src/App.tsx",
-      "line": 9126
+      "line": 9216
     }
   ],
   "App.d1c1aa661a": [
     {
       "file": "src/App.tsx",
-      "line": 9129
+      "line": 9219
     }
   ],
   "App.5f7e3011b8": [
     {
       "file": "src/App.tsx",
-      "line": 9129
+      "line": 9219
     }
   ],
   "App.d9419486a1": [
     {
       "file": "src/App.tsx",
-      "line": 9151
+      "line": 9241
     }
   ],
   "App.f1ed324b9f": [
     {
       "file": "src/App.tsx",
-      "line": 9155
-    }
-  ],
-  "App.35292d12aa": [
-    {
-      "file": "src/App.tsx",
-      "line": 9164,
-      "values": "{ clearEndedCount: clearEndedCount }"
+      "line": 9245
     }
   ],
   "App.c1c80b0378": [
     {
       "file": "src/App.tsx",
-      "line": 9202
+      "line": 9292
     },
     {
       "file": "src/App.tsx",
-      "line": 9244
+      "line": 9334
     },
     {
       "file": "src/App.tsx",
-      "line": 9429
+      "line": 9526
     }
   ],
   "App.b1d3c17e8d": [
     {
       "file": "src/App.tsx",
-      "line": 9203
+      "line": 9293
     }
   ],
   "App.ee92ab2a6e": [
     {
       "file": "src/App.tsx",
-      "line": 9208,
+      "line": 9298,
       "values": "{ value1: projectGroups.find(group=>group.id===projectMenu.project.group_id)?.name||'Ungrouped' }"
     }
   ],
   "App.2f8baa9f69": [
     {
       "file": "src/App.tsx",
-      "line": 9208
+      "line": 9298
     }
   ],
   "App.ec0bbc23dc": [
     {
       "file": "src/App.tsx",
-      "line": 9217
+      "line": 9307
     }
   ],
   "App.fccd73a69e": [
     {
       "file": "src/App.tsx",
-      "line": 9220
+      "line": 9310
     }
   ],
   "App.a96ec22ac9": [
     {
       "file": "src/App.tsx",
-      "line": 9229
+      "line": 9319
     }
   ],
   "App.67f75846e0": [
     {
       "file": "src/App.tsx",
-      "line": 9231
+      "line": 9321
     }
   ],
   "App.94dc818ffb": [
     {
       "file": "src/App.tsx",
-      "line": 9232,
+      "line": 9322,
       "values": "{ value1: describeOpenWork(openWorkFor(projectMenu.project)) || t(\"App.545d8b2fb5\") }"
     }
   ],
   "App.545d8b2fb5": [
     {
       "file": "src/App.tsx",
-      "line": 9232
+      "line": 9322
     }
   ],
   "App.fdc03d2b69": [
     {
       "file": "src/App.tsx",
-      "line": 9233
+      "line": 9323
     }
   ],
   "App.19766ed6cc": [
     {
       "file": "src/App.tsx",
-      "line": 9234
+      "line": 9324
     },
     {
       "file": "src/App.tsx",
-      "line": 9291
+      "line": 9381
     },
     {
       "file": "src/App.tsx",
-      "line": 9477
+      "line": 9574
     },
     {
       "file": "src/App.tsx",
-      "line": 9485
+      "line": 9582
     },
     {
       "file": "src/App.tsx",
-      "line": 9503
+      "line": 9600
     }
   ],
   "App.6ed5c06df7": [
     {
       "file": "src/App.tsx",
-      "line": 9236
+      "line": 9326
     }
   ],
   "App.a8708c790b": [
     {
       "file": "src/App.tsx",
-      "line": 9239
+      "line": 9329
     }
   ],
   "App.43079d4a6a": [
     {
       "file": "src/App.tsx",
-      "line": 9241
+      "line": 9331
     }
   ],
   "App.1a2ab1407c": [
     {
       "file": "src/App.tsx",
-      "line": 9242
+      "line": 9332
     }
   ],
   "App.35be9c541d": [
     {
       "file": "src/App.tsx",
-      "line": 9243
+      "line": 9333
     }
   ],
   "App.a544945984": [
     {
       "file": "src/App.tsx",
-      "line": 9245
+      "line": 9335
     }
   ],
   "App.3bb984e096": [
     {
       "file": "src/App.tsx",
-      "line": 9246
+      "line": 9336
     }
   ],
   "App.94cfcfd359": [
     {
       "file": "src/App.tsx",
-      "line": 9248
+      "line": 9338
     }
   ],
   "App.38ba320825": [
     {
       "file": "src/App.tsx",
-      "line": 9258
+      "line": 9348
     }
   ],
   "App.392e45251a": [
     {
       "file": "src/App.tsx",
-      "line": 9259
+      "line": 9349
     }
   ],
   "App.37a8eec1ce": [
     {
       "file": "src/App.tsx",
-      "line": 9263
+      "line": 9353
     }
   ],
   "App.8227a8c31d": [
     {
       "file": "src/App.tsx",
-      "line": 9266
+      "line": 9356
     }
   ],
   "App.959dc3e980": [
     {
       "file": "src/App.tsx",
-      "line": 9280,
+      "line": 9370,
       "values": "{ name: group.name }"
     }
   ],
   "App.8d13b9a22f": [
     {
       "file": "src/App.tsx",
-      "line": 9281,
+      "line": 9371,
       "values": "{ length: held.length, value2: (held.length===1) ? 'yes' : 'no' }"
     }
   ],
   "App.c6c094bc00": [
     {
       "file": "src/App.tsx",
-      "line": 9281
+      "line": 9371
     }
   ],
   "App.fe4e8d175e": [
     {
       "file": "src/App.tsx",
-      "line": 9282
+      "line": 9372
     }
   ],
   "App.de457e7992": [
     {
       "file": "src/App.tsx",
-      "line": 9283
+      "line": 9373
     }
   ],
   "App.3aaa2dc209": [
     {
       "file": "src/App.tsx",
-      "line": 9283
+      "line": 9373
     }
   ],
   "App.996ee6f0d8": [
     {
       "file": "src/App.tsx",
-      "line": 9284
+      "line": 9374
     }
   ],
   "App.460655bcb8": [
     {
       "file": "src/App.tsx",
-      "line": 9286
+      "line": 9376
     }
   ],
   "App.4c0570e1ec": [
     {
       "file": "src/App.tsx",
-      "line": 9289,
+      "line": 9379,
       "values": "{ value1: held.length ? t(\"App.d84a90f60b\", { length: held.length, value2: (held.length===1) ? 'yes' : 'no' }) : t(\"App.c4657dcfec\") }"
     }
   ],
   "App.d84a90f60b": [
     {
       "file": "src/App.tsx",
-      "line": 9289,
+      "line": 9379,
       "values": "{ length: held.length, value2: (held.length===1) ? 'yes' : 'no' }"
     }
   ],
   "App.c4657dcfec": [
     {
       "file": "src/App.tsx",
-      "line": 9289
+      "line": 9379
     }
   ],
   "App.9dfb093e30": [
     {
       "file": "src/App.tsx",
-      "line": 9290,
+      "line": 9380,
       "values": "{ name: group.name }"
     }
   ],
   "App.5c9f4afb0e": [
     {
       "file": "src/App.tsx",
-      "line": 9304
+      "line": 9394
     }
   ],
   "App.523e8f2140": [
     {
       "file": "src/App.tsx",
-      "line": 9309
+      "line": 9399
     }
   ],
   "App.ede202bbad": [
     {
       "file": "src/App.tsx",
-      "line": 9312
+      "line": 9402
     }
   ],
   "App.c7bc29d4f2": [
     {
       "file": "src/App.tsx",
-      "line": 9314
+      "line": 9404
     }
   ],
   "App.416690f024": [
     {
       "file": "src/App.tsx",
-      "line": 9314
+      "line": 9404
     }
   ],
   "App.63dc7e9ce4": [
     {
       "file": "src/App.tsx",
-      "line": 9315
+      "line": 9405
     }
   ],
   "App.efad9ee56e": [
     {
       "file": "src/App.tsx",
-      "line": 9319
+      "line": 9409
     },
     {
       "file": "src/App.tsx",
-      "line": 9345
+      "line": 9442
     }
   ],
   "App.2b85579ff9": [
     {
       "file": "src/App.tsx",
-      "line": 9320,
+      "line": 9410,
       "values": "{ value1: (fileMenuTarget(noteMenu)!.worktree) ? 'yes' : 'no' }"
     },
     {
       "file": "src/App.tsx",
-      "line": 9346,
+      "line": 9443,
       "values": "{ value1: (fileMenuTarget(tabMenu)!.worktree) ? 'yes' : 'no' }"
     }
   ],
   "App.2840304dfe": [
     {
       "file": "src/App.tsx",
-      "line": 9321,
+      "line": 9411,
       "values": "{ value1: FILE_COPY_MAX_LINES.toLocaleString(uiLocale.value) }"
     }
   ],
   "App.b3278e5f53": [
     {
       "file": "src/App.tsx",
-      "line": 9321
+      "line": 9411
     }
   ],
   "App.684944f4c9": [
     {
       "file": "src/App.tsx",
-      "line": 9323
+      "line": 9413
     }
   ],
   "App.6b93069fcc": [
     {
       "file": "src/App.tsx",
-      "line": 9328,
+      "line": 9418,
       "values": "{ label: staticPreviewMenu.label }"
     }
   ],
   "App.7d8ab36821": [
     {
       "file": "src/App.tsx",
-      "line": 9334
+      "line": 9424
+    }
+  ],
+  "App.endedMenuLabel": [
+    {
+      "file": "src/App.tsx",
+      "line": 9429,
+      "values": "{ name: projects.find(project=>project.id===endedMenu.projectId)?.name||'' }"
     }
   ],
   "App.a0ca3d6d52": [
     {
       "file": "src/App.tsx",
-      "line": 9337,
+      "line": 9434,
       "values": "{ label: tabMenu.label }"
     }
   ],
   "App.4bbc7fc723": [
     {
       "file": "src/App.tsx",
-      "line": 9344
+      "line": 9441
     }
   ],
   "App.50a3f95231": [
     {
       "file": "src/App.tsx",
-      "line": 9355
+      "line": 9452
     }
   ],
   "App.cd1d635471": [
     {
       "file": "src/App.tsx",
-      "line": 9359
+      "line": 9456
     }
   ],
   "App.fe54455648": [
     {
       "file": "src/App.tsx",
-      "line": 9360
+      "line": 9457
     }
   ],
   "App.32783ebe74": [
     {
       "file": "src/App.tsx",
-      "line": 9362
+      "line": 9459
     }
   ],
   "App.1fa52b4b9f": [
     {
       "file": "src/App.tsx",
-      "line": 9366,
+      "line": 9463,
       "values": "{ value1: (drawerDisplayMenu.surface==='tabs') ? 'yes' : 'no' }"
     }
   ],
   "App.209b932d82": [
     {
       "file": "src/App.tsx",
-      "line": 9367
+      "line": 9464
     }
   ],
   "App.2c4765bace": [
     {
       "file": "src/App.tsx",
-      "line": 9367
+      "line": 9464
     }
   ],
   "App.0bd4f78bcb": [
     {
       "file": "src/App.tsx",
-      "line": 9368,
+      "line": 9465,
       "values": "{ value1: (display==='title') ? 'yes' : 'no' }"
     }
   ],
   "App.f7f20aa575": [
     {
       "file": "src/App.tsx",
-      "line": 9387
+      "line": 9484
     },
     {
       "file": "src/App.tsx",
-      "line": 9407
+      "line": 9504
     }
   ],
   "App.466a69d37a": [
     {
       "file": "src/App.tsx",
-      "line": 9389,
+      "line": 9486,
       "values": "{ label: drawerTab(tab).label }"
     }
   ],
   "App.7f30a7518c": [
     {
       "file": "src/App.tsx",
-      "line": 9394,
+      "line": 9491,
       "values": "{ value1: DRAWER_TABS.length-hiddenDrawerTabs.length, length: DRAWER_TABS.length }"
     }
   ],
   "App.c13cc1c7b2": [
     {
       "file": "src/App.tsx",
-      "line": 9397
+      "line": 9494
     }
   ],
   "App.2150d8df37": [
     {
       "file": "src/App.tsx",
-      "line": 9412
+      "line": 9509
     }
   ],
   "App.61bed966ce": [
     {
       "file": "src/App.tsx",
-      "line": 9415
+      "line": 9512
     }
   ],
   "App.f6f962c130": [
     {
       "file": "src/App.tsx",
-      "line": 9418
+      "line": 9515
     },
     {
       "file": "src/App.tsx",
-      "line": 9419
+      "line": 9516
     }
   ],
   "App.8a7525b149": [
     {
       "file": "src/App.tsx",
-      "line": 9430
+      "line": 9527
     }
   ],
   "App.97247ea298": [
     {
       "file": "src/App.tsx",
-      "line": 9431,
+      "line": 9528,
       "values": "{ value1: queuePendingTotal ? t(\"App.2ba861914c\", { queuePendingTotal: queuePendingTotal }) : '' }"
     }
   ],
   "App.2ba861914c": [
     {
       "file": "src/App.tsx",
-      "line": 9431,
+      "line": 9528,
       "values": "{ queuePendingTotal: queuePendingTotal }"
     }
   ],
   "App.a9e479fe98": [
     {
       "file": "src/App.tsx",
-      "line": 9432
+      "line": 9529
     }
   ],
   "App.7ca62c6a45": [
     {
       "file": "src/App.tsx",
-      "line": 9433
+      "line": 9530
     }
   ],
   "App.6725e7bbcd": [
     {
       "file": "src/App.tsx",
-      "line": 9435
+      "line": 9532
     }
   ],
   "App.d96a9b9cc5": [
     {
       "file": "src/App.tsx",
-      "line": 9436
+      "line": 9533
     }
   ],
   "App.33aafaf965": [
     {
       "file": "src/App.tsx",
-      "line": 9437,
+      "line": 9534,
       "values": "{ value1: notificationUnread ? t(\"App.52e7e13f63\", { notificationUnread: notificationUnread }) : '' }"
     }
   ],
   "App.52e7e13f63": [
     {
       "file": "src/App.tsx",
-      "line": 9437,
+      "line": 9534,
       "values": "{ notificationUnread: notificationUnread }"
     }
   ],
   "App.9514b7ff48": [
     {
       "file": "src/App.tsx",
-      "line": 9445
+      "line": 9542
     }
   ],
   "App.dc7824ba7c": [
     {
       "file": "src/App.tsx",
-      "line": 9447
+      "line": 9544
     }
   ],
   "App.17ccfa5b68": [
     {
       "file": "src/App.tsx",
-      "line": 9448
+      "line": 9545
     }
   ],
   "App.92464028c9": [
     {
       "file": "src/App.tsx",
-      "line": 9448
+      "line": 9545
     }
   ],
   "App.febb49b77e": [
     {
       "file": "src/App.tsx",
-      "line": 9461
+      "line": 9558
     }
   ],
   "App.74a883a037": [
     {
       "file": "src/App.tsx",
-      "line": 9463
+      "line": 9560
     }
   ],
   "App.b79cac926e": [
     {
       "file": "src/App.tsx",
-      "line": 9467
+      "line": 9564
     }
   ],
   "App.99904db30d": [
     {
       "file": "src/App.tsx",
-      "line": 9471
+      "line": 9568
     }
   ],
   "App.8063db5451": [
     {
       "file": "src/App.tsx",
-      "line": 9475,
+      "line": 9572,
       "values": "{ value1: renameTarget.kind.toUpperCase() }"
     }
   ],
   "App.c151bd4d70": [
     {
       "file": "src/App.tsx",
-      "line": 9475
+      "line": 9572
     }
   ],
   "App.20ca7e9ac0": [
     {
       "file": "src/App.tsx",
-      "line": 9476,
+      "line": 9573,
       "values": "{ value1: <input ref={renameInput} value={renameValue} onInput={event => setRenameValue(event.currentTarget.value)} autofocus /> }"
     }
   ],
   "App.284d0ebde0": [
     {
       "file": "src/App.tsx",
-      "line": 9477
+      "line": 9574
     }
   ],
   "App.688a6dbe81": [
     {
       "file": "src/App.tsx",
-      "line": 9481
+      "line": 9578
     }
   ],
   "App.49ee7a2787": [
     {
       "file": "src/App.tsx",
-      "line": 9481
+      "line": 9578
     }
   ],
   "App.03cdaf7b1f": [
     {
       "file": "src/App.tsx",
-      "line": 9481
+      "line": 9578
     }
   ],
   "App.8eeee5566f": [
     {
       "file": "src/App.tsx",
-      "line": 9484
+      "line": 9581
     }
   ],
   "App.2f648288d0": [
     {
       "file": "src/App.tsx",
-      "line": 9484
+      "line": 9581
     }
   ],
   "App.7f71848581": [
     {
       "file": "src/App.tsx",
-      "line": 9484,
+      "line": 9581,
       "values": "{ value1: (redeploy.kind==='update') ? 'yes' : 'no', value2: sessionsNote(redeploy.reap) }"
     }
   ],
   "App.32affe6c0e": [
     {
       "file": "src/App.tsx",
-      "line": 9485
+      "line": 9582
     }
   ],
   "App.5f60d38553": [
     {
       "file": "src/App.tsx",
-      "line": 9485
+      "line": 9582
     }
   ],
   "App.b614bfd71a": [
     {
       "file": "src/App.tsx",
-      "line": 9485
+      "line": 9582
     }
   ],
   "App.489a3765ce": [
     {
       "file": "src/App.tsx",
-      "line": 9485
+      "line": 9582
     }
   ],
   "App.9561c11798": [
     {
       "file": "src/App.tsx",
-      "line": 9485
+      "line": 9582
     }
   ],
   "App.365ae2153f": [
     {
       "file": "src/App.tsx",
-      "line": 9499,
+      "line": 9596,
       "values": "{ value1: result.errors.map(item=>`${item.script}: ${item.error}`).join(' · ') }"
     }
   ],
   "App.e1483bb9f1": [
     {
       "file": "src/App.tsx",
-      "line": 9503,
+      "line": 9600,
       "values": "{ value1: (groupEdit.id) ? 'yes' : 'no' }"
     }
   ],
   "App.831b6f970b": [
     {
       "file": "src/App.tsx",
-      "line": 9503
+      "line": 9600
     }
   ],
   "App.5b326d4444": [
     {
       "file": "src/App.tsx",
-      "line": 9503,
+      "line": 9600,
       "values": "{ value1: <input value={groupEdit.name} onInput={event=>setGroupEdit(current=>current?{...current,name:event.currentTarget.value}:current)} autofocus /> }"
     }
   ],
   "App.b62a3057b4": [
     {
       "file": "src/App.tsx",
-      "line": 9503
+      "line": 9600
     }
   ],
   "App.dc7fd704c4": [
     {
       "file": "src/App.tsx",
-      "line": 9503
+      "line": 9600
     }
   ],
   "App.53e2e9e00b": [
     {
       "file": "src/App.tsx",
-      "line": 9506
+      "line": 9603
     }
   ],
   "App.6093932357": [
     {
       "file": "src/App.tsx",
-      "line": 9506
+      "line": 9603
     }
   ],
   "App.dfc2f8e3ab": [
     {
       "file": "src/App.tsx",
-      "line": 9506
+      "line": 9603
     }
   ],
   "App.437c59bfde": [
     {
       "file": "src/App.tsx",
-      "line": 9506
+      "line": 9603
     }
   ],
   "App.d6eafe8235": [
     {
       "file": "src/App.tsx",
-      "line": 9506
+      "line": 9603
     }
   ],
   "App.af09632242": [
     {
       "file": "src/App.tsx",
-      "line": 9506
+      "line": 9603
     }
   ],
   "App.5ffd2a0fcf": [
     {
       "file": "src/App.tsx",
-      "line": 9506
+      "line": 9603
     }
   ],
   "App.e21f935f11": [
     {
       "file": "src/App.tsx",
-      "line": 9506
+      "line": 9603
     }
   ],
   "App.6ea66b04f1": [
     {
       "file": "src/App.tsx",
-      "line": 9519
+      "line": 9616
     }
   ],
   "App.5eac7a9285": [
     {
       "file": "src/App.tsx",
-      "line": 9519
+      "line": 9616
     }
   ],
   "App.e689bcfc1a": [
     {
       "file": "src/App.tsx",
-      "line": 9520
+      "line": 9617
     }
   ],
   "App.b3643dbdee": [
     {
       "file": "src/App.tsx",
-      "line": 9520
+      "line": 9617
     }
   ],
   "App.5e5fd96382": [
     {
       "file": "src/App.tsx",
-      "line": 9547
+      "line": 9644
     }
   ],
   "App.4a59622bf5": [
     {
       "file": "src/App.tsx",
-      "line": 9557
+      "line": 9654
     }
   ],
   "App.f77b12a53e": [
     {
       "file": "src/App.tsx",
-      "line": 9561
+      "line": 9658
     }
   ],
   "App.9d01a1c866": [
     {
       "file": "src/App.tsx",
-      "line": 9561
+      "line": 9658
     }
   ],
   "ApprovalChip.3abb6f6ab3": [

@@ -50,6 +50,23 @@ test('a spoken number resolves within its project, or to nothing', () => {
   assert.equal(sessionAtVoiceNumber(index,'project-a',2),null)
 })
 
+test('ended sessions number last, newest ending first, wherever their panes sit', () => {
+  const ended=(id:string,since:number):Session=>({...session(id,'project-b',1),state:'exited',state_since:since} as Session)
+  const index=buildVoiceNavigationIndex(
+    [project('project-b')],
+    [ended('done-early',5),session('live-a','project-b',2),ended('done-late',9),session('live-b','project-b',3)],
+    ()=>layout('done-early','live-a','done-late','live-b'),
+  )
+  assert.deepEqual(index.sessionsByProject.get('project-b')?.map(item=>item.id),[
+    'live-a','live-b','done-late','done-early',
+  ])
+  // Next stops at the last live session instead of walking into the folded row, and a
+  // session that ended under you still leads back to the live ones.
+  assert.equal(adjacentVoiceSession(index,'project-b','live-a',1)?.id,'live-b')
+  assert.equal(adjacentVoiceSession(index,'project-b','live-b',1),null)
+  assert.equal(adjacentVoiceSession(index,'project-b','done-early',-1)?.id,'live-b')
+})
+
 test('next/previous walks the panes and stops rather than wrapping or crossing projects', () => {
   const index=buildIndex()
   assert.equal(adjacentVoiceSession(index,'project-b','pane-first',1)?.id,'pane-second')

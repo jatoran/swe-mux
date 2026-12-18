@@ -344,6 +344,9 @@ def test_the_default_keymap_reaches_almost_every_command() -> None:
         "mobileTab.next", "mobileTab.previous", "settings.navToggle", "settings.navClose",
         # Clicking the row is what this is.
         "session.open",
+        # Unconfirmed, and it reaches every Project: one Shift away from
+        # `session.clearEnded` is too close, so it is named from the palette or a menu.
+        "session.clearEndedEverywhere",
     }
 
 

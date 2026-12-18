@@ -156,7 +156,7 @@ and reattachable browser viewports.
 - **Stand down terminates without dismissal.**
   The session context menu writes durable inactive intent before stopping the process tree, then retains the terminal-state record, sidebar row, and layout leaf.
   Inactive sessions hold no PTY, conhost, observer, ticker, delivery worker, approval grant, or standing activity.
-  They are excluded from bulk ended-session removal.
+  The sidebar rolls them up with the Project's other ended sessions, and a bulk removal takes them too (`ui.md`).
   Agent Resume continues the provider conversation; shell Restart replays the recorded launch contract.
   Both create a fresh session id and replace the inactive layout identity only after the new process is proven live.
 - **Restart agent replaces a live agent's process without leaving its conversation** (`session_restart.py`, `POST /api/sessions/{id}/restart`).

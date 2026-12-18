@@ -37,6 +37,19 @@ test('index lists each Project followed by its sessions in creation order', () =
   assert.deepEqual(index.map(item => item.order), [0, 1, 2, 3, 4])
 })
 
+test('ended sessions are indexed after the live ones, where the rolled-up row lists them', () => {
+  const index = buildSidebarSearchIndex(
+    [project('p1', 'swe-mux')],
+    [
+      session('old', 'p1', 'old', { created_at: 1, state: 'exited', state_since: 50 }),
+      session('live', 'p1', 'live', { created_at: 2, state: 'idle' }),
+      session('new', 'p1', 'new', { created_at: 3, state: 'crashed', state_since: 60 }),
+    ],
+  )
+  assert.deepEqual(index.map(item => item.id), ['p1', 'live', 'new', 'old'])
+  assert.deepEqual(index.map(item => item.ended), [false, false, true, true])
+})
+
 test('a session indexes under the name its row draws, not always its spawned name', () => {
   const [, generated, renamed] = buildSidebarSearchIndex(
     [project('p1', 'swe-mux')],
@@ -147,7 +160,7 @@ test('a live session outranks an ended one of the same name', () => {
     'build',
   )
   // Both are still drawn - an ended pane stays readable - but the ended one is not best.
-  assert.deepEqual(drawn(result), ['project:p1', 'session:dead', 'session:live'])
+  assert.deepEqual(drawn(result), ['project:p1', 'session:live', 'session:dead'])
   assert.equal(result!.best?.id, 'live')
 })
 

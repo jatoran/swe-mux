@@ -1,3 +1,4 @@
+import { endedLast, isEnded } from './endedSessions.ts'
 import { terminalIds, type PaneLayout } from './layout.ts'
 import type { Project, Session } from './types.ts'
 
@@ -13,6 +14,8 @@ export type VoiceNavigationIndex={
 /**
  * Build the spoken navigation index from the same ordering the sidebar renders.
  * Pending optimistic rows are not addressable because their ids and placement are not final.
+ * Ended sessions number after every live one, where the sidebar's rolled-up row holds them, so
+ * an ending never renumbers the live session drawn above it out of step with the screen.
  */
 export function buildVoiceNavigationIndex(
   projects:Project[],
@@ -29,12 +32,13 @@ export function buildVoiceNavigationIndex(
     const byId=new Map(children.map(session=>[session.id,session]))
     const paneOrder=terminalIds(layoutFor(project))
     const seen=new Set<string>()
-    const ordered:Session[]=[]
+    const placed:Session[]=[]
     for(const id of paneOrder){
       const session=byId.get(id)
-      if(session&&!seen.has(id)){seen.add(id);ordered.push(session)}
+      if(session&&!seen.has(id)){seen.add(id);placed.push(session)}
     }
-    for(const session of children)if(!seen.has(session.id))ordered.push(session)
+    for(const session of children)if(!seen.has(session.id))placed.push(session)
+    const ordered=endedLast(placed)
     sessionsByProject.set(project.id,ordered)
     ordered.forEach((session,sessionIndex)=>sessionAddressById.set(session.id,{
       projectNumber:projectIndex+1,
@@ -54,7 +58,9 @@ export function sessionAtVoiceNumber(
   return Number.isInteger(number)&&number>0?index.sessionsByProject.get(projectId)?.[number-1]||null:null
 }
 
-/** Resolve a neighboring session from the canonical rendered order without wrapping. */
+/** Resolve a neighboring live session from the canonical rendered order without wrapping.
+ *  Ended sessions are stepped over: their rows are folded away, so landing on one would look
+ *  like the workspace jumping somewhere the sidebar does not show. */
 export function adjacentVoiceSession(
   index:VoiceNavigationIndex,
   projectId:string,
@@ -63,5 +69,9 @@ export function adjacentVoiceSession(
 ):Session|null{
   const ordered=index.sessionsByProject.get(projectId)||[]
   const current=ordered.findIndex(session=>session.id===sessionId)
-  return current<0?null:ordered[current+direction]||null
+  if(current<0)return null
+  for(let index=current+direction;index>=0&&index<ordered.length;index+=direction){
+    if(!isEnded(ordered[index]))return ordered[index]
+  }
+  return null
 }

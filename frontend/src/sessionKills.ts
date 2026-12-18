@@ -88,8 +88,11 @@ export function killRemovedTheSession(status: number | undefined): boolean {
  * second request is still running, briefly showing a row the operator has twice said
  * they are done with.
  *
- * Order follows the caller's list, so the sweep removes rows in the order the sidebar
- * drew them and the layout write below stays deterministic.
+ * Stood-down sessions are in it. They are rolled into the same `Ended (N)` row
+ * (`endedSessions.ts`), and a sweep that left some of that count behind would read as
+ * having failed.
+ *
+ * Order follows the caller's list, so the layout write below stays deterministic.
  */
 export function clearableEndedSessions(
   sessions: readonly Session[], projectId: string, tombstones: KillTombstones,
@@ -97,7 +100,6 @@ export function clearableEndedSessions(
   return sessions.filter(session =>
     session.project_id === projectId
     && (session.state === 'exited' || session.state === 'crashed')
-    && session.inactive !== true
     && !tombstones[session.id])
 }
 

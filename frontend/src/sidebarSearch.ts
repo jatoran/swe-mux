@@ -33,6 +33,7 @@
  * `Project`/`Session`: this module reads a handful of fields, and declaring the
  * whole payload would make the tests build one.
  */
+import { endedLast, isEnded } from './endedSessions.ts'
 import { fieldScore, normalizeSearchText } from './fuzzyText.ts'
 import { sessionDisplayName } from './sessionNames.ts'
 
@@ -62,6 +63,8 @@ export type SearchableSession = {
   generated_title?: string
   backend?: string
   state?: string
+  state_since?: number
+  last_activity_ts?: number
   created_at?: number
   git?: { branch?: string; worktree?: string | null } | null
 }
@@ -85,8 +88,6 @@ export type SidebarSearchCandidate = {
   ended: boolean
 }
 
-const DEAD_STATES = ['exited', 'crashed']
-
 /**
  * Build the candidate list, in sidebar reading order.
  *
@@ -96,6 +97,8 @@ const DEAD_STATES = ['exited', 'crashed']
  * leaf for; the ones it does are ordered by the pane tree instead, and that
  * distinction is not worth threading a layout through a pure module for, because
  * it only ever decides which of two identically scored rows is drawn first.
+ * Ended sessions come after the live ones, in the order their rolled-up row lists them,
+ * because the arrow keys walk this order over the rows on screen.
  */
 export function buildSidebarSearchIndex(
   projects: SearchableProject[],
@@ -120,9 +123,9 @@ export function buildSidebarSearchIndex(
       order: candidates.length,
       ended: false,
     })
-    const children = [...(byProject.get(project.id) || [])].sort(
+    const children = endedLast([...(byProject.get(project.id) || [])].sort(
       (left, right) => (left.created_at || 0) - (right.created_at || 0) || left.id.localeCompare(right.id),
-    )
+    ))
     for (const session of children) {
       // The same rule the row draws by, so what you read is what you match against.
       const label = sessionDisplayName(session) || session.id
@@ -136,7 +139,7 @@ export function buildSidebarSearchIndex(
         key: normalizeSearchText(label),
         keywords: normalizeSearchText(`${project.name} ${session.backend || ''} ${checkout}`),
         order: candidates.length,
-        ended: DEAD_STATES.includes(session.state || ''),
+        ended: isEnded(session),
       })
     }
   }

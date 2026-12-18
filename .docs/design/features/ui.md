@@ -122,6 +122,15 @@ See [UI localization](localization.md) for the rendering and identity boundaries
   Device-local means stored per browser, not per visit: every one of them survives a reload, a daemon restart, and a desktop redeploy.
   Root Projects always precede Groups.
   Behavior detail lives in `projects.md`.
+- **Ended sessions roll up into one row.**
+  Everything in a Project with no process behind it - exited, crashed, or stood down - is drawn as a single `Ended (N)` row under its live sessions, at any count including one.
+  An ended session stays listed until it is dismissed, so without the fold a few days of finished work pushed the live rows off the screen.
+  - **Only the arrow expands it.** The row's body does nothing on a press: it is where a thumb lands while scrolling and it is the hold target for the menu, so opening on any tap would mostly open by accident. On touch the arrow's target is 44px, taken from the list's indent rather than from the label.
+  - **It always starts folded.** Expansion lasts until it is folded, the page reloads, the whole tree is folded, or the Project has no ended sessions left. It is not stored, because keeping finished work out of the way is the row's whole purpose.
+  - **Expanded, it lists the newest ending first**, as ordinary session rows with their ordinary menu. They cannot be dragged and are not drop targets: their position here is not their position in the pane tree.
+  - **A folded row answers for what it hides.** It takes the selection highlight while the pane on screen is one of its sessions, and it carries a red mark while one of them crashed, because an ending nobody asked for is the one that has to be noticed.
+  - **The sidebar is all it changes.** The pane tree keeps every leaf, so the tab and the readable pane stay, and a resumed session returns to the place it had.
+  - Right-click, or a hold on touch, opens its menu: the two sweeps described under "Menus and overlays".
 - No sidebar row is indented for pane geometry. Sessions sharing a tabbed pane are marked by a
   vertical thread drawn through their status dots instead of by a bracket in a left gutter, so
   they sit at exactly the depth a session alone in its pane does.
@@ -347,10 +356,11 @@ Its rules, and what each one is defending:
   A node that matched keeps its subtree: a Group matched by name keeps its Projects and their sessions, and a Project matched by name keeps its sessions, so typing a Project's name never renders it as an empty heading.
   A node that is kept keeps its ancestors: a matching session pulls its Project and that Project's Group back on screen, because a row with no heading over it does not say where it lives.
 - **A pruned pane tree stops describing branches it no longer draws.**
-  The layout cluster a split or a stack renders counts the terminals *still drawn* rather than the terminals present, so a split whose other side was filtered out collapses to a plain row instead of drawing an empty branch beside the match.
+  The layout cluster a split or a stack renders counts the terminals *still drawn* rather than the terminals present, so a split whose other side was filtered out, or has ended and rolled up, collapses to a plain row instead of drawing an empty branch beside the match.
   It is the same count the tree already used to skip layout nodes holding no terminal.
 - **A fold never hides a match.**
   While a query is up, a Project with anything left under it and a Group with anything left in it both draw open whatever their stored fold says - answering "where is X" with a closed section is answering with silence.
+  The rolled-up `Ended (N)` row does the same, listing only its matches under its full count, so its sweeps still name the number they take.
   The stored flags are untouched and return when the filter clears, which is why folding is *inert* while filtering: the Project row draws its collapse spacer instead of its toggle, and a Group header's fold click does nothing, rather than setting a preference whose effect nobody can see.
 - **Every sidebar drag is inert while a query is up.**
   A drop computes its insertion index from the rows that are drawn, so reordering a partial tree would move a Project, a Group, or a session somewhere nobody aimed at.
@@ -431,7 +441,7 @@ Its rules, and what each one is defending:
   The marks come from `railIcons.tsx`, the drawer set, so a concept appearing in more than one place (Notes, Queue, Actions, Alerts, History, Groups, Settings) is literally the same drawing.
   `MenuGroup` takes an `icon` for the same reason and lines its header up with the rows it sits among.
   Where one control's label switches, its mark switches with it or it contradicts the word beside it: Stand down wears a power glyph, Kill and remove names its destructive scope, and an ended session's Remove from sidebar wears a bin.
-  An inactive session replaces Stand down with Resume or Restart terminal, reports No process instead of a stale PID, and retains a dimmed row and tab until explicit removal.
+  An inactive session replaces Stand down with Resume or Restart terminal, reports No process instead of a stale PID, and retains a dimmed tab, and a dimmed row inside the Project's `Ended (N)` row, until explicit removal.
   A live agent's menu adds **Restart agent (fresh process)** above Stand down (`features/sessions.md`), resolved by `restartAgent.ts` from the daemon's eligibility probe, which the menu reads when it opens.
   An unavailable restart stays a pressable row marked `aria-disabled`, with its reason as a second line (`.menu-row-detail`) as well as the tooltip, because a phone has no hover and a disabled button answers a tap with nothing.
   A refusal only a human may override becomes "Restart agent anyway…" (`data-variant="danger"`), and its first press only arms a "Confirm restart" row that lists what will be lost; the second press sends `force`.
@@ -519,15 +529,20 @@ Its rules, and what each one is defending:
 - **Every session-menu row acts on that session, immediately.**
   `Insert prompt template` and `Processes and previews` left it entirely: both open a whole surface of their own (the prompt library, the Resources dialog) from a menu whose every other row does something to the session and closes, and both remain a palette command and a drawer tab away from wherever you already are.
   `Open in focused pane` left for a simpler reason - clicking the row already does it, from the same list the menu was opened on.
-- **One row acts on the Project instead, and it is the sweep.**
-  Beneath `Remove from sidebar`, a session that has already ended offers `Remove all N ended sessions`, which clears every ended row in *that session's* Project at once.
-  Ended sessions arrive in runs - a wave of worktree agents finishes, a Project is left overnight - so the row that clears exactly one of them is the row you click nine times, with the list re-sorting under the pointer between each.
-  It is the single exception to the rule above, and the exception is narrow in three ways.
-  It appears only on a row that is itself ended, so it is never offered as a way to reach past a live session.
-  It appears only when the count is above one, because at one it is the row directly above it word for word, and a menu that offers the same act twice makes both rows worth reading to find out they are the same.
-  And it acts on the Project of the session the menu was opened on, not the Project on screen: the sidebar draws every Project's rows at once, so the menu can be opened on a row belonging to a Project that is not the selected one, and sweeping that other Project would clear rows nobody was pointing at.
-  It carries its own mark rather than a second bin, for the same reason `Copy path` was split from `Copy` - the two sit on adjacent rows, and one glyph drawn twice would leave the icon column silent about which of them removes one row and which removes all of them.
-  Neither the row nor the palette command (`session.clearEnded`) confirms, on the same argument the single remove already makes: an ended session has no process to interrupt and no turn left to lose, and that does not weaken at nine.
+- **Two rows act on more than that session, and they are the sweeps.**
+  Beneath `Remove from sidebar`, an ended session offers `Remove all N ended in this project` and, when another Project in the sidebar has ended sessions too, `Remove all N ended in M projects`.
+  The rolled-up row's own menu holds the same two and nothing else (see "Ended sessions roll up into one row").
+  Ended sessions arrive in runs - a wave of worktree agents finishes, a Project is left overnight - so the row that clears exactly one of them is the row you click nine times.
+  They are the single exception to the rule that a session menu acts on its session, and the exception is narrow.
+  - They appear only on a row that is itself ended, so a sweep is never offered as a way to reach past a live session.
+  - From a session's menu the Project sweep appears only when the count is above one, because at one it is `Remove from sidebar` word for word.
+  - The wide sweep appears only when it would take more than the narrow one, so the two are never the same act under two labels.
+  - The Project is the one the menu was opened on, not the one on screen: the sidebar draws every Project's rows at once, and sweeping the selected Project would clear rows nobody was pointing at.
+  - The wide sweep stops at the Projects the sidebar shows. A hidden Project has no rows to clear, and removal deletes what its sessions printed.
+  - **Stood-down sessions are included.** The label's number is the rolled-up row's number, and a sweep that left part of it behind would read as having failed. An agent's conversation stays in History and can be resumed from there; a stood-down shell's restart contract goes with it.
+
+  Each of the three removals carries its own mark, for the same reason `Copy path` was split from `Copy`: they sit on adjacent rows, and one glyph drawn three times would leave the icon column silent about how far each one reaches.
+  Neither the rows nor the palette commands (`session.clearEnded`, `session.clearEndedEverywhere`) confirm, on the argument the single remove already makes: an ended session has no process to interrupt and no turn left to lose, and that does not weaken at nine.
 - **The session menu is still tiered by source.** A session's own header (`⋯`, or right-click on the pane bar) carries `Copy working directory`; a sidebar row, a desktop tab title and a mobile tab do not.
   Those menus are opened by pointing at a session from a list, and what a person points at a list row for is Rename, read state, broadcast, and Kill.
   Same action, same registry command, one surface.
@@ -3805,6 +3820,7 @@ Colour still arrives through the existing `.state-dot` state classes, so themes 
 - `frontend/src/viewHistory.ts`
 - `frontend/src/modalFocus.ts`
 - `frontend/src/sidebarSearch.ts`
+- `frontend/src/endedSessions.ts`
 - `frontend/src/fuzzyText.ts`
 - `frontend/src/sessionRowConfig.ts`
 - `frontend/src/sessionRowFields.ts`

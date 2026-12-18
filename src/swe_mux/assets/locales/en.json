@@ -1460,6 +1460,7 @@
   "keybinding.command.session.openSplitHorizontal": "Open selected session in split right",
   "keybinding.command.session.openSplitVertical": "Open selected session in split below",
   "keybinding.command.session.customSplit": "New custom terminal in split",
+  "keybinding.command.session.clearEndedEverywhere": "Remove every ended session in every project",
   "keybinding.command.sidebar.open": "Open navigation sidebar",
   "keybinding.command.sidebar.close": "Close navigation sidebar",
   "keybinding.command.sidebar.toggle": "Toggle navigation sidebar",
