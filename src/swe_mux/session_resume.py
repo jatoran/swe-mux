@@ -48,7 +48,8 @@ from pathlib import Path
 from typing import Any
 
 from .conversation_fork import PointFork, fork_at
-from .harness import branch_strategy, has_observable_transcript
+from .harness import branch_strategy, descriptor, has_observable_transcript
+from .prompt_queue import stage_seed_argv
 from .spawn_probe import spawn_settled
 from .transcript_fork import ForkRefused, ForkUnsupported
 from .transcript_repair import resolve_row_transcript
@@ -276,6 +277,7 @@ async def resume_run(
     flow: str = "",
     conversation_id: str = "",
     fork: dict[str, Any] | None = None,
+    prompt: str = "",
 ) -> ResumeOutcome:
     """Reopen ``row``'s conversation in a new pane, or raise `ResumeRefused`.
 
@@ -284,6 +286,9 @@ async def resume_run(
     adapter, its Project), but the pane opens the fork, and a fork is a conversation
     nothing has ever held - so the claim checks are skipped and the resumed pane
     earns its own run row rather than inheriting the source's.
+
+    ``prompt`` is what the CLI starts the reopened conversation on, from its command line.
+    Only for a harness measured to take one there (`session_continuation.py`).
 
     Layout attachment and lineage stay with the caller. They are what the two callers
     genuinely differ on: the route attaches beside the pane the operator was looking
@@ -323,6 +328,12 @@ async def resume_run(
         else bool(adapter.resume_continues_conversation(str(row["cwd"]), str(project.root)))
     )
     requested = name.strip()
+    opening: dict[str, Any] = {}
+    if prompt:
+        opening["args"] = [
+            *descriptor(str(row["backend"])).seed_prompt_argv,
+            await asyncio.to_thread(stage_seed_argv, str(project.root), prompt),
+        ]
     session, attempts, failure = await spawn_settled(
         sessions,
         alive=_conversation_taken(sessions, row, conversation_id or str(row["native_id"])),
@@ -338,6 +349,7 @@ async def resume_run(
         adopt_run_id=str(row["id"]) if adopts else None,
         auto_named=None if requested else bool(row.get("auto_named")),
         project_label=project.name,
+        **opening,
     )
     if session is None:
         detail = failure.describe() if failure is not None else "no failure recorded"

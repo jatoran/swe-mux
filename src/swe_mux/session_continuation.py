@@ -13,9 +13,15 @@ original's work beside the original, or make the branch it was asked for again. 
 told what it is, what the other session is doing, and that they share a directory, in
 fixed words with only names and ids filled in.
 
-A branch starts on its prompt, as a spawned session does: it exists for it. A resumed
-conversation belonged to somebody before the agent asked for it, so its prompt goes
-through the prompt queue like any message one agent leaves another, under the same rules.
+Both start on their prompt, from the CLI's own command line, as a spawned session does.
+Pasting it into the new pane instead loses the start of it: Codex replaces its composer
+when it finishes loading, about twenty seconds in, and a paste that lands across that
+moment arrives without its beginning (measured 2026-12-18 on 0.178.0). Nothing on the
+daemon's side can see the moment, because a reopened conversation looks idle throughout.
+
+The prompt queue still carries a resume's prompt in two cases: while automatic delivery is
+held back for the whole install, which is a person saying nothing is to be sent unseen, and
+for a CLI not known to take a prompt when it resumes.
 """
 
 from __future__ import annotations
@@ -27,6 +33,7 @@ from typing import Any
 
 from . import session_titles
 from .conversation_target import ConversationTarget, pane_on, resolve_conversation_target
+from .harness import branch_strategy
 from .prompt_queue import QueueError
 from .session_branch import (
     BranchOutcome,
@@ -72,7 +79,7 @@ class Opened:
     opened: bool
     #: What was cut and where, for a branch the CLI did not make by itself.
     fork: dict[str, Any] | None = None
-    #: The queued prompt of a resume.
+    #: The queued prompt of a resume that did not start on it.
     message: dict[str, Any] | None = None
 
 
@@ -86,6 +93,7 @@ class SessionContinuations:
         automation_store: Any,
         events: Any,
         enqueue: Callable[..., Awaitable[dict[str, Any]]],
+        delivery_brake: Callable[[], Awaitable[str | None]],
     ) -> None:
         self._sessions = sessions
         self._projects = projects
@@ -93,6 +101,7 @@ class SessionContinuations:
         self._store = automation_store
         self._events = events
         self._enqueue = enqueue
+        self._delivery_brake = delivery_brake
 
     async def target(self, caller: Any, named: Any, project: Any) -> ConversationTarget:
         """The conversation an agent named."""
@@ -171,10 +180,16 @@ class SessionContinuations:
     async def resume(
         self, target: ConversationTarget, *, prompt: str, asker: Asker, name: str = ""
     ) -> Opened:
-        """Reopen the conversation, or find it open, and leave the prompt in its queue."""
+        """Reopen the conversation on the prompt, or find it open and leave it a message."""
         live = target.live_session
         if live is None:
             row = dict(target.row)
+            # A branch is a resume of the copy that was made for it, so a harness that can
+            # be branched is one whose resume has been measured taking a prompt.
+            starts_on_it = (
+                branch_strategy(row.get("backend")) is not None
+                and await self._delivery_brake() is None
+            )
             titles = await session_titles.generated_titles(
                 self._store, {session_titles.row_run_id(row)}
             )
@@ -187,11 +202,20 @@ class SessionContinuations:
                     target_project_id=str(target.project.id),
                     name=name,
                     flow=f"resume asked for by session {asker.session_id}",
+                    prompt=f"{_resume_header(asker, True)}\n\n{prompt}" if starts_on_it else "",
                 )
             except ResumeRefused as refusal:
                 raise _queue_error(refusal, refusal.status) from refusal
             await record_lineage(self._store, row, outcome, origin="agent")
             live = outcome.session
+            if starts_on_it:
+                log.info(
+                    "conversation reopened on its prompt run=%s session=%s asked_by=%s",
+                    target.run_id,
+                    live.record.id,
+                    asker.session_id,
+                )
+                return Opened(live, True)
             opened = True
         else:
             opened = False

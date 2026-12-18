@@ -380,7 +380,10 @@ async def test_an_agent_branches_itself_and_the_branch_is_resumed(
             pytest.skip("set SWEMUX_LIVE_TRUSTED_ROOT to a scratch folder Claude trusts")
         root = Path(TRUSTED_ROOT)
     trusted = _trusting(backend, root)
-    async with isolated_daemon(tmp_path, root=root, harness_args=trusted) as daemon:
+    # Off by default, and while it is off a resumed prompt waits in the queue for a person.
+    async with isolated_daemon(
+        tmp_path, root=root, harness_args=trusted, auto_delivery_enabled=True
+    ) as daemon:
         project_id = await daemon.register_project()
         caller_sid, _pid, token = await _spawn_agent(
             daemon, project_id, backend, "caller",
@@ -418,12 +421,17 @@ async def test_an_agent_branches_itself_and_the_branch_is_resumed(
             token, "request_resume", {"target": run_id, "prompt": "Reply with the word RESUMED."}
         )
         assert not is_error, resumed
-        assert resumed["status"] == "spawned", resumed
-        assert resumed["message"]["state"] == "armed", resumed
-        # The conversation it reopened is the branch's own, with everything in it.
-        await _until_said(
-            daemon, token, str(resumed["session_id"]), "assistant", "persimmon", seconds=60
+        assert resumed["status"] == "spawned" and "message" not in resumed, resumed
+        resumed_sid = str(resumed["session_id"])
+        heard = await _until_said(
+            daemon, token, resumed_sid, "assistant", "RESUMED", seconds=90
         )
+        # The conversation it reopened is the branch's own, with everything in it.
+        assert any("persimmon" in text for text in heard), heard
+        # And what it was asked arrived whole: a paste into a CLI that is still loading
+        # loses its beginning.
+        asked = (await _said(daemon, token, resumed_sid, "user"))[-1]
+        assert "[swe-mux] Agent session" in asked and "\n\nReply with" in asked, asked
 
 
 @pytest.mark.live_agent

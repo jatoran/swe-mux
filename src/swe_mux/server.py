@@ -2197,6 +2197,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         automation_store=automation_store,
         events=events,
         enqueue=prompt_queue.enqueue,
+        delivery_brake=auto_delivery.install_brake,
     )
     publish(app, {keys.CONTINUATIONS: continuations})
 

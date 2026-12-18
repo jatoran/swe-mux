@@ -55,6 +55,7 @@ class World:
         self.drafts: list[dict[str, Any]] = []
         self.notified: list[dict[str, Any]] = []
         self.dies = False
+        self.brake: str | None = None
         self.events = Events()
         self.store = FakeAutomationStore({"run-worker": "Storage migration"})
         project = SimpleNamespace(id="p1", name="Main", root=str(self.root))
@@ -73,6 +74,7 @@ class World:
             automation_store=self.store,
             events=self.events,
             enqueue=self._enqueue,
+            delivery_brake=self._brake,
         )
         self.control = SessionControlService(
             sessions=manager,
@@ -146,6 +148,9 @@ class World:
     async def _enqueue(self, **kwargs: Any) -> dict[str, Any]:
         self.queued.append(kwargs)
         return {"id": f"msg-{len(self.queued)}", "state": "armed"}
+
+    async def _brake(self) -> str | None:
+        return self.brake
 
     async def _draft(self, _caller: Any, **kwargs: Any) -> dict[str, Any]:
         self.drafts.append(kwargs)
@@ -320,12 +325,33 @@ async def test_an_agent_resumes_a_past_conversation_now(world: World) -> None:
     # The same conversation and the same run, not a copy of either.
     assert spawn["resume_native_id"] == WORKER and spawn["adopt_run_id"] == "run-worker"
     assert spawn["name"] == "Storage migration"
+    # On the command line, not pasted: a CLI still loading loses the start of a paste.
+    header, _, body = world.prompt().partition("\n\n")
+    assert body == "Is the migration safe to run?"
+    assert 'Agent session "orchestrator" (pane-caller) reopened this conversation' in header
+    assert "It is not from the operator" in header
+    assert not world.queued and "message" not in result
+
+
+async def test_a_resume_waits_in_the_queue_while_nothing_may_be_sent_unseen(
+    world: World,
+) -> None:
+    """The install-wide hold is a person's, and reopening a session is no way around it."""
+    world.end(world.worker)
+    world.brake = "auto-delivery is paused install-wide"
+
+    result = await world.control.resume(
+        world.caller, target="run-worker", prompt="Is the migration safe to run?"
+    )
+
+    assert "args" not in world.spawned[0]
     message = world.queued[0]
     assert message["target_session_id"] == "new-1"
     assert message["body"].endswith("Is the migration safe to run?")
     assert "It is not from the operator" in message["body"]
     assert (message["sender_kind"], message["sender_id"]) == ("agent", "pane-caller")
     assert result["message"] == {"message_id": "msg-1", "state": "armed"}
+    assert "has not been sent" in result["note"]
 
 
 async def test_resuming_an_open_conversation_messages_it_instead(world: World) -> None:
@@ -403,7 +429,7 @@ async def test_approving_a_resume_reopens_the_conversation(tmp_path: Path) -> No
     )
 
     assert world.spawned[0]["resume_native_id"] == WORKER
-    assert world.queued[0]["body"].endswith("Still safe?")
+    assert world.prompt().endswith("Still safe?")
 
 
 # ---------------------------------------------------------------------- naming

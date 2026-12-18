@@ -71,12 +71,16 @@ _CONTINUED_NOTES = {
         "end it with end_session when its work is done."
     ),
     RESUME: (
-        "The conversation was reopened and your prompt is in its queue as a message from "
-        "you; it is delivered once the session is at its prompt and only while it accepts "
-        "agent messages, which message_status reports. End it with end_session when its "
-        "work is done."
+        "The conversation was reopened and started on your prompt, and its pane was still up "
+        "a moment later. Read the answer with read_transcript, and end it with end_session "
+        "when its work is done."
     ),
 }
+_QUEUED_NOTE = (
+    "The conversation was reopened and your prompt is in its queue as a message from you. "
+    "It has not been sent: message_status says what it is waiting for. End the session with "
+    "end_session when its work is done."
+)
 
 
 class GracefulEndOp(Protocol):
@@ -494,7 +498,7 @@ class SessionControlService:
                 if opened.message
                 else {}
             ),
-            "note": _CONTINUED_NOTES[kind],
+            "note": _QUEUED_NOTE if opened.message else _CONTINUED_NOTES[kind],
         }
 
     def _count_spawn(self, caller: Any, session_id: str) -> None:
