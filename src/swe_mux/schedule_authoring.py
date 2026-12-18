@@ -32,6 +32,12 @@ A pending request is the schedule row itself (`schedule_store.py`), never a seco
 of the definition: the Fleet Queue and the Schedule tab both read the row, and
 approving it is one conditional update that two devices cannot both win.
 
+**Agents may change each other's schedules.** Where the schedule's own Project grants
+agents direct scheduling, any agent may edit, pause, re-arm or cancel a schedule any
+agent wrote (`_changeable`). One that could only be touched by the session that wrote
+it outlived every session able to stop it. A schedule a *person* wrote is still theirs,
+and a Project at `draft` still puts a person in front of all of it.
+
 **MCP is transport, not authority.** `mcp.py` translates arguments and nothing else;
 every bound lives here, so the HTTP route a person uses and the tool an agent uses
 cannot drift into two definitions of a legal schedule.
@@ -59,12 +65,15 @@ from .schedule_store import (
     DISABLED_AWAITING_APPROVAL,
     DISABLED_CANCELLED,
     DISABLED_DISMISSED,
+    DISABLED_PAUSED,
+    AgentEdit,
     ScheduleAuthor,
     ScheduleStore,
 )
 from .scheduler import spec_from_row
 from .schedules import (
     FREQUENCY_COUNT_CEILING,
+    SCHEDULE_GRANT_GRANTED,
     ScheduleError,
     ScheduleSpec,
     agent_schedule_verdict,
@@ -82,6 +91,22 @@ log = logging.getLogger(__name__)
 # The four ways an agent names *when*. Exactly one per request, so a body can never
 # carry both a cron expression and an interval the way a partial-update surface does.
 TRIGGER_ARGS = ("at", "in_minutes", "cron", "every_minutes")
+# What `update_schedule` can change. Which conversation a resume reopens is absent on
+# purpose: another target is another schedule.
+UPDATE_ARGS = (
+    "label",
+    "prompt",
+    *TRIGGER_ARGS,
+    "timezone",
+    "expires_in_days",
+    "overlap",
+    "daily_run_cap",
+    "catch_up",
+    "when_live",
+    "backend",
+    "model",
+    "name",
+)
 # A one-off must be at least this far ahead. A "schedule" for the current minute is a
 # spawn the agent should have made directly, and it races the sweep that would fire it.
 MIN_ONCE_LEAD_SECONDS = 60.0
@@ -321,7 +346,6 @@ class ScheduleAuthoringService:
                 "would fire; tell the operator if a schedule is needed",
                 status=403,
             )
-        record = caller.record
         action = str(args.get("action") or ("resume" if args.get("target") else "spawn"))
         if action not in {"spawn", "resume"}:
             raise QueueError("invalid_action", "action must be spawn or resume", status=400)
@@ -370,14 +394,7 @@ class ScheduleAuthoringService:
                 "requests_left_this_hour": requests_left,
                 "note": "Nothing was written. Repeat the call without dry_run to create it.",
             }
-        author = ScheduleAuthor(
-            kind=AUTHOR_AGENT,
-            session_id=str(record.id),
-            run_id=str(getattr(record, "agent_run_id", "") or ""),
-            name=str(getattr(record, "name", "") or record.id),
-            project_id=str(getattr(record, "project_id", "") or ""),
-            reason=str(args.get("reason") or "")[:500],
-        )
+        author = self._author(caller, str(args.get("reason") or ""))
         row = await self.store.create(
             project_id=str(project.id),
             project_root=str(project.root),
@@ -420,26 +437,12 @@ class ScheduleAuthoringService:
         )
 
     async def cancel(self, caller: Any, schedule_id: str, reason: str = "") -> dict[str, Any]:
-        """`mux.cancel_schedule`: withdraw a schedule this agent wrote.
+        """`mux.cancel_schedule`: withdraw a schedule an agent wrote.
 
         Disarmed rather than deleted, so its run history and the record of what was
-        asked for stay readable. A schedule a person wrote, or another agent wrote, is
-        refused: withdrawing someone else's standing decision is not this tool's to do.
+        asked for stay readable. Whose it may be is `_changeable`'s rule.
         """
-        row = await self.store.get(str(schedule_id or "").strip())
-        if row is None:
-            raise QueueError(
-                "not_found",
-                "no schedule with that id; list_schedules(mine=true) shows yours",
-                status=404,
-            )
-        if not self._owns(caller, row):
-            raise QueueError(
-                "not_yours",
-                "that schedule was written by a person or another session; ask the "
-                "operator to change it",
-                status=403,
-            )
+        row = await self._changeable(caller, schedule_id, editing=False)
         if not row.get("enabled") and str(row.get("approval_state")) != APPROVAL_PENDING:
             return await self._agent_view(
                 row, caller, status="already_inactive", now=self._clock(), extra={
@@ -469,14 +472,124 @@ class ScheduleAuthoringService:
                 status=409,
             )
         log.info(
-            "agent_schedule_cancelled schedule_id=%s project_id=%s by_session=%s reason=%r",
+            "agent_schedule_cancelled schedule_id=%s project_id=%s by_session=%s "
+            "author_session=%s reason=%r",
             updated["id"],
             updated["project_id"],
             caller.record.id,
+            updated["author_session_id"],
             str(reason or "")[:200],
         )
-        await self._changed(updated, source="agent", action="cancelled")
+        await self._changed(updated, source="agent", action="cancelled", caller=caller)
         return await self._agent_view(updated, caller, status="cancelled", now=now)
+
+    async def update(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        """`mux.update_schedule`: change a schedule an agent wrote, pause it, or re-arm it.
+
+        Partial, unlike the Schedule tab's save: what is not named stays as it is, because
+        an agent asked to move a run to 9:00 should not have to restate its prompt. The
+        result is still validated whole by `parse_spec`, so a half-legal definition cannot
+        be reached by changing one field of a legal one.
+        """
+        row = await self._changeable(caller, str(args.get("schedule_id") or ""), editing=True)
+        given = [name for name in UPDATE_ARGS if args.get(name) is not None]
+        was_armed = bool(row.get("enabled"))
+        armed = tool_flag(args, "enabled", default=was_armed)
+        if not given and args.get("enabled") is None:
+            raise QueueError(
+                "nothing_to_change",
+                "name at least one thing to change, e.g. prompt, cron, model, or enabled",
+                status=400,
+            )
+        state = str(row.get("approval_state") or "")
+        if state == APPROVAL_DISMISSED:
+            raise QueueError(
+                "dismissed",
+                "this request was dismissed or withdrawn before anyone approved it, so there "
+                "is nothing to change; write a new one only if the operator asks for it",
+                status=409,
+            )
+        if state == APPROVAL_PENDING and armed:
+            raise QueueError(
+                "awaiting_approval",
+                "a person has to approve this request before it can be armed; you can still "
+                "edit it while it waits",
+                status=409,
+            )
+        if armed and int(getattr(self.config, "agent_schedule_hourly_budget", 60)) <= 0:
+            raise QueueError(
+                "agent_schedules_disabled",
+                "this install does not let agents arm schedules; ask the operator",
+                status=403,
+            )
+        now = self._clock()
+        if not given and armed == was_armed:
+            return await self._agent_view(row, caller, status="unchanged", now=now)
+        spec = spec_from_row(row)
+        if given:
+            spec = await self._edited(spec, caller, args, now=now)
+        retimed = any(args.get(name) is not None for name in (*TRIGGER_ARGS, "timezone"))
+        following: float | None = None
+        if armed:
+            # A schedule whose time nobody touched keeps the fire it is waiting on:
+            # renaming a six-hourly one must not push its next run six hours out.
+            kept = row.get("next_fire_at") if was_armed and not retimed else None
+            following = float(kept) if kept is not None else first_occurrence(spec, now=now)
+            if following is None or (spec.expires_at is not None and spec.expires_at <= now):
+                raise QueueError(
+                    "would_not_fire",
+                    "its time or its end date has already passed, so armed it would never "
+                    "fire; pass a new at, in_minutes, cron, every_minutes or expires_in_days",
+                    status=409,
+                )
+        disabled_reason = str(row.get("disabled_reason") or "")
+        if armed:
+            disabled_reason = ""
+        elif was_armed:
+            disabled_reason = DISABLED_PAUSED
+        rewrote = spec.prompt != str(row.get("prompt") or "") and not self._owns(caller, row)
+        updated = await self.store.replace(
+            str(row["id"]),
+            spec=spec,
+            next_fire_at=following,
+            revision=int(row["revision"]),
+            now=now,
+            fires_per_day=fires_per_day(spec, now=now),
+            agent_edit=AgentEdit(
+                enabled=armed,
+                disabled_reason=disabled_reason,
+                author=self._author(
+                    caller, str(args.get("reason") or row.get("request_reason") or "")
+                )
+                if rewrote
+                else None,
+            ),
+        )
+        if updated is None:
+            raise QueueError(
+                "changed",
+                "the schedule changed while you were editing it; read it again",
+                status=409,
+            )
+        log.info(
+            "agent_schedule_updated schedule_id=%s project_id=%s by_session=%s "
+            "author_session=%s fields=%s armed=%s re_authored=%s reason=%r",
+            updated["id"],
+            updated["project_id"],
+            caller.record.id,
+            row["author_session_id"],
+            ",".join(given) or "-",
+            armed,
+            rewrote,
+            str(args.get("reason") or "")[:200],
+        )
+        await self._changed(updated, source="agent", action="updated", caller=caller)
+        extra: dict[str, Any] = {}
+        if rewrote:
+            extra["note"] = (
+                "You rewrote its prompt, so it is now attributed to you when it runs."
+            )
+        return await self._agent_view(updated, caller, status="updated", now=now, extra=extra)
 
     async def list_for_agent(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         """`mux.list_schedules`: what is scheduled in a scope, and what the rules are."""
@@ -516,6 +629,104 @@ class ScheduleAuthoringService:
         return result
 
     # ------------------------------------------------------------ helpers
+
+    async def _changeable(
+        self, caller: Any, schedule_id: str, *, editing: bool
+    ) -> dict[str, Any]:
+        """The schedule this agent wants to change, or a refusal saying why it may not.
+
+        The level is the schedule's own Project's, the one that decides whether an agent
+        may write there: an agent that could write this schedule may change it, and it
+        makes no difference which agent did write it. At `draft` a person reads every
+        definition first, so an edit would be a way past them - the author may still
+        withdraw its own, and that is all.
+        """
+        row = await self.store.get(str(schedule_id or "").strip())
+        if row is None:
+            raise QueueError(
+                "not_found", "no schedule with that id; list_schedules shows them", status=404
+            )
+        if str(row.get("author_kind")) != AUTHOR_AGENT:
+            raise QueueError(
+                "not_yours",
+                "a person wrote that schedule, so it is theirs to change; ask the operator",
+                status=403,
+            )
+        own = self._owns(caller, row)
+        if own and not editing:
+            return row
+        project = self.projects.projects.get(str(row.get("project_id") or ""))
+        if project is None or self._grant(str(project.root)) != SCHEDULE_GRANT_GRANTED:
+            raise QueueError(
+                "not_granted",
+                "a person approves every agent schedule in that Project, so this one cannot "
+                "be changed directly; "
+                + (
+                    "cancel it and request a new one"
+                    if own
+                    else "another session wrote it, so ask the operator"
+                ),
+                status=403,
+            )
+        return row
+
+    @staticmethod
+    def _author(caller: Any, reason: str) -> ScheduleAuthor:
+        record = caller.record
+        return ScheduleAuthor(
+            kind=AUTHOR_AGENT,
+            session_id=str(record.id),
+            run_id=str(getattr(record, "agent_run_id", "") or ""),
+            name=str(getattr(record, "name", "") or record.id),
+            project_id=str(getattr(record, "project_id", "") or ""),
+            reason=reason[:500],
+        )
+
+    async def _edited(
+        self, spec: ScheduleSpec, caller: Any, args: dict[str, Any], *, now: float
+    ) -> ScheduleSpec:
+        """The definition with the named changes laid over it, validated as a whole."""
+        body = spec.as_dict()
+        if spec.action == "spawn":
+            # The stored row fills a target in for every schedule, and `parse_spec` refuses
+            # one on a spawn rather than dropping it.
+            for name in ("target_run_id", "target_kind", "target_cut_message_id"):
+                del body[name]
+        for name in ("prompt", "overlap", "daily_run_cap", "when_live"):
+            if args.get(name) is not None:
+                body[name] = args[name]
+        if args.get("label") is not None:
+            body["label"] = str(args["label"]).strip()[:80]
+        if args.get("name") is not None:
+            body["session_name"] = str(args["name"]).strip()[:80]
+        body["catch_up"] = tool_flag(args, "catch_up", default=spec.catch_up)
+        zone = str(args["timezone"]).strip() if args.get("timezone") is not None else spec.timezone
+        if any(args.get(name) not in (None, "") for name in TRIGGER_ARGS):
+            # One trigger replaces the other whole, so no half of the old one survives. The
+            # zone does: moving a Chicago schedule to 9:00 means 9:00 in Chicago.
+            body.update({"cron": "", "interval_seconds": None, "run_at": None, "timezone": ""})
+            body.update(self._trigger({**args, "timezone": zone}, now=now))
+        else:
+            body["timezone"] = zone
+        recurring = body["trigger_kind"] != "once"
+        if not recurring or args.get("expires_in_days") == 0:
+            body["expires_at"] = None
+        if args.get("expires_in_days") not in (None, 0):
+            days = self._lifetime_days(args, recurring=recurring)
+            body["expires_at"] = now + days * 86_400.0 if days is not None else None
+        remodelled = args.get("backend") is not None or args.get("model") is not None
+        if args.get("backend") is not None and str(args["backend"]) != spec.backend:
+            # A model and a launch profile belong to the harness they were chosen for.
+            body.update({"backend": str(args["backend"]), "model": "", "profile_id": ""})
+        if args.get("model") is not None:
+            body["model"] = str(args["model"])
+        try:
+            edited = parse_spec(body, now=now)
+        except ScheduleError as exc:
+            raise QueueError(exc.code, str(exc), status=400, fields=exc.fields) from exc
+        if remodelled and edited.action == "spawn":
+            edited = await self._resolve_model(edited, caller)
+        return edited
 
     def _spawn_project(self, caller: Any, args: dict[str, Any]) -> Any:
         scope = resolve_project_scope(args.get("project"), caller.record, self.projects)
@@ -858,9 +1069,11 @@ class ScheduleAuthoringService:
         """The rules an agent schedule meets in one Project, as facts it can plan with."""
         budget = int(getattr(self.config, "agent_schedule_hourly_budget", 60))
         used = await self.store.agent_created_since(str(caller.record.id), now - 3600.0)
+        level = self._grant(str(project.root))
         return {
             "project_name": str(project.name),
-            "schedule_grant": self._grant(str(project.root)),
+            "schedule_grant": level,
+            "can_change_other_agents_schedules": level == SCHEDULE_GRANT_GRANTED,
             "scheduled_runs_opted_in": "scheduled_runs" in await self._gate(str(project.root)),
             "install_enabled": bool(getattr(self.config, "scheduled_runs_enabled", True)),
             "requests_left_this_hour": max(0, budget - used),
@@ -924,7 +1137,10 @@ class ScheduleAuthoringService:
                 if spec.expires_at is not None
                 else "It has no end date, so it runs until it is cancelled."
             )
-        parts.append("Cancel it with cancel_schedule; see it with list_schedules.")
+        parts.append(
+            "Change it with update_schedule, cancel it with cancel_schedule; see it with "
+            "list_schedules."
+        )
         return " ".join(parts)
 
     async def _agent_view(
@@ -1002,7 +1218,9 @@ class ScheduleAuthoringService:
             compact["disabled_reason"] = row.get("disabled_reason")
         return compact
 
-    async def _changed(self, row: dict[str, Any], *, source: str, action: str) -> None:
+    async def _changed(
+        self, row: dict[str, Any], *, source: str, action: str, caller: Any = None
+    ) -> None:
         await self.events.emit(
             "schedule_changed",
             source=source,
@@ -1011,6 +1229,9 @@ class ScheduleAuthoringService:
             project_id=str(row.get("project_id") or ""),
             author_kind=str(row.get("author_kind") or "user"),
             approval_state=str(row.get("approval_state") or ""),
+            # Who changed it, which stopped being the author once agents could change each
+            # other's.
+            **({"by_session_id": str(caller.record.id)} if caller is not None else {}),
         )
 
     async def _tell_author(self, row: dict[str, Any], verb: str) -> None:

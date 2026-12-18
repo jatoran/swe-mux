@@ -15,6 +15,7 @@ import pytest
 
 from swe_mux import app_keys as keys
 from swe_mux.config import Config
+from swe_mux.errors import NotFound
 from swe_mux.event_bus import EventBus
 from swe_mux.history import HistoryIndex
 from swe_mux.models import SessionRecord
@@ -467,20 +468,21 @@ async def test_quota_reset_user_review_is_durable_and_removes_alert(
     reviewed = await store.review_quota_resets(["codex-reset"], "manual_usage")
     assert [item["review_status"] for item in reviewed] == ["manual_usage"]
     assert reviewed[0]["reviewed_at"] is not None
-    with pytest.raises(ValueError, match="only valid for Codex"):
-        await store.review_quota_resets(["claude-reset"], "manual_usage")
-    # The Codex row is already reviewed, so a mixed group must still refuse wholesale
-    # rather than half-apply and leave the user staring at the remainder.
+    # A group with one unknown id refuses wholesale rather than half-applying and
+    # leaving the user staring at the remainder.
+    with pytest.raises(NotFound):
+        await store.review_quota_resets(["claude-reset", "gone"], "manual_usage")
     assert (await store.reset_summary())["count"] == 1
-    discarded = await store.review_quota_resets(["claude-reset"], "discarded")
-    assert [item["review_status"] for item in discarded] == ["discarded"]
+    # A person can reset a Claude limit too, so the same answer is open to it.
+    claude = await store.review_quota_resets(["claude-reset"], "manual_usage")
+    assert [item["review_status"] for item in claude] == ["manual_usage"]
     assert (await store.reset_summary()) == {"count": 0, "items": []}
     store.close()
 
     reopened = OperationalTelemetryStore(phase2_path)
     snapshot = await reopened.snapshot()
     statuses = {item["id"]: item["review_status"] for item in snapshot["quota"]["resets"]}
-    assert statuses == {"codex-reset": "manual_usage", "claude-reset": "discarded"}
+    assert statuses == {"codex-reset": "manual_usage", "claude-reset": "manual_usage"}
     reopened.close()
 
 

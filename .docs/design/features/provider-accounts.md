@@ -309,11 +309,12 @@ the last good reading and changes no state.
   raised and the indicator carries the whole unreviewed group rather than its newest row.
   Attribution shows estimate ranges, ambiguity, provider lag, and an
   explicit external/unassigned remainder; it never claims shared-account identity.
-- The account popover reviews the whole group in one action: `seen` acknowledges it,
-  `manual_usage` classifies Codex rows, `discarded` treats it as a detection error. Review is
-  server-persisted, so a dismissal at the desk also clears the phone; it removes the rows from
-  active notifications, retains them in the evidence log, and rejects manual-usage
-  classification for Claude rows.
+- The account popover reviews one provider's whole group in one action: `seen` acknowledges it,
+  `manual_usage` says somebody reset the limit by hand, `discarded` treats it as a detection
+  error. All three are offered for every provider, and two providers that reset together are
+  answered separately, because a person resets one at a time. Review is server-persisted, so a
+  dismissal at the desk also clears the phone; it removes the rows from active notifications and
+  retains them in the evidence log.
 - `POST .../select` takes no body; there is no force flag and no confirmation step.
 - The account popover is a way in, not only a way to switch between what already exists.
   Each provider section carries a sign-in control on its heading line, and with nothing saved

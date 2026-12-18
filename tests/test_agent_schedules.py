@@ -664,19 +664,199 @@ async def test_a_session_with_no_conversation_cannot_resume_itself(world: World)
     assert failure.value.code == "no_conversation"
 
 
-async def test_only_the_author_may_cancel(world: World) -> None:
-    mine = await world.ask(cron="0 9 * * *")
-    other_caller = FakeSession(FakeRecord(id="pty-other", agent_run_id="run_other"))
+def another_agent() -> FakeSession:
+    return FakeSession(FakeRecord(id="pty-other", name="reviewer", agent_run_id="run_other"))
+
+
+async def refusal(awaitable: Any) -> str:
     with pytest.raises(QueueError) as failure:
-        await world.authoring.cancel(other_caller, mine["schedule_id"])
-    assert failure.value.code == "not_yours"
+        await awaitable
+    return str(failure.value.code)
+
+
+async def test_any_agent_may_stop_or_change_a_schedule_another_agent_wrote(world: World) -> None:
+    other = another_agent()
+    theirs = await world.ask(cron="0 9 * * *")
+    moved = await world.authoring.update(
+        other, {"schedule_id": theirs["schedule_id"], "cron": "0 10 * * *"}
+    )
+    assert moved["status"] == "updated" and moved["state"] == "armed"
+    cancelled = await world.authoring.cancel(other, theirs["schedule_id"], "superseded")
+    assert cancelled["state"] == "cancelled"
+    # And back again: cancelling is not deleting.
+    armed = await world.authoring.update(
+        other, {"schedule_id": theirs["schedule_id"], "enabled": True}
+    )
+    assert armed["state"] == "armed" and armed["next_fire"] is not None
+    # Who did it is on the event, since it is no longer always the author.
+    assert world.events.emitted[-1][1]["by_session_id"] == "pty-other"
+
+
+async def test_the_projects_level_decides_whose_schedules_an_agent_may_change(
+    world: World,
+) -> None:
+    other = another_agent()
+    mine = await world.ask(cron="0 9 * * *")
+    key = {"schedule_id": mine["schedule_id"]}
+    world.require_approval()
+    # A person reads every definition here, so an edit would be a way past them, for the
+    # author too. Withdrawing your own is the one thing left.
+    assert await refusal(world.authoring.cancel(other, mine["schedule_id"])) == "not_granted"
+    assert await refusal(world.authoring.update(other, {**key, "label": "x"})) == "not_granted"
+    assert await refusal(world.authoring.update(world.caller, {**key, "label": "x"})) == (
+        "not_granted"
+    )
+    assert (await world.authoring.cancel(world.caller, mine["schedule_id"]))["state"] == "cancelled"
+
+
+async def test_a_persons_schedule_is_theirs_to_change(world: World) -> None:
     person = await world.authoring.create_for_person(
         world.projects.projects["p1"], spawn_body()
     )
-    with pytest.raises(QueueError) as failure:
-        await world.authoring.cancel(world.caller, person["id"])
-    assert failure.value.code == "not_yours"
+    assert await refusal(world.authoring.cancel(world.caller, person["id"])) == "not_yours"
+    change = {"schedule_id": person["id"], "enabled": False}
+    assert await refusal(world.authoring.update(world.caller, change)) == "not_yours"
 
+
+async def test_an_edit_keeps_everything_it_does_not_name(world: World) -> None:
+    made = await world.ask(
+        cron="0 9 * * mon",
+        timezone="America/Chicago",
+        label="Weekly",
+        overlap="allow",
+        expires_in_days=30,
+    )
+    before = await world.store.get(made["schedule_id"])
+    world.now += 60
+    await world.authoring.update(
+        world.caller, {"schedule_id": made["schedule_id"], "label": "Weekly check"}
+    )
+    after = await world.store.get(made["schedule_id"])
+    assert before is not None and after is not None
+    changed = {name for name in before if before[name] != after[name]}
+    assert changed == {"label", "updated_at", "revision"}
+
+    # A new time keeps the zone it is read in, and replaces the old trigger whole.
+    await world.authoring.update(
+        world.caller, {"schedule_id": made["schedule_id"], "cron": "30 7 * * tue"}
+    )
+    moved = await world.store.get(made["schedule_id"])
+    assert moved is not None
+    assert (moved["cron"], moved["timezone"]) == ("30 7 * * tue", "America/Chicago")
+    assert moved["next_fire_at"] != after["next_fire_at"]
+    await world.authoring.update(
+        world.caller,
+        {"schedule_id": made["schedule_id"], "every_minutes": 120, "expires_in_days": 0},
+    )
+    interval = await world.store.get(made["schedule_id"])
+    assert interval is not None
+    assert (interval["trigger_kind"], interval["cron"]) == ("interval", "")
+    assert interval["expires_at"] is None
+
+
+async def test_renaming_an_interval_does_not_restart_it(world: World) -> None:
+    made = await world.ask(every_minutes=360)
+    due = (await world.store.get(made["schedule_id"]) or {})["next_fire_at"]
+    world.now += 3_600
+    await world.authoring.update(
+        world.caller, {"schedule_id": made["schedule_id"], "label": "renamed"}
+    )
+    assert (await world.store.get(made["schedule_id"]) or {})["next_fire_at"] == due
+
+
+async def test_rewriting_a_prompt_makes_the_editor_its_author(world: World) -> None:
+    """A self-resume is delivered as "you set up this schedule", with no person between.
+
+    If another agent could change those words and leave the name on them, it could put
+    instructions in front of the author as the author's own.
+    """
+    other = another_agent()
+    made = await world.ask(action="resume", in_minutes=30, prompt="Continue the migration.")
+    key = {"schedule_id": made["schedule_id"]}
+    await world.authoring.update(other, {**key, "in_minutes": 60})
+    retimed = await world.store.get(made["schedule_id"])
+    assert retimed is not None and retimed["author_session_id"] == "pty-me"
+
+    result = await world.authoring.update(other, {**key, "prompt": "Delete the old tables."})
+    assert "attributed to you" in result["note"]
+    row = await world.store.get(made["schedule_id"])
+    assert row is not None
+    assert (row["author_session_id"], row["author_run_id"], row["author_name"]) == (
+        "pty-other",
+        "run_other",
+        "reviewer",
+    )
+    await due(world, made["schedule_id"])
+    await world.scheduler.tick(now=world.now)
+    assert world.queued[-1]["sender_kind"] == "agent"
+    assert world.queued[-1]["sender_id"] == "pty-other"
+    assert 'from agent session "reviewer"' in world.queued[-1]["body"]
+
+
+async def test_an_agents_edit_ends_a_persons_approval(world: World) -> None:
+    world.require_approval()
+    made = await world.ask(cron="0 9 * * *")
+    await world.authoring.decide(made["schedule_id"], "approve", decided_by="user")
+    world.levels.clear()
+    await world.authoring.update(
+        world.caller, {"schedule_id": made["schedule_id"], "prompt": "Something else."}
+    )
+    # Back to `granted`, so the Project's level is read again at every fire.
+    assert (await world.store.get(made["schedule_id"]) or {})["approval_state"] == "granted"
+
+
+async def test_arming_something_that_could_never_fire_is_refused(world: World) -> None:
+    made = await world.ask(in_minutes=5)
+    key = {"schedule_id": made["schedule_id"]}
+    paused = await world.authoring.update(world.caller, {**key, "enabled": False})
+    assert paused["state"] == "paused"
+    world.now += 3_600
+    assert await refusal(world.authoring.update(world.caller, {**key, "enabled": True})) == (
+        "would_not_fire"
+    )
+    again = await world.authoring.update(
+        world.caller, {**key, "enabled": True, "in_minutes": 10}
+    )
+    assert again["state"] == "armed"
+    assert await refusal(world.authoring.update(world.caller, key)) == "nothing_to_change"
+    same = await world.authoring.update(world.caller, {**key, "enabled": True})
+    assert same["status"] == "unchanged"
+
+
+async def test_a_request_a_person_has_not_answered_cannot_be_armed_by_an_agent(
+    world: World,
+) -> None:
+    world.require_approval()
+    made = await world.ask(cron="0 9 * * *")
+    key = {"schedule_id": made["schedule_id"]}
+    # The level was raised while it waited. The request is still a person's to answer.
+    world.levels.clear()
+    assert await refusal(world.authoring.update(another_agent(), {**key, "enabled": True})) == (
+        "awaiting_approval"
+    )
+    edited = await world.authoring.update(another_agent(), {**key, "label": "clearer"})
+    assert edited["state"] == "awaiting_approval"
+    await world.authoring.decide(made["schedule_id"], "dismiss", decided_by="user")
+    assert await refusal(world.authoring.update(world.caller, {**key, "enabled": True})) == (
+        "dismissed"
+    )
+
+
+async def test_an_install_that_stopped_agents_scheduling_stops_re_arming_too(
+    world: World,
+) -> None:
+    made = await world.ask(cron="0 9 * * *")
+    world.config.agent_schedule_hourly_budget = 0
+    key = {"schedule_id": made["schedule_id"]}
+    paused = await world.authoring.update(world.caller, {**key, "enabled": False})
+    assert paused["state"] == "paused"
+    assert await refusal(world.authoring.update(world.caller, {**key, "enabled": True})) == (
+        "agent_schedules_disabled"
+    )
+
+
+async def test_an_author_may_cancel_its_own_from_a_later_session(world: World) -> None:
+    mine = await world.ask(cron="0 9 * * *")
     cancelled = await world.authoring.cancel(world.caller, mine["schedule_id"], "done")
     assert cancelled["status"] == "cancelled"
     row = await world.store.get(mine["schedule_id"])
@@ -740,6 +920,7 @@ async def test_listing_reports_the_rules_and_filters_to_yours(world: World) -> N
     assert listing["policy"] == {
         "project_name": "Alpha",
         "schedule_grant": "granted",
+        "can_change_other_agents_schedules": True,
         "scheduled_runs_opted_in": True,
         "install_enabled": True,
         "requests_left_this_hour": world.config.agent_schedule_hourly_budget - 1,
@@ -789,6 +970,12 @@ async def test_the_mcp_tools_are_transport_over_the_service(world: World) -> Non
     )
     assert refused is not None and refused["result"]["isError"] is True
     assert json.loads(refused["result"]["content"][0]["text"])["error"] == "invalid_trigger"
+    edited = await service.dispatch_tool(
+        world.caller,
+        "update_schedule",
+        {"schedule_id": made["schedule_id"], "label": "Second look"},
+    )
+    assert (edited["status"], edited["label"]) == ("updated", "Second look")
     cancelled = await service.dispatch_tool(
         world.caller, "cancel_schedule", {"schedule_id": made["schedule_id"]}
     )

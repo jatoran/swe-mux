@@ -80,7 +80,9 @@ def test_every_write_tool_is_covered_by_a_live_wire_test() -> None:
         "request_schedule",
         "cancel_schedule",
     }
-    covered_elsewhere = {"run_action"}
+    # `update_schedule` shares the canary's transport and identity; its rules are
+    # `test_agent_schedules.py`'s.
+    covered_elsewhere = {"run_action", "update_schedule"}
     assert set(WRITE_TOOL_NAMES) == driven_on_the_wire | covered_elsewhere
     assert not (driven_on_the_wire & covered_elsewhere)
 

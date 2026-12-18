@@ -33,7 +33,7 @@ A definition is validated by the same `parse_spec` for both authors, so an agent
 
 ## The Schedule tab
 
-The tab is the narrowest column in the app, so a folded row is two lines and everything else opens on demand.
+The tab is the narrowest column in the app, so a folded row is a name, when it runs and what with, and everything else opens on demand.
 
 - **Scope** is two buttons, the Project being shown and All projects.
   The scope has three stored states, owned by `App.tsx` and resolved by `processFleet.resolveProjectScope`, the resolver the Processes tab uses: unset follows the Project the drawer sits beside, `''` is every Project, and an id is that Project.
@@ -45,14 +45,25 @@ The tab is the narrowest column in the app, so a folded row is two lines and eve
   Its rows are read only when it is opened: the list asks for `state=active` and draws the folded heading's number from the answer's `counts`.
   That record only accumulates, and on 2026-12-18 it was 175 of one Project's 206 schedules and 88% of every answer.
 - **In the every-Project view** rows are grouped under the Project they belong to, in the order the list arrived in, so the Project whose schedule fires soonest leads.
-- **A folded row** is an arm/pause switch, the name, when it next fires, then the cadence and what it does.
+- **A folded row** is an arm/pause switch, the name, when it next fires, then the cadence and the model.
   The switch is beside the row's fold and never inside it, because arming and opening are different acts.
+  A name takes a second line before it clips, and all the room it needs once the row is open.
+  Starting a new session is what a schedule does, so only a resume adds a word for what it does instead.
+- **The cadence is a phrase, never the cron expression** (`frontend/src/scheduleCadence.ts`): "Weekdays 8:45 AM, 4:45 PM", "Monthly on the 3rd at 9 AM".
+  The expression belongs to the editor, where it is written.
+  A phrase is short and true or it is not used: `*/2` in day-of-month reads "Odd dates", because the 31st and the 1st both run, and an expression with no short true phrase reads "Custom schedule".
+  The time zone is named only when the reader's own clock would disagree with it.
+  The phrase reads the expression and computes no fire time, which stays the daemon's alone.
+- **The model is the one the next run will use**, not only the one the schedule names (`runs_with` in the listing, `src/swe_mux/schedule_model.py`).
+  A schedule that names none shows the Project's default for that harness, else the one in the CLI's own arguments or settings, else what its last session reported; a resume shows its conversation's.
+  The opened row says which of those it is, and a harness with no default written down anywhere reads "Claude Code default" rather than nothing.
+  It is a label: the launch resolves its own model and never reads this one.
 - **A row says a third line only when it has a reason to** (`schedules.attentionReason`, one reason per row, most urgent first): a request to decide with who asked and why, a reason it cannot fire with the control that fixes it, or a failed run with its reason.
   The install-wide stop is not a row's reason: it silences every schedule at once and is stated once, above the list, with its switch.
 - **An agent's pending request has no switch.**
   Arming one is approving it, which is offered as Approve and Dismiss buttons that name the act.
 - **A row whose last session is still open says so** (`run_in_progress`, read live), with the consequence in its title, before the next fire is skipped for it.
-- **The opened row** holds Run now, Edit and Delete, the next and last run, the end date, the author, the prompt, and the run history.
+- **The opened row** holds Run now, Edit and Delete, the next and last run, the model, the end date, the author, the prompt, and the run history.
 - **Delete is two presses.**
   It removes the run history with the schedule and cannot be undone, so the first press only asks, and folding the row drops the question.
 - **The editor** leads with what, when and which agent, and folds the rest (timezone, end date, session name, overlap, catch-up, daily cap, follow-up messages) under More options.
@@ -266,7 +277,7 @@ A scheduled fork records a `branch` lineage edge, not a `resume` one.
 
 ## Agent-authored schedules
 
-An agent writes a schedule through `mux.request_schedule`, lists them through `mux.list_schedules`, and withdraws its own through `mux.cancel_schedule` (`mux-mcp.md`).
+An agent writes a schedule through `mux.request_schedule`, lists them through `mux.list_schedules`, changes, pauses or re-arms one through `mux.update_schedule`, and stops one through `mux.cancel_schedule` (`mux-mcp.md`).
 Before these existed an agent with a shell could already POST the Project route directly, and the row it wrote was indistinguishable from a person's and answered to no Project authority.
 The tools close that by giving the capability an attributed path under the target Project's grant, and the agent skill steers agents to them.
 
@@ -295,11 +306,32 @@ The verdict does not read the definition.
 `schedules.fires_per_day` still measures every trigger - it walks the real occurrences the scheduler would produce over the next eight days through the same wall-clock arithmetic and takes the most inside any rolling 24 hours, stopping past 96 - but it decides nothing.
 It is recorded on the row so a person reading a request or a schedule sees a number rather than having to evaluate a cron expression.
 
+### Agents may change each other's
+
+Where the schedule's own Project is at `granted`, any agent may edit, pause, re-arm or cancel a schedule any agent wrote.
+There is no separate switch: the level that lets an agent write a schedule there lets it change one, and it is the built-in default.
+Until 2026-12-18 only the session that wrote a schedule could withdraw it and none could edit one, so a schedule outlived every session able to correct it and each correction came back to the operator.
+
+| Schedule | `granted` | `draft` |
+|---|---|---|
+| the caller's own | edit, pause, re-arm, cancel | cancel |
+| another agent's | edit, pause, re-arm, cancel | refused, `not_granted` |
+| a person's | refused, `not_yours` | refused, `not_yours` |
+
+- **At `draft` a person reads every definition first**, so an edit would be a way past them, for the author as much as for anyone.
+- **An edit is partial.** What it does not name stays, the next fire included unless the time is what changed, and the result is validated whole by `parse_spec`.
+  A new trigger keeps the schedule's time zone, and a new harness drops the model and launch profile chosen for the old one.
+- **Rewriting a prompt makes the editor its author.** The prompt is delivered under its author's name, and one that resumes its own author arrives as "you set up this schedule" with nobody asked; words another agent wrote must not arrive that way.
+- **An agent's edit ends a person's approval.** The row returns from `approved` to `granted` and is judged at every fire again, because what was approved is no longer what it says.
+- **A request still waiting on a person can be edited and not armed**, and one a person dismissed can be neither.
+- **Which conversation a resume reopens cannot be changed**: another target is another schedule.
+- Every change is logged with the session that made it and the author, and the `schedule_changed` event carries `by_session_id`.
+
 ### The one brake
 
 | Config | Default | What it bounds |
 |---|---|---|
-| `agent_schedule_hourly_budget` | `60` | Requests one agent session may make per hour, in any state, counted from the table so a restart does not refill it. `0` stops agents scheduling and refuses with `agent_schedules_disabled`. |
+| `agent_schedule_hourly_budget` | `60` | Requests one agent session may make per hour, in any state, counted from the table so a restart does not refill it. `0` stops agents scheduling, re-arming included, and refuses with `agent_schedules_disabled`. |
 
 The budget bounds a looping author rather than a busy one: sixty an hour is far above what a working agent asks for, and it is the only thing between a retry loop and a table of schedules.
 An exhausted budget is refused with `origin_budget_exhausted` and logged at WARNING.
@@ -363,7 +395,7 @@ How the message is armed follows the receiver-side consent rule (`agent-messagin
 
 - It does not end the session it started or reopened. Scheduled agent runs are interactive panes, because `completion_mode: one_shot` is shell-only, so each schedule's overlap policy is the bound rather than an automatic teardown.
 - It does not cap live scheduled sessions across the install, or limit an agent's schedule beyond what a person's is limited to ("What bounds live sessions", "Limits that were removed").
-- It does not let an agent schedule outside its target Project's grant. A model may write a schedule only through `mux.request_schedule`, under `schedule_grant`; there is no other agent path to a schedule that the daemon recognises.
+- It does not let an agent schedule outside its target Project's grant. A model may write a schedule only through `mux.request_schedule` and change one only through `mux.update_schedule` and `mux.cancel_schedule`, under `schedule_grant`; there is no other agent path to a schedule that the daemon recognises.
 - It does not compute a fire time in the browser. The editor previews through `POST /api/schedules/preview` so that what a user is shown before saving comes from the code that will fire it, validated by the same `parse_trigger` Save uses.
 - It does not run a repository-provided command. A schedule seeds an agent prompt; executing repository content stays behind Project Action trust.
 - It does not fork a conversation to get around a refusal. A conversation somebody else is holding is skipped, because forking would silently produce a *second* conversation where the author asked to return to one. Forking is a target kind the author chooses, never a fallback.
@@ -391,8 +423,10 @@ The per-schedule settings (`overlap`, `daily_run_cap`, `catch_up`, `expires_at`)
 - `src/swe_mux/transcript_view.py` - `conversation_cut_points` and `resolve_cut_offset`, shared with the branch picker.
 - `src/swe_mux/server.py` - the routes, the live `blocked` answer, the resolved `target`, and `GET /api/history/{id}/branch-points`.
 - `src/swe_mux/routes/schedules.py` - the routes, including `POST /api/schedules/{id}/decide` and `GET /api/schedules/summary`; `src/swe_mux/routes/queue.py` adds `schedule_requests` to the Fleet Queue view.
-- `src/swe_mux/mcp.py`, `src/swe_mux/mcp_contract.py` - `request_schedule`, `cancel_schedule`, `list_schedules`.
+- `src/swe_mux/mcp.py`, `src/swe_mux/mcp_contract.py` - `request_schedule`, `update_schedule`, `cancel_schedule`, `list_schedules`.
+- `src/swe_mux/schedule_model.py` - the default model a schedule that names none will start with.
 - `frontend/src/scheduleListing.ts` - what the tab asks for, and the last answer it keeps per scope.
+- `frontend/src/scheduleCadence.ts` - a cron expression as a short phrase, and when a zone needs naming.
 - `frontend/src/ScheduleTab.tsx`, `frontend/src/schedules.ts` - the drawer tab and its pure helpers: the three sections, the one reason a row gives, Project grouping, and the editor's fold count.
 - `frontend/src/processFleet.ts` - `resolveProjectScope`, the scope resolver the Schedule and Processes tabs share.
 - `frontend/src/drawerTabs.ts`, `frontend/src/App.tsx` - the tab's rail badge and the per-Project summary it is read from.

@@ -837,7 +837,6 @@
   "operational_telemetry.603459a9c6": "resolution 必须为 raw 或 daily",
   "operational_telemetry.605adb3d45": "{value1} 必须包含 1 至 {value2} 个字符",
   "operational_telemetry.8642daaa34": "duration_seconds 必须为正数",
-  "operational_telemetry.a67716b810": "manual_usage 仅适用于 Codex 配额证据",
   "operational_telemetry.b78c7c649e": "提供 reason 时必须包含 1–64 个字符",
   "operational_telemetry.df0e3541f5": "resolution 必须为 seen、manual_usage 或 discarded",
   "operational_telemetry.e6c9988421": "profile 必须为 desktop、mobile 或 null",

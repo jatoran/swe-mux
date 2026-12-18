@@ -1,5 +1,6 @@
 import { locale as uiLocale } from './localization/index.ts'
 import { t } from './localization/index.ts'
+import { clockLabel, cronPhrase, zoneSuffix } from './scheduleCadence.ts'
 import { serverNow } from './serverClock.ts'
 
 // Types and pure presentation helpers for the Schedule tab.
@@ -71,6 +72,15 @@ export type ScheduleRun = {
   queued_messages: number
 }
 
+/** `schedule` names its own; `conversation` is a resume keeping the one it has;
+ *  `project` and `harness` are defaults that apply because it names none; `last_run` is
+ *  what its last session reported; '' is nothing known. */
+export type ScheduleRunsWith = {
+  backend: string
+  model: string
+  source: '' | 'schedule' | 'conversation' | 'project' | 'harness' | 'last_run'
+}
+
 export type Schedule = {
   id: string
   project_id: string
@@ -116,6 +126,9 @@ export type Schedule = {
   target: ScheduleTarget | null
   /** A spawn's model in its CLI's own spelling; empty leaves it to the profile. */
   model: string
+  /** The model its next run will actually use, and how the daemon knows. Only the
+   *  listing resolves it, so a request card has none. */
+  runs_with?: ScheduleRunsWith
   /** When it stops being armed, as epoch seconds. Null for no end date. */
   expires_at: number | null
   when_live: ScheduleWhenLive
@@ -489,13 +502,12 @@ export type CadenceSource =
   | Pick<Schedule, 'trigger_kind' | 'cron' | 'interval_seconds' | 'run_at' | 'timezone'>
   | ScheduleDraft
 
-/** What the row says under the label: the trigger, in words. */
-export function cadenceLabel(schedule: CadenceSource): string {
+/** What the row says under the label: the trigger, in words (`scheduleCadence.ts`). */
+export function cadenceLabel(schedule: CadenceSource, viewerZone?: string): string {
   const kind = schedule.trigger_kind
   if (kind === 'cron') {
-    const expression = 'cron' in schedule ? schedule.cron : ''
-    const zone = schedule.timezone ? ` (${schedule.timezone})` : ''
-    return t("schedules.ba94172e7a", { expression: expression, zone: zone })
+    const phrase = cronPhrase('cron' in schedule ? schedule.cron : '')
+    return phrase ? phrase + zoneSuffix(schedule.timezone, viewerZone) : t("schedules.cadenceCustom")
   }
   if (kind === 'interval') {
     const seconds = 'interval_seconds' in schedule
@@ -504,7 +516,12 @@ export function cadenceLabel(schedule: CadenceSource): string {
     return t("schedules.917f8cddb8", { value1: durationLabel(seconds) })
   }
   const at = 'run_at' in schedule ? schedule.run_at : null
-  return at ? t("schedules.6a06931ba3", { value1: absoluteLabel(at) }) : t("schedules.200651a8b2")
+  if (!at) return t("schedules.200651a8b2")
+  const moment = new Date(at * 1000)
+  return t("schedules.cadenceOnce", {
+    date: moment.toLocaleDateString(uiLocale.value, { month: 'short', day: 'numeric' }),
+    time: clockLabel(moment.getHours(), moment.getMinutes()),
+  })
 }
 
 export function durationLabel(seconds: number): string {

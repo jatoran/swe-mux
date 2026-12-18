@@ -46,7 +46,7 @@ async function open(page: Page, url: string, width = 1200, height = 900) {
   await page.waitForSelector(ROW)
 }
 
-test('every row fits the drawer column, and a long label ellipsizes rather than widening it', async ({ page }) => {
+test('every row fits the drawer column, and a long label wraps once and then clips', async ({ page }) => {
   await open(page, ALL)
   const g = await geometry(page)
 
@@ -63,13 +63,15 @@ test('every row fits the drawer column, and a long label ellipsizes rather than 
       .find(element => element.textContent?.startsWith('Weekly dependency')) as HTMLElement
     const when = heading.parentElement!.querySelector('.schedule-when') as HTMLElement
     return {
-      clipped: heading.scrollWidth > heading.clientWidth,
-      overflow: getComputedStyle(heading).textOverflow,
+      clipped: heading.scrollHeight > heading.clientHeight,
+      lines: Math.round(heading.clientHeight / parseFloat(getComputedStyle(heading).lineHeight)),
+      widened: heading.scrollWidth > heading.clientWidth,
       whenClipped: when.scrollWidth > when.clientWidth,
     }
   })
   expect(long.clipped).toBe(true)
-  expect(long.overflow).toBe('ellipsis')
+  expect(long.lines).toBe(2)
+  expect(long.widened).toBe(false)
   expect(long.whenClipped).toBe(false)
   // Folded means folded: no prompt body and no run history until asked for.
   expect(g.details).toBe(0)
@@ -91,6 +93,26 @@ test('the list leads with what needs the reader, and folds what is off', async (
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   await expect(row(page, 'Hourly smoke test')).toHaveCount(1)
   await expect(page.locator('.schedule-row.paused .schedule-when')).toHaveText('paused')
+})
+
+test('a row says when in words and which model, and never the cron expression', async ({ page }) => {
+  await open(page, ALL)
+  const nightly = row(page, 'Nightly health check')
+  await expect(nightly.locator('.schedule-heading small')).toContainText(/Daily 3\sAM/)
+  await expect(nightly.locator('.schedule-model')).toHaveText(/opus$/)
+  // Starting a session is what a schedule does, so only a resume says what it does instead.
+  await expect(nightly).not.toContainText('starts a new session')
+  await expect(row(page, 'Pick the migration back up').locator('.schedule-heading small')).toContainText('Storage migration')
+  // Nothing is known about this one's model, so its harness is named rather than left out.
+  await expect(row(page, 'Weekly dependency').locator('.schedule-model')).toContainText('Codex default')
+  expect(await page.locator('.schedule-body').innerText()).not.toMatch(/cron|\*/)
+
+  // An open row has room for the whole name and says where the model came from.
+  await nightly.locator('.schedule-heading').click()
+  await expect(nightly.locator('.schedule-facts')).toContainText("the CLI's default")
+  const long = row(page, 'Weekly dependency')
+  await long.locator('.schedule-heading').click()
+  expect(await long.locator('.schedule-heading strong').evaluate(element => element.scrollHeight > element.clientHeight)).toBe(false)
 })
 
 test('finished schedules are counted at once and read only when their section is opened', async ({ page }) => {
@@ -223,7 +245,7 @@ test('expanding one row reveals its facts, prompt and run history, and only that
   await nightly.locator('.schedule-heading').click()
 
   await expect(page.locator('.schedule-detail')).toHaveCount(1)
-  await expect(nightly.locator('.schedule-facts dt')).toHaveText(['Next run', 'Last run'])
+  await expect(nightly.locator('.schedule-facts dt')).toHaveText(['Next run', 'Last run', 'Model'])
   await expect(nightly.locator('.schedule-facts')).toContainText('open session')
   await expect(page.locator('.schedule-prompt')).toContainText('report PASS')
   expect(await page.locator('.schedule-run').count()).toBe(2)

@@ -541,6 +541,74 @@ async def test_a_resume_whose_conversation_is_gone_says_so(app_and_spawns) -> No
         assert target == {"run_id": "run_a", "missing": True}
 
 
+async def test_a_row_says_which_model_its_next_run_uses(  # type: ignore[no-untyped-def]
+    app_and_spawns, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, _spawned = app_and_spawns
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
+    settings = home / ".claude" / "settings.json"
+    models = app[keys.SCHEDULES].default_models
+    store: ScheduleStore = app[keys.SCHEDULE_STORE]
+    history = app[keys.HISTORY]
+
+    async with TestClient(TestServer(app)) as client:
+
+        async def write(body: dict[str, Any]) -> str:
+            response = await client.post("/api/projects/p1/schedules", json=body)
+            assert response.status == 201
+            return str((await response.json())["id"])
+
+        async def runs_with(schedule_id: str) -> dict[str, Any]:
+            models._cache.clear()
+            payload = await (await client.get("/api/schedules")).json()
+            rows = {row["id"]: row["runs_with"] for row in payload["schedules"]}
+            return dict(rows[schedule_id])
+
+        named = await write(definition(model="sonnet"))
+        assert await runs_with(named) == {
+            "backend": "claude", "model": "sonnet", "source": "schedule",
+        }
+        unnamed = await write(definition(label="No model"))
+        assert await runs_with(unnamed) == {"backend": "claude", "model": "", "source": ""}
+
+        # Nothing names a default, so what its last session reported is the best answer.
+        history.rows["run_last"] = {
+            "id": "run_last", "note_id": "pty-last", "model": "claude-opus-5-5",
+        }
+        history.rows["run_later"] = {
+            "id": "run_later", "note_id": "pty-last", "model": "<synthetic>",
+        }
+        store._db.execute(
+            "UPDATE schedules SET last_session_id='pty-last' WHERE id=?", (unnamed,)
+        )
+        store._db.commit()
+        assert await runs_with(unnamed) == {
+            "backend": "claude", "model": "claude-opus-5-5", "source": "last_run",
+        }
+
+        # A written default outranks it, because that is what the next launch reads.
+        settings.write_text(json.dumps({"model": "opus"}), encoding="utf-8")
+        assert (await runs_with(unnamed))["source"] == "harness"
+        config = tmp_path / ".swe-mux" / "config.toml"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(
+            'version = 1\ndefault_agent_models = { claude = "haiku" }\n', encoding="utf-8"
+        )
+        assert await runs_with(unnamed) == {
+            "backend": "claude", "model": "haiku", "source": "project",
+        }
+        assert (await runs_with(named))["model"] == "sonnet"
+
+        # A resume keeps the conversation's own, whatever the defaults say.
+        history.rows["run_a"]["model"] = "claude-sonnet-5-5"
+        resumed = await write(resume_definition())
+        assert await runs_with(resumed) == {
+            "backend": "claude", "model": "claude-sonnet-5-5", "source": "conversation",
+        }
+
+
 async def test_the_active_listing_leaves_out_what_the_tab_folds_and_still_counts_it(  # type: ignore[no-untyped-def]
     app_and_spawns,
 ) -> None:

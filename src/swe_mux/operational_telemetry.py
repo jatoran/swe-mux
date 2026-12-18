@@ -2182,6 +2182,10 @@ class OperationalTelemetryStore(QuotaUsageMixin):
         `seen` is an acknowledgement rather than a classification, and it lives here
         rather than in browser storage on purpose: the evidence is one server-side
         fact, so dismissing it at the desk has to silence the phone too.
+
+        `manual_usage` says a person reset the limit themselves. It was Codex-only while
+        Codex was the only provider that offered one; Claude does too, and which
+        providers do is theirs to change, so any row may carry it.
         """
         if resolution not in {"seen", "manual_usage", "discarded"}:
             raise ValueError(ui_message("operational_telemetry.df0e3541f5"))
@@ -2193,12 +2197,10 @@ class OperationalTelemetryStore(QuotaUsageMixin):
             # user staring at the remainder of an alert they thought they resolved.
             for reset_id in reset_ids:
                 row = self._db.execute(
-                    "SELECT provider FROM quota_reset_events WHERE id=?", (reset_id,)
+                    "SELECT 1 FROM quota_reset_events WHERE id=?", (reset_id,)
                 ).fetchone()
                 if row is None:
                     raise NotFound(reset_id, kind="quota reset")
-                if resolution == "manual_usage" and row["provider"] != "codex":
-                    raise ValueError(ui_message("operational_telemetry.a67716b810"))
             reviewed_at = time.time()
             self._db.executemany(
                 "UPDATE quota_reset_events SET review_status=?,reviewed_at=? WHERE id=?",

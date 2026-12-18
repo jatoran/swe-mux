@@ -1003,6 +1003,7 @@ A trigger Save would refuse answers the same `400` and `code` here (`invalid_tri
 `POST .../run` is subject to every fire-time guard except lateness, so it cannot walk around the Project opt-in or the overlap policy.
 The list's `status` block is `{enabled, total, armed}`; it carries no session ceiling because none exists.
 `GET /schedules` answers `{schedules, counts, status}`.
+Each row's `runs_with` is `{backend, model, source}`, the model its next run will use; `source` is `schedule`, `conversation`, `project`, `harness`, `last_run`, or empty when nothing says.
 `state=active` leaves out the paused and finished rows, `state=all` is the default, and anything else is a `400`; `counts` is `{total, active}` for the whole scope whichever was asked for.
 `GET /schedules/summary` answers `{projects: {<project_id>: {total, active}}}` for every Project that holds a schedule, and no entry for one that holds none.
 `active` counts the rows that are armed, waiting on a decision, or stopped on a failed run - what the Schedule tab leads with - and leaves out the paused and finished ones it folds (`features/scheduled-runs.md`, "The Schedule tab").
@@ -3255,7 +3256,7 @@ left intact by a bounded purge). The operational endpoint caps
 first, with their swe-mux usage and each window's source split), tool/skill aggregates, parser coverage, and explicit compactions.
 Its interpretation is always `observational_correlation_only`.
 Reset review is durable and audit-preserving: both resolutions remove the row from the active
-alert summary without deleting evidence; `manual_usage` is valid only for Codex rows.
+alert summary without deleting evidence; `manual_usage`, a limit somebody reset by hand, is valid for any provider's rows.
 `/telemetry/quota-series` returns server-filtered account timelines with `interpretation: quota_utilization_not_token_usage`.
 Each series carries `usage`, its stored intervals that rose, or their per-UTC-day sums at daily resolution (`features/operational-telemetry.md` § API surface).
 Daily responses merge retained rollups with unpruned samples and keep different verified provider identities in a reused local account slot separate.

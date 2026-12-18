@@ -973,6 +973,21 @@ def read_project_authority(root: str | Path, field: str) -> tuple[str | None, bo
     return (str(value) if isinstance(value, str) else None), True
 
 
+def project_default_agent_model(root: str | Path, backend: str) -> str:
+    """The Project's own default model for one harness, or "" when it names none.
+
+    The narrow read behind a label. A missing or unreadable config names nothing, which
+    is what a launch does with one.
+    """
+    path = Path(root) / ".swe-mux" / "config.toml"
+    try:
+        values = parse_project_config(path.read_bytes()) if path.is_file() else {}
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValueError):
+        return ""
+    models = values.get("default_agent_models")
+    return str(models.get(backend) or "") if isinstance(models, dict) else ""
+
+
 def _authority_grant(root: str | Path, field: str, allowed: tuple[str, ...], failed: str) -> str:
     """Read one authority grant with default-granted / fail-closed semantics.
 

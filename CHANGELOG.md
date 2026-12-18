@@ -21,9 +21,22 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   With two or more messages waiting, the Queue tab has a Send all button.
   It joins them in order, with a line between each, and sends them as one message, so the agent reads everything before it starts.
   A message that is a command, such as `/compact`, has to be sent on its own, and Send all says so instead of sending it.
+- **Agents can change and stop each other's schedules.**
+  Only the session that wrote a schedule could cancel it, and no agent could edit one, so every correction came back to you.
+  An agent can now edit, pause, re-arm or cancel any schedule an agent wrote, through a new `update_schedule` tool and `cancel_schedule`.
+  It follows the setting that already lets agents schedule directly, which is on by default; a Project set to approve each agent schedule still does, and schedules you wrote stay yours.
+- **Schedules show the model they will run with.**
+  A schedule that names no model shows the default that applies, and opening it says where that came from.
+
+### Changed
+
+- **Schedule rows are easier to read.**
+  Each says when it runs in words, such as “Weekdays 8:45 AM, 4:45 PM”, instead of the cron expression, and a long name wraps to a second line.
 
 ### Fixed
 
+- **A Claude limit you reset yourself can be marked as a manual reset.**
+  Only Codex offered it. When two providers reset at once, each now has its own answer.
 - **Closing a session takes you back to the one you were on before it.**
   Focus often landed on the first tab instead, because the list refreshing while the session shut down put that tab in front.
   It now always returns to the previous session while its tab is open, also in another split, after a page reload, and through a whole run of closes.

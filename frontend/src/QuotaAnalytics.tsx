@@ -408,7 +408,7 @@ function ResetLog({items,accounts}:{items:ResetEvent[];accounts:ProviderAccount[
     const account=accountName(accounts,item.account_id,item.account_id),window=quotaWindowLabel(item.window).toLowerCase()
     // A review that ruled the movement out names no account: it is no longer a fact about one.
     const reviewedAway=item.review_status==='manual_usage'||item.review_status==='discarded'
-    const heading=item.review_status==='manual_usage'?t("QuotaAnalytics.7f3867214e"):item.review_status==='discarded'?t("QuotaAnalytics.72767e692e"):item.review_status==='seen'?t("QuotaAnalytics.f874a5e9f8", { value1: window }):`${item.classification} ${window} reset`
+    const heading=item.review_status==='manual_usage'?t("QuotaAnalytics.resetManual"):item.review_status==='discarded'?t("QuotaAnalytics.72767e692e"):item.review_status==='seen'?t("QuotaAnalytics.f874a5e9f8", { value1: window }):`${item.classification} ${window} reset`
     return <article key={item.id} class={item.classification==='unexpected'&&item.confirmed&&!item.suppression_reason&&!item.review_status?'confirmed-unexpected':''}>
       <strong>{heading}{!reviewedAway && <> · <AccountName provider={item.provider} name={account}/></>}</strong>
       <span>{rich("QuotaAnalytics.add24eb83c", { value1: formatQuotaPercent(item.before_value), value2: formatQuotaPercent(item.after_value), value3: formatQuotaInstant(item.observed_at,now) })}</span>

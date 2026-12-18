@@ -63,6 +63,9 @@ const schedule = (overrides: Partial<Schedule> = {}): Schedule => ({
   ...overrides,
 })
 
+/** Newer ICU data puts a narrow no-break space before AM and PM. */
+const plain = (text: string): string => text.replace(/[\u00a0\u202f]/g, ' ')
+
 const resuming = (overrides: Partial<Schedule> = {}): Schedule => schedule({
   action: 'resume',
   target_run_id: 'run_a',
@@ -129,10 +132,14 @@ test('a cron draft sends only its expression, and blank follow-ups are dropped',
 })
 
 test('cadence reads as words rather than as stored fields', () => {
-  assert.equal(cadenceLabel(schedule({ timezone: 'Europe/Oslo' })), 'cron 0 3 * * * (Europe/Oslo)')
+  assert.equal(plain(cadenceLabel(schedule({ timezone: 'Europe/Oslo' }), 'Europe/Oslo')), 'Daily 3 AM')
+  assert.equal(cadenceLabel(schedule({ cron: '1-59/2 3 * * *' })), 'Custom schedule')
+  const at = new Date(2027, 0, 7, 12, 30).getTime() / 1000
+  assert.equal(
+    plain(cadenceLabel(schedule({ trigger_kind: 'once', cron: '', run_at: at }))), 'Once, Jan 7, 12:30 PM')
   assert.equal(
     cadenceLabel(schedule({ trigger_kind: 'interval', cron: '', interval_seconds: 21_600 })),
-    'every 6 h',
+    'Every 6 h',
   )
   assert.equal(durationLabel(900), '15 min')
   assert.equal(durationLabel(172_800), '2 d')

@@ -84,10 +84,10 @@ The badge itself is `drawerTabBadge` in `drawerTabs.ts` - one JSX-free rule for 
 
 ## Scheduled runs
 
-`ScheduleTab.tsx`, `schedules.ts`, `scheduleListing.ts`
+`ScheduleTab.tsx`, `schedules.ts`, `scheduleListing.ts`, `scheduleCadence.ts`
 
 The drawer's Project-scoped Schedule tab, with its own Project/all-Projects scope owned by `App.tsx` like the Processes one and resolved by the same `processFleet.resolveProjectScope`, so an unset scope (follow the active Project) and `''` (every Project) stay distinct.
-It draws the inventory in three sections - what needs the reader, what is armed, and what is off and folded - with each row folded to an arm/pause switch, name, countdown, cadence and action.
+It draws the inventory in three sections - what needs the reader, what is armed, and what is off and folded - with each row folded to an arm/pause switch, name, countdown, cadence and model.
 Run now, Edit, a two-press Delete, the next and last run, the prompt and the run history are in the opened row.
 Its full-column editor replaces the list rather than opening beside it, because at drawer width a form and a list side by side leaves neither usable.
 
@@ -98,7 +98,10 @@ The daemon's rule (`schedule_store.counts_as_active`) and `scheduleSections` are
 
 `scheduleListing.ts` owns what the tab asks for - the active rows, and the rest only once the folded section is open - and the last answer per scope, painted on the next mount while the read runs again.
 
-`schedules.ts` owns the types and the pure presentation: cadence and duration wording, the countdown, ordering (armed and soonest first), and draft/body conversion.
+`scheduleCadence.ts` turns a cron expression into a short phrase, or into nothing when no short one is true, and decides when a time zone needs naming.
+It reads the expression and never computes a fire time.
+
+`schedules.ts` owns the types and the rest of the pure presentation: duration wording, the countdown, ordering (armed and soonest first), and draft/body conversion.
 It also owns `attentionReason`, the one reason a row needs the reader, most urgent first; it is never the install-wide stop, which is stated once above the list, and never a deliberate pause.
 `scheduleSections` and `groupByProject` are the list's three sections and its per-Project grouping, and `advancedOptionsSet` is how many folded editor options a draft has set.
 `CRON_PRESETS`/`presetForCron` are the named expressions beside the cron field, matched back from the field's own text so an edited one reads as Custom, each carrying the piece of the grammar it demonstrates.

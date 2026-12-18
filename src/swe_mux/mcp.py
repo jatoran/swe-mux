@@ -1101,12 +1101,91 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "update_schedule",
+        "description": (
+            "Change a schedule an agent wrote - yours or another session's: its prompt, "
+            "when it runs, its model, or whether it is armed. Pass only what changes; "
+            "everything else stays as it is. enabled:false pauses it and enabled:true "
+            "arms it again, including one that was cancelled or has finished (give a "
+            "finished one-off a new time) - but leave one somebody paused alone unless "
+            "you were asked to resume it. A new trigger keeps the schedule's timezone "
+            "unless you pass one. If you rewrite another session's prompt, the schedule "
+            "is attributed to you from then on. Refused where the schedule's Project asks "
+            "a person to approve agent schedules, and for one a person wrote. It cannot "
+            "change which conversation a resume reopens; cancel it and request another. "
+            "Find ids with list_schedules."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "schedule_id": {"type": "string", "description": "The schedule's id (sch_...)"},
+                "enabled": {
+                    "type": "boolean",
+                    "description": "false pauses it, true arms it again",
+                },
+                "label": {"type": "string", "description": "Short name in the Schedule tab"},
+                "prompt": {
+                    "type": "string",
+                    "description": "The whole new prompt; it replaces the old one",
+                },
+                "in_minutes": {
+                    "type": "number",
+                    "description": "Run once, this many minutes from now",
+                },
+                "at": {"type": "string", "description": "Run once, at an ISO-8601 time"},
+                "cron": {"type": "string", "description": "Recurring: five-field cron"},
+                "every_minutes": {
+                    "type": "number",
+                    "description": "Recurring: every N minutes (at least 5)",
+                },
+                "timezone": {"type": "string", "description": "IANA zone for cron and at"},
+                "expires_in_days": {
+                    "type": "number",
+                    "description": "Recurring: stop after this many days; 0 for no end date",
+                },
+                "overlap": {
+                    "type": "string",
+                    "enum": ["skip", "allow"],
+                    "description": "Recurring spawn: when its last session is still open",
+                },
+                "when_live": {
+                    "type": "string",
+                    "enum": ["deliver", "skip"],
+                    "description": "Resume: when the conversation is already open",
+                },
+                "daily_run_cap": {
+                    "type": "integer",
+                    "description": "Most runs in any 24 hours; 0 for no cap",
+                },
+                "catch_up": {
+                    "type": "boolean",
+                    "description": "Run once when the machine is back if it missed its time",
+                },
+                "backend": {
+                    "type": "string",
+                    "enum": list(agent_harnesses()),
+                    "description": "Spawn: agent CLI; a change drops the old model",
+                },
+                "model": {
+                    "type": "string",
+                    "description": "Spawn: model in the CLI's own spelling (see list_models)",
+                },
+                "name": {"type": "string", "description": "Name for the session it opens"},
+                "reason": {"type": "string", "description": "Why you are changing it (logged)"},
+            },
+            "required": ["schedule_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "cancel_schedule",
         "description": (
-            "Withdraw a schedule you wrote, armed or still waiting for approval. It is "
-            "disarmed rather than deleted, so its history stays readable. Schedules a "
-            "person or another session wrote are refused - ask the operator. Find ids "
-            "with list_schedules(mine:true)."
+            "Stop a schedule an agent wrote - yours or another session's, armed or still "
+            "waiting for approval. It is disarmed rather than deleted, so its history "
+            "stays readable and update_schedule(enabled:true) can arm it again. Another "
+            "session's is refused only where its Project asks a person to approve agent "
+            "schedules, and one a person wrote always is - ask the operator. To pause or "
+            "move one instead, use update_schedule. Find ids with list_schedules."
         ),
         "inputSchema": {
             "type": "object",
@@ -5502,8 +5581,13 @@ class McpService:
         self.writes += 1
         return dict(await self._schedules().request(caller, args))
 
+    async def update_schedule(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        """`mux.update_schedule`: edit, pause or re-arm a schedule an agent wrote."""
+        self.writes += 1
+        return dict(await self._schedules().update(caller, args))
+
     async def cancel_schedule(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
-        """`mux.cancel_schedule`: disarm a schedule the caller wrote, and only that."""
+        """`mux.cancel_schedule`: disarm a schedule an agent wrote."""
         self.writes += 1
         return dict(
             await self._schedules().cancel(
@@ -5977,6 +6061,7 @@ class McpService:
             "request_land": self.request_land,
             "request_verify": self.request_verify,
             "request_schedule": self.request_schedule,
+            "update_schedule": self.update_schedule,
             "cancel_schedule": self.cancel_schedule,
             "list_schedules": self.list_schedules,
         }
@@ -6060,7 +6145,8 @@ class McpService:
                             "session, or this conversation picked up again - armed "
                             "directly or filed for a person's approval by the "
                             "Project's rules (`list_schedules` shows them, "
-                            "`cancel_schedule` withdraws yours)."
+                            "`update_schedule` changes one and `cancel_schedule` "
+                            "stops one, whichever agent wrote it)."
                             + (
                                 " This session was launched as the swe-mux "
                                 "configurator, so it also holds the "

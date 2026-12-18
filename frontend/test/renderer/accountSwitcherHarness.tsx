@@ -104,6 +104,15 @@ const STRANDED = [
 
 let login: Record<string, Login> = { claude: null, codex: null }
 
+// Confirmed unexpected resets waiting on a verdict, one provider per `resets=` name.
+type Reset = { id: string; provider: string; account_id: string; window: string; before_value: number; after_value: number }
+let resets: Reset[] = (params.get('resets') || '').split(',').filter(Boolean).flatMap(provider =>
+  [1, 2].map(index => ({
+    id: `${provider}-${index}`, provider, account_id: `account-${provider}`, window: 'weekly',
+    before_value: 70 + index, after_value: 1,
+  })))
+const resetAlert = () => ({ count: resets.length, items: resets })
+
 const snapshot = () => ({
   providers: ['claude', 'codex'],
   selected: { claude: saved || many || stranded ? 'account-claude' : null, codex: stranded ? 'account-codex-2' : withCodex ? 'account-codex' : null },
@@ -115,6 +124,7 @@ const snapshot = () => ({
   poll_minutes: 5,
   stale_minutes: 30,
   refreshing: false,
+  reset_alert: resetAlert(),
   login,
   login_commands: { claude: 'claude auth login --claudeai', codex: 'codex login' },
   // What the daemon declares per provider: Claude Code re-reads its credential file and
@@ -142,6 +152,13 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url)
   const method = init?.method || 'GET'
   calls.push({ method, url })
+  if (url.includes('/quota-resets/review')) {
+    const { ids, resolution } = JSON.parse(String(init?.body)) as { ids: string[]; resolution: string }
+    calls.push({ method: 'REVIEW', url: `${resolution} ${ids.join(',')}` })
+    const items = resets.filter(item => ids.includes(item.id))
+    resets = resets.filter(item => !ids.includes(item.id))
+    return new Response(JSON.stringify({ items, reset_alert: resetAlert() }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }
   if (url.includes('/login/dismiss')) {
     login = { ...login, claude: null }
   } else if (url.endsWith('/claude/login')) {

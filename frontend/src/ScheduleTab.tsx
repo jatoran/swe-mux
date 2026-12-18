@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { api } from './api'
 import { Dropdown } from './Dropdown'
 import { CompactGrantFlag, GrantButton } from './GrantGate'
-import { promptDeliveryHarnesses } from './harnessRegistry'
+import { harnessMark } from './harnessIcons'
+import { harnessDisplayName, promptDeliveryHarnesses } from './harnessRegistry'
+import { ModelName } from './ModelName'
 import {
   branchModeFor, branchPointEligible, branchPointPreview, branchPointsEmptyMessage,
   orderedBranchPoints, type BranchPoint, type HistoryBranchPoints,
@@ -78,6 +80,14 @@ type Props = {
 }
 
 const NO_SCHEDULES: Schedule[] = []
+
+/** Why a schedule that names no model runs with the one shown. One it names itself, or a
+ *  conversation's own, needs no explaining. */
+const MODEL_SOURCE_LABELS: Record<string, string> = {
+  get project() { return t("ScheduleTab.modelFromProject") },
+  get harness() { return t("ScheduleTab.modelFromHarness") },
+  get last_run() { return t("ScheduleTab.modelFromLastRun") },
+}
 
 const REFRESH_MS = 30_000
 
@@ -215,8 +225,21 @@ export function ScheduleTab({
 
   const openSession = (sessionId: string) => { onOpenSession(sessionId); onDone() }
 
-  // One schedule. Folded, it is two lines: the switch, its name and when it next
-  // fires, then what the trigger is and what it does. A third line appears only for the
+  // What its next run uses. A model is drawn beside its harness's mark everywhere, and a
+  // harness whose default is written down nowhere is named rather than left blank.
+  const modelOf = (schedule: Schedule) => {
+    const runs = schedule.runs_with
+    const backend = runs?.backend || schedule.backend
+    if (!backend && !runs?.model) return null
+    return <span class="schedule-model">
+      {backend && <i class={`provider-glyph ${backend}`} aria-hidden="true">{harnessMark(backend)}</i>}
+      <ModelName model={runs?.model || schedule.model} fallback={t("ScheduleTab.modelDefault", { harness: harnessDisplayName(backend) })} />
+    </span>
+  }
+
+  // One schedule. Folded, it is its name on up to two lines with when it next fires, then
+  // when it runs and with which model. Starting a new session is what a schedule does, so
+  // only a resume says what it does instead. Another line appears only for the
   // row that has something to say - a request to decide, a reason it cannot fire, a
   // run that failed - which is what lets a problem stand out in a list where every
   // other row is quiet. Everything else waits for the row to be opened.
@@ -263,9 +286,9 @@ export function ScheduleTab({
             <em class="schedule-when">{schedule.enabled ? untilLabel(schedule.next_fire_at) : inactiveLabel(schedule)}</em>
           </span>
           <small>
-            {cadenceLabel(schedule)}
-            {' · '}
-            {actionLabel(schedule)}
+            <span>{cadenceLabel(schedule)}</span>
+            {modelOf(schedule)}
+            {schedule.action === 'resume' && <span>{actionLabel(schedule)}</span>}
           </small>
         </button>
       </div>
@@ -352,6 +375,13 @@ export function ScheduleTab({
               >{t("ScheduleTab.bf8caf6677")}</button>}
             </dd>
           </div>
+          {!!schedule.runs_with?.model && <div>
+            <dt>{t("ScheduleTab.factModel")}</dt>
+            <dd>
+              <span>{schedule.runs_with.model}</span>
+              {MODEL_SOURCE_LABELS[schedule.runs_with.source] && <em class="schedule-model-source">{MODEL_SOURCE_LABELS[schedule.runs_with.source]}</em>}
+            </dd>
+          </div>}
           {!!schedule.expires_at && <div>
             <dt>{t("ScheduleTab.factEnds")}</dt>
             <dd>{absoluteLabel(schedule.expires_at)}</dd>

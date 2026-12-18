@@ -408,3 +408,21 @@ test('the footer refreshes in place and otherwise leaves, and only leaving close
   expect(calls.filter(call => call.url === 'view-usage')).toHaveLength(1)
   expect(calls.filter(call => call.url === 'manage')).toHaveLength(0)
 })
+
+test('a Claude reset can be marked manual, and each provider is answered on its own', async ({ page }) => {
+  await page.goto('/account-switcher-harness.html?accounts=multi&resets=claude,codex')
+  await page.click('.account-summary > button >> nth=0')
+  const alert = page.locator('.account-reset-alert')
+  const manual = alert.getByRole('button', { name: 'all manual resets' })
+  // Claude used to be offered only "discard as error", and neither was offered "manual"
+  // when both had reset at once.
+  await expect(manual).toHaveCount(2)
+
+  await manual.first().click()
+  await expect(manual).toHaveCount(1)
+  await expect(alert).toContainText('Codex weekly')
+  await expect(alert).not.toContainText('Claude')
+  const reviews = await page.evaluate(() =>
+    (window as unknown as { __calls: { method: string; url: string }[] }).__calls.filter(call => call.method === 'REVIEW').map(call => call.url))
+  expect(reviews).toEqual(['manual_usage claude-1,claude-2'])
+})

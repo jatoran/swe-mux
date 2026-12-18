@@ -19,6 +19,7 @@ from ..config import Config
 from ..errors import NotFound
 from ..http_support import json_response
 from ..schedule_authoring import ScheduleAuthoringService
+from ..schedule_model import real_model
 from ..schedule_store import APPROVAL_PENDING, ScheduleStore, counts_as_active
 from ..scheduler import ScheduleService, spec_from_row
 from ..schedules import (
@@ -86,6 +87,7 @@ async def _schedule_views(
             reason = "" if config.scheduled_runs_enabled else "install_disabled"
         blocked[project_id] = reason
     targets = await _schedule_target_views(request, schedules)
+    models = await _schedule_models(request, schedules, targets)
     recent = await store.recent_runs([str(schedule["id"]) for schedule in schedules], limit=runs)
     views = []
     for schedule in schedules:
@@ -100,6 +102,7 @@ async def _schedule_views(
                 # guard will read at the next fire.
                 "run_in_progress": service.run_in_progress(schedule),
                 "target": targets.get(str(schedule["id"])),
+                "runs_with": models[str(schedule["id"])],
                 "runs": recent.get(str(schedule["id"]), []),
             }
         )
@@ -110,6 +113,58 @@ async def _schedule_views(
         (time.monotonic() - started) * 1000,
     )
     return views
+
+
+async def _schedule_models(
+    request: web.Request,
+    schedules: Sequence[dict[str, Any]],
+    targets: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, str]]:
+    """The model each schedule's next run will use, and how that is known.
+
+    Keyed by schedule id. `source` is `schedule` (it names one), `conversation` (a resume
+    keeps its own), `project` or `harness` (a default that applies because it names none),
+    `last_run` (no default is written down, but the session it last started reported one),
+    or "" when nothing says. A row that names no model used to say nothing at all, and
+    nineteen of twenty-two such rows had never run, so the defaults are what answer.
+    """
+    projects = request.app[keys.PROJECTS].projects
+    found: dict[str, dict[str, str]] = {}
+    pairs: dict[str, tuple[str, str]] = {}
+    for schedule in schedules:
+        key = str(schedule["id"])
+        backend = str(schedule.get("backend") or "")
+        model, source = str(schedule.get("model") or ""), "schedule"
+        if str(schedule.get("action") or "spawn") == "resume":
+            target = targets.get(key) or {}
+            backend = str(target.get("backend") or "")
+            model, source = str(target.get("model") or ""), "conversation"
+        found[key] = {"backend": backend, "model": model, "source": source if model else ""}
+        project = projects.get(str(schedule["project_id"]))
+        # A launch profile can carry a model of its own, which nothing here reads, so the
+        # defaults it would override are not offered as the answer.
+        if not model and source == "schedule" and backend and not schedule.get("profile_id"):
+            if project is not None:
+                pairs[key] = (str(project.root), backend)
+    defaults = await _schedule_service(request).default_models.resolve(pairs.values())
+    for key, pair in pairs.items():
+        if defaults[pair].model:
+            found[key].update(model=defaults[pair].model, source=defaults[pair].source)
+    unknown = {
+        str(schedule["id"]): str(schedule.get("last_session_id") or "")
+        for schedule in schedules
+        if not found[str(schedule["id"])]["model"]
+        and str(schedule.get("action") or "spawn") != "resume"
+        and schedule.get("last_session_id")
+    }
+    history = request.app.get(keys.HISTORY)
+    if unknown and history is not None:
+        runs = await history.agent_runs_for_sessions(list(unknown.values()))
+        for key, session_id in unknown.items():
+            reported = [real_model(run.get("model")) for run in runs.get(session_id, [])]
+            if latest := next((model for model in reversed(reported) if model), ""):
+                found[key].update(model=latest, source="last_run")
+    return found
 
 
 async def _schedule_target_views(
@@ -176,6 +231,7 @@ async def _schedule_target_views(
             "resolved_name": session_titles.row_display_name(resolved, titles),
             "resolved_at": resolved.get("last_message_at") or resolved.get("spawned_at"),
             "context_pct": resolved.get("final_context_pct"),
+            "model": real_model(resolved.get("model")),
         }
     return views
 

@@ -129,9 +129,10 @@ WRITE_TOOL_NAMES = (
     # request a person approves at `draft`. The authority check and the hourly request
     # budget live in `schedule_authoring.py`; this name is only a transport.
     "request_schedule",
-    # Withdraw a schedule the caller itself wrote. The narrowest write of the pair:
-    # it can only disarm a row already attributed to the caller's session or run,
-    # never a person's schedule or another agent's.
+    # Change, pause or re-arm a schedule an agent wrote, and withdraw one. Any agent's,
+    # under the same `schedule_grant` of the schedule's own Project that let one be
+    # written there; at `draft` an author may only withdraw its own. Never a person's.
+    "update_schedule",
     "cancel_schedule",
 )
 

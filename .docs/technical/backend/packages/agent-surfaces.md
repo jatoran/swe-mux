@@ -225,6 +225,7 @@ Also the `dry_run` projection (every bound run, nothing staged, no budget spent)
 ## Scheduled runs
 
 A schedule is a *deferred press of a button its author could have pressed*, and its author is either a person or, through `mux.request_schedule`, an agent answering to its target Project's `schedule_grant`.
+The same level decides whether agents may change each other's (`schedule_authoring.py::_changeable`).
 So it goes through the ordinary spawn path, the ordinary resume path (`session_resume.py`, shared with the History Resume button), and the ordinary prompt queue, and never grows a second authority.
 A resume names its conversation by history *run* id rather than session id, because a session is exactly the thing that drifts.
 The definitions stay machine-local, because a schedule committed to a repository would arm itself in every clone and worktree.

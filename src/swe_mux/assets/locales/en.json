@@ -837,7 +837,6 @@
   "operational_telemetry.603459a9c6": "resolution must be raw or daily",
   "operational_telemetry.605adb3d45": "{value1} must contain 1-{value2} characters",
   "operational_telemetry.8642daaa34": "duration_seconds must be positive",
-  "operational_telemetry.a67716b810": "manual_usage is only valid for Codex quota evidence",
   "operational_telemetry.b78c7c649e": "reason must contain 1-64 characters when present",
   "operational_telemetry.df0e3541f5": "resolution must be seen, manual_usage or discarded",
   "operational_telemetry.e6c9988421": "profile must be desktop, mobile, or null",

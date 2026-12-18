@@ -185,6 +185,7 @@ APPROVAL_DISMISSED = "dismissed"
 DISABLED_AWAITING_APPROVAL = "awaiting_approval"
 DISABLED_DISMISSED = "dismissed"
 DISABLED_CANCELLED = "cancelled"
+DISABLED_PAUSED = "paused"
 DISABLED_EXPIRED = "expired"
 
 
@@ -311,6 +312,20 @@ def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
         "origin": str(row["origin"] or "timer"),
         "queued_messages": int(row["queued_messages"] or 0),
     }
+
+
+@dataclass(frozen=True, slots=True)
+class AgentEdit:
+    """What an agent's rewrite settles beyond the definition itself.
+
+    `author` is set when the editor becomes the author. The prompt is delivered under its
+    author's name - "you set up this schedule", for one that resumes its own author - so
+    whoever last wrote that text is who has to be named.
+    """
+
+    enabled: bool
+    disabled_reason: str = ""
+    author: ScheduleAuthor | None = None
 
 
 class ScheduleStore:
@@ -465,14 +480,18 @@ class ScheduleStore:
         revision: int | None = None,
         now: float | None = None,
         fires_per_day: int = 0,
+        agent_edit: AgentEdit | None = None,
     ) -> dict[str, Any] | None:
         """Rewrite a definition. A stale `revision` loses the race and returns None.
 
-        This is a person's edit, and it changes what an agent-authored row means. One
-        an agent armed under its grant becomes ``approved``: a person has now read and
-        rewritten it, so it stops being re-judged against the Project's level at every
-        fire. One still awaiting a decision stays awaiting it - editing a request is not
-        approving it - and keeps the disabled reason that says so.
+        Who rewrites it changes what an agent-authored row means. One an agent armed
+        under its grant becomes ``approved`` when a *person* edits it: they have now read
+        and rewritten it, so it stops being re-judged against the Project's level at
+        every fire. An *agent's* edit (`agent_edit`) is the reverse: what a person
+        approved is no longer what it says, so it goes back to ``granted`` and is judged
+        again at every fire. One still awaiting a decision stays awaiting it either way -
+        editing a request is not approving it - and keeps the disabled reason that says
+        so.
         """
         moment = time.time() if now is None else now
 
@@ -505,14 +524,45 @@ class ScheduleStore:
                 spec.expires_at,
                 spec.when_live,
                 int(fires_per_day),
-                schedule_id,
             ]
+            if agent_edit is None:
+                settled = (
+                    "approval_state=CASE WHEN approval_state='granted' THEN 'approved'"
+                    " ELSE approval_state END,"
+                    "disabled_reason=CASE WHEN approval_state='pending' THEN disabled_reason"
+                    " ELSE '' END,"
+                )
+            else:
+                settled = (
+                    "approval_state=CASE WHEN approval_state='approved' THEN 'granted'"
+                    " ELSE approval_state END,"
+                    "enabled=CASE WHEN approval_state='pending' THEN enabled ELSE ? END,"
+                    "disabled_reason=CASE WHEN approval_state='pending' THEN disabled_reason"
+                    " ELSE ? END,"
+                )
+                params.extend([int(agent_edit.enabled), agent_edit.disabled_reason])
+                if (author := agent_edit.author) is not None:
+                    settled += (
+                        "author_kind=?,author_session_id=?,author_run_id=?,author_name=?,"
+                        "author_project_id=?,request_reason=?,"
+                    )
+                    params.extend(
+                        [
+                            author.kind,
+                            author.session_id,
+                            author.run_id,
+                            author.name,
+                            author.project_id,
+                            author.reason,
+                        ]
+                    )
+            params.append(schedule_id)
             clause = ""
             if revision is not None:
                 clause = " AND revision=?"
                 params.append(revision)
-            # SET expressions read the row as it was before this statement, so the two
-            # CASEs below see the old approval state, not each other's result.
+            # SET expressions read the row as it was before this statement, so every CASE
+            # sees the old approval state, not another's result.
             cursor = self._db.execute(
                 "UPDATE schedules SET label=?,trigger_kind=?,cron=?,interval_seconds=?,run_at=?,"
                 "timezone=?,catch_up=?,overlap=?,backend=?,profile_id=?,cwd=?,session_name=?,"
@@ -522,10 +572,7 @@ class ScheduleStore:
                 "action=?,target_run_id=?,target_kind=?,target_cut_message_id=?,"
                 "target_cut_mode=?,context_ceiling_pct=?,model=?,expires_at=?,when_live=?,"
                 "fires_per_day=?,"
-                "approval_state=CASE WHEN approval_state='granted' THEN 'approved'"
-                " ELSE approval_state END,"
-                "disabled_reason=CASE WHEN approval_state='pending' THEN disabled_reason"
-                " ELSE '' END,"
+                f"{settled}"
                 "revision=revision+1"
                 f" WHERE id=?{clause}",
                 params,

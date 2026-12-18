@@ -337,8 +337,8 @@ enumeration.
    defaults off.
 9. User review preserves the detector evidence while removing it from the active alert summary,
    and applies to every id in the submitted group.
-   `seen` is a plain acknowledgement available for any row; a Codex row may be `manual_usage`;
-   any provider row may be `discarded`.
+   `seen` is a plain acknowledgement, `manual_usage` says somebody reset the limit by hand, and
+   `discarded` says the detector was wrong. Any provider's row may carry any of them.
    Review state is durable and server-side, so dismissing an alert on one device silences it on
    every device, and it is shown in the evidence log.
 

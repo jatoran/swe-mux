@@ -14,6 +14,7 @@ import { emitTutorialAction } from './tutorial'
 // module used to own them, which is how the two harnesses that have provider accounts came to
 // be the only two with a drawing at all.
 import { harnessMark } from './harnessIcons'
+import { Fragment } from 'preact'
 import { harnessDisplayName } from './harnessRegistry'
 import { RefreshIcon } from './railIcons'
 import type { QuotaWindowSources } from './usageAnalytics'
@@ -302,12 +303,13 @@ export function AccountSwitcher({variant='full',placement,onManage,onViewUsage,p
     for(const key of dismissedStranded)if(!live.has(key))dismissedStranded.delete(key)
   },[status])
   const toggleResetSound=()=>setResetSound(value=>{const next=!value,prefs=soundPreferences();if(next){const alerts=alertPreferences();setAlertPreferencesFor(currentProfile(),{...alerts,enabled:true})}setSoundPreferences({...prefs,enabled:next||prefs.enabled,events:{...prefs.events,reset:next}});return next})
-  // One click resolves the whole group: three accounts observing one provider rollover
-  // is one judgement, not three.
-  const reviewResets=async(resolution:ResetResolution)=>{
-    const ids=resetItems.map(item=>item.id)
+  // One click resolves a provider's whole group: three accounts observing one rollover is
+  // one judgement, not three. Two providers are two, because a person resets one at a time
+  // and the other may be a detection error.
+  const reviewResets=async(provider:ProviderName,resolution:ResetResolution)=>{
+    const ids=resetItems.filter(item=>item.provider===provider).map(item=>item.id)
     if(!ids.length)return
-    setBusy(`reset-${resolution}`);setError('')
+    setBusy(`reset-${provider}-${resolution}`);setError('')
     try{
       const result=await api<ResetReview>('POST','/api/telemetry/quota-resets/review',{ids,resolution})
       setStatus(current=>current?{...current,reset_alert:result.reset_alert}:current)
@@ -417,7 +419,25 @@ if(event.key==='Escape'&&!busy)setOpen(false)}
         {strandedNotices(provider).map((row,index)=><StrandedNotice key={`${strandedNoticeKey(provider,row)}-${index}`} row={row} cli={harnessDisplayName(provider)} onDismiss={neverAgain=>dismissStranded(provider,row,neverAgain)}/>)}
       </section>})}
       {error && <p class="account-error" role="alert">{error}</p>}
-      {resetUnread && <section class="account-reset-alert"><h4 data-heading-message="ProviderAccounts.102b4f57eb">{t("ProviderAccounts.102b4f57eb")}</h4><p>{resetItems.length===1 ? t("ProviderAccounts.2b1924c73c") : t("ProviderAccounts.c969fe0eec", { value1: status?.reset_alert?.count??resetItems.length })}</p><ul>{resetItems.map(item=><li key={item.id}><strong>{item.provider} {item.window}</strong> · {resetAccountLabel(status,item.account_id)} · {item.before_value}% → {item.after_value}%</li>)}</ul><div>{resetProviders.length===1&&resetProviders[0]==='codex' && <button disabled={!!busy} onClick={()=>void reviewResets('manual_usage')}>{busy==='reset-manual_usage' ? t("ProviderAccounts.3511b39559") : resetItems.length>1 ? t("ProviderAccounts.e4be9e5389") : t("ProviderAccounts.7f3867214e")}</button>}<button class="danger" disabled={!!busy} onClick={()=>void reviewResets('discarded')}>{busy==='reset-discarded' ? t("ProviderAccounts.0cd6a8d83d") : resetItems.length>1 ? t("ProviderAccounts.3a2f44c210") : t("ProviderAccounts.fe89a74ade")}</button><button disabled={!!busy} onClick={()=>void reviewResets('seen')}>{busy==='reset-seen' ? t("ProviderAccounts.3511b39559") : t("ProviderAccounts.ef09cf5e20")}</button><button disabled={!!busy} onClick={toggleResetSound}>{resetSound ? t("ProviderAccounts.f16bbe2061") : t("ProviderAccounts.fc5a690e4e")}</button></div></section>}
+      {resetUnread && <section class="account-reset-alert">
+        <h4 data-heading-message="ProviderAccounts.102b4f57eb">{t("ProviderAccounts.102b4f57eb")}</h4>
+        {resetProviders.map(provider=>{
+          const items=resetItems.filter(item=>item.provider===provider),many=items.length>1
+          // The alert carries at most a hundred rows, so only a lone provider's count can be
+          // larger than the rows sent.
+          const count=resetProviders.length===1?status?.reset_alert?.count??items.length:items.length
+          return <Fragment key={provider}>
+            <p>{count===1 ? t("ProviderAccounts.2b1924c73c") : t("ProviderAccounts.c969fe0eec", { value1: count })}</p>
+            <ul>{items.map(item=><li key={item.id}><strong>{harnessDisplayName(item.provider)} {item.window}</strong> · {resetAccountLabel(status,item.account_id)} · {item.before_value}% → {item.after_value}%</li>)}</ul>
+            <div>
+              <button disabled={!!busy} onClick={()=>void reviewResets(provider,'manual_usage')}>{busy===`reset-${provider}-manual_usage` ? t("ProviderAccounts.3511b39559") : many ? t("ProviderAccounts.resetsManual") : t("ProviderAccounts.resetManual")}</button>
+              <button class="danger" disabled={!!busy} onClick={()=>void reviewResets(provider,'discarded')}>{busy===`reset-${provider}-discarded` ? t("ProviderAccounts.0cd6a8d83d") : many ? t("ProviderAccounts.3a2f44c210") : t("ProviderAccounts.fe89a74ade")}</button>
+              <button disabled={!!busy} onClick={()=>void reviewResets(provider,'seen')}>{busy===`reset-${provider}-seen` ? t("ProviderAccounts.3511b39559") : t("ProviderAccounts.ef09cf5e20")}</button>
+            </div>
+          </Fragment>
+        })}
+        <div><button disabled={!!busy} onClick={toggleResetSound}>{resetSound ? t("ProviderAccounts.f16bbe2061") : t("ProviderAccounts.fc5a690e4e")}</button></div>
+      </section>}
       {/* Refresh is an icon because it is the only footer control that acts on this popover
           rather than leaving it, and the two that leave read better as words. Its label is on
           `aria-label`/`title`, so the spinning state stays a state rather than a relabelling. */}

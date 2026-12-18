@@ -77,7 +77,9 @@ def test_reset_indicator_is_purple_deduplicated_and_sound_is_per_device_profile(
     assert source_contains(sounds, "unexpected_quota_reset")
     assert source_contains(accounts, "/api/telemetry/quota-resets/review")
     assert source_contains(accounts, "'seen'")
-    assert source_contains(accounts, "manual Codex usage")
+    # Offered for every provider: Claude limits can be reset by hand as Codex's can.
+    assert source_contains(accounts, "manual reset")
+    assert not source_contains(accounts, "==='codex' && <button")
     assert source_contains(accounts, "discard as error")
     assert source_contains(alert_settings, "Sound in the open app")
     assert source_contains(alert_settings, "Enable alerts for")

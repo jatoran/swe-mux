@@ -76,6 +76,7 @@ const schedule = (overrides: Partial<Schedule>): Schedule => ({
   approval_reason: '',
   decided_by: '',
   fires_per_day: 1,
+  runs_with: { backend: 'claude', model: 'opus', source: 'harness' },
   ...overrides,
 })
 
@@ -99,10 +100,11 @@ const SCHEDULES: Schedule[] = [
       },
     ],
   }),
-  // The long-everything row: a label and a cron expression that have no business fitting.
+  // The long-everything row: a label that has no business fitting, and no known model.
   schedule({
     id: 'sch_2',
-    label: 'Weekly dependency and vulnerability sweep across every workspace package',
+    label: 'Weekly dependency and vulnerability sweep across every workspace package, its transitive tree, and the licences that came with each of them',
+    runs_with: { backend: 'codex', model: '', source: '' },
     cron: '30 4 1,15 * mon-fri',
     timezone: 'America/New_York',
     project_name: 'vaultspaces',

@@ -70,6 +70,7 @@ from datetime import datetime
 from typing import Any
 
 from .background_tasks import background
+from .schedule_model import ScheduleDefaultModels
 from .schedule_store import (
     APPROVAL_APPROVED,
     APPROVAL_GRANTED,
@@ -257,6 +258,9 @@ class ScheduleService:
         self._automation_store = automation_store
         self._clock = clock
         self._started = False
+        # What a schedule that names no model will start with, for the surfaces that
+        # list them. A fire never reads it: the launch path resolves its own.
+        self.default_models = ScheduleDefaultModels(config)
 
     # ------------------------------------------------------------------ loop
 

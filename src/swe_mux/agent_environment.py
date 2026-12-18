@@ -1494,6 +1494,26 @@ def _policy_inventory(backend: Backend, sources: list[ConfigSource]) -> list[dic
     return items
 
 
+def configured_model(backend: str, cwd: Path | str, args: list[str]) -> str:
+    """The model a new session of this harness starts with when nobody names one.
+
+    Its own arguments first, then its settings files by the CLI's precedence, which is
+    `_policy_inventory`'s: the last source that names one wins. "" when none does, and
+    for a harness whose settings have no such key.
+    """
+    resolved = require_backend(backend)
+    if not is_agent_harness(resolved):
+        return ""
+    if flagged := _value_after(args, "--model", "-m"):
+        return flagged
+    model = ""
+    for source in _config_sources(resolved, Path(cwd), args):
+        value = _nested(source.data, "model")
+        if isinstance(value, str) and value.strip():
+            model = value.strip()
+    return model
+
+
 def _feature_inventory(backend: Backend, sources: list[ConfigSource]) -> list[dict[str, Any]]:
     if backend == "claude":
         return []
