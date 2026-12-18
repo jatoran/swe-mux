@@ -5559,7 +5559,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   )
 
   // Fork a conversation into a sibling pane. The daemon writes the forked
-  // conversation itself (`transcript_fork`) or has the CLI make it (`acp_fork`, `cli_fork`),
+  // conversation itself (`transcript_fork`) or has the CLI make it (every other strategy),
   // attaches the new pane, and returns the new session; refresh() re-syncs the
   // server-updated layout. The source pane is never touched either way.
   //

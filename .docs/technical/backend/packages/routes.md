@@ -204,10 +204,10 @@ The graceful end owns only the agent-control timing - the self-end's bounded wai
 
 ### `routes/branch.py`
 
-Branch points and branching a session.
-Also holds cut-point payloads, sibling spawn, pane naming, and transcript-fork execution.
+Branch points and the Branch button.
+Also holds cut-point payloads and where the new pane is attached.
 
-**Not:** making the fork (`conversation_fork.py`) or linearizing a transcript (`transcript_view.py`).
+**Not:** branching itself, its refusals and its naming (`session_branch.py`), or linearizing a transcript (`transcript_view.py`).
 
 ### `routes/queue.py`
 

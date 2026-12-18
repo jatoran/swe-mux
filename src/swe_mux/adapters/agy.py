@@ -334,8 +334,12 @@ class AgyAdapter(BackendAdapter):
         )
 
     def fork_conversation(
-        self, native_id: str, source_path: Path, cut_offset: int, cwd: Path
+        self, native_id: str, source_path: Path, cut_offset: int | None, cwd: Path
     ) -> ForkOutcome:
+        if cut_offset is None:
+            # agy copies a running turn's steps without marking them unfinished, so it is
+            # always given a turn to stop at.
+            raise ValueError("an Antigravity fork needs a place to be cut")
         return agy_fork.fork_conversation(
             executable=self.default_exe,
             data_home=self.data_home,

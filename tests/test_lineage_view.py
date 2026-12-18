@@ -12,7 +12,7 @@ from swe_mux import app_keys as keys
 from swe_mux.automation_store import AutomationStore
 from swe_mux.models import SessionRecord
 from swe_mux.routes.attention import list_lineage
-from swe_mux.routes.branch import BRANCH_CUT_EXCERPT_CHARS, _branch_cut_excerpt
+from swe_mux.session_branch import BRANCH_CUT_EXCERPT_CHARS, cut_excerpt
 
 
 class HistoryNamingStub:
@@ -139,8 +139,8 @@ def test_a_branch_edge_keeps_the_message_it_was_cut_at() -> None:
     must never become a second copy of a conversation in a table that is not a
     transcript store.
     """
-    assert _branch_cut_excerpt("  two\n\nlines  ") == "two lines"
-    excerpt = _branch_cut_excerpt("x" * (BRANCH_CUT_EXCERPT_CHARS + 50))
+    assert cut_excerpt("  two\n\nlines  ") == "two lines"
+    excerpt = cut_excerpt("x" * (BRANCH_CUT_EXCERPT_CHARS + 50))
     assert len(excerpt) == BRANCH_CUT_EXCERPT_CHARS
     assert excerpt.endswith("…")
-    assert _branch_cut_excerpt("") == ""
+    assert cut_excerpt("") == ""

@@ -110,16 +110,18 @@ class BackendAdapter(Protocol):
         raise ValueError(f"{self.name} does not support CLI forks")
 
     def fork_conversation(
-        self, native_id: str, source_path: Path, cut_offset: int, cwd: Path
+        self, native_id: str, source_path: Path, cut_offset: int | None, cwd: Path
     ) -> ForkOutcome:
         """Have the CLI copy a conversation up to ``cut_offset`` into a new one.
 
-        Only for a harness declaring the ``acp_fork`` strategy. Blocking: it starts a
+        Only for a harness declaring a strategy where the CLI makes the copy
+        (``acp_fork``, ``app_server_fork``). ``None`` copies it exactly as it stands, and
+        only reaches a harness in `harness.WHOLE_BRANCH_STRATEGIES`. Blocking: it starts a
         process and reads files, so it is called on a worker thread. Raises
         ``ForkRefused`` with the reason when no such fork exists afterwards.
         """
         del native_id, source_path, cut_offset, cwd
-        raise ValueError(f"{self.name} does not fork conversations over ACP")
+        raise ValueError(f"{self.name} does not copy its own conversations")
 
     def resume_continues_conversation(self, recorded_cwd: str, target_cwd: str) -> bool:
         """Whether resuming at ``target_cwd`` continues the recorded conversation.

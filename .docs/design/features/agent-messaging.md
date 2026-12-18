@@ -16,6 +16,7 @@ one human review surface for both kinds of request:
 - `mux.revoke_message(message_id)` — the sender withdraws one message it staged that nothing
   has delivered. The narrowest write here, and the counterpart to the dry run.
 - `mux.request_spawn(prompt, …)` - an agent writes an **inert draft** that appears in Fleet Queue.
+  A request to branch or resume a conversation (`mux-mcp.md`, "Branching and resuming") is the same row, naming the conversation and, for a branch, the message it is cut at; approving it opens exactly what the granted call would have.
   It starts nothing; a human approving it is what spawns the session.
 - The **fleet queue** - an application-wide authorship view over the same `queue_messages` rows, with sender/target labels, delivery state, Project/session filters, and revocation.
   It reviews; it does not deliver and does not carry the auto-delivery brakes.

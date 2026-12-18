@@ -220,6 +220,8 @@ into one Project, so they accept a name but refuse `"fleet"` with `invalid_proje
 | `revoke_message` | withdraws one message the caller sent that nothing has delivered, cancelling it as `revoked`. Attribution is the whole check and a miss answers `unknown_message`; a delivered message answers `not_revocable`, because the text is already in another terminal |
 | `list_models` | which models a harness's CLI actually has on this machine, asked of the CLI itself through the command that harness declares. Carries the command it ran and the vocabulary the harness accepts, so a thin list is a diagnosis rather than a shrug. Advisory: a model missing from it is not refused, and a harness with no listing command (`claude`, `codex`) says so rather than answering with an empty list |
 | `request_spawn` | creates a session in the target Project directly under the default `granted` grant (since 2026-08-25), inside the per-origin spawn budget; against a Project lowered to `draft` it writes an inert spawn approval row into that Project's Fleet Queue and starts nothing. Takes an optional `model`, refused before anything spawns if that harness could not be told it, and proves the pane survived its own startup before answering. Since 2026-08-30: `watch:true` (+ `watch_timeout_minutes`) also arms the settle watch `watch_session` would, in the same call. Watching is opt-in: the schema declares `default: false` and its wording steers agents away from fire-and-forget spawns, because a notice nobody acts on still costs the watcher a turn. The flag is read strictly (see "Boolean arguments"), so the `"false"` string the `swemux agent call` transport sends arms nothing, and any other non-boolean value is refused before anything spawns. On the draft path the watch is deferred onto the request row and armed at approval, only while the requesting conversation is still the run that asked, and a watch that cannot arm is reported in the result and never fails the spawn. `pane:"split_horizontal"\|"split_vertical"` records a one-shot placement hint the first browser viewing the Project claims (`sessions.md`); omitted `model` now genuinely takes the target Project's `default_agent_models[backend]` before falling back to the CLI's own sticky default |
+| `request_spawn(branch_from=…)` | the same act, starting from a copy of a conversation instead of from nothing: the caller's own, another session's, or a past one's. Same grant, budget and draft. See "Branching and resuming" |
+| `request_resume` | reopens a past conversation now, under the same grant, budget and draft as a spawn, and leaves the prompt in its queue. One that is already open is sent the prompt through `notify` instead. See "Branching and resuming" |
 | `run_action` | starts one **already-approved** Project Action; each step becomes an ordinary terminal session and the result names the session ids. An unapproved action refuses with `trust_required` naming the file a human must review |
 | `interrupt` | stops the target agent's current turn (writes the interrupt byte through the shared operator-input path); the session, conversation, and PTY survive. Refused unless delivery-readiness is `safe`, and it cannot target the caller's own session. Acts directly under the default `granted` grant (since 2026-08-25); a Project lowered to `draft` gets an inert approval instead |
 | `end_session` | ends the target session (`self` allowed); types the harness's own exit sequence only at a proven empty prompt, and otherwise hard-stops without typing anything (`sessions.md`). A self-end returns before teardown, lets the caller finish its turn first, and leaves the record readable. Acts directly under the default `granted` grant; a Project lowered to `draft` gets an inert approval instead |
@@ -522,6 +524,31 @@ operator's.
   `agent_ended`, distinct from an operator `killed` and a CLI-initiated `exited`/`completed`
   (`sessions.md`, `data-model.md`).
 
+## Branching and resuming
+
+An agent can start a session from a copy of a conversation (`request_spawn(branch_from=…)`) and reopen a past one (`request_resume`).
+Both name the conversation the same way: `self`, a session id or name, live or ended, or a history run id (`conversation_target.py`, shared with `request_schedule`).
+
+- **Both are spawns.**
+  Each starts a process on somebody's account, so each answers to the *conversation's* Project's `spawn_grant`, to the hourly spawn budget, and to the same inert Fleet Queue draft under `draft`.
+  There is no separate authority, because a branch can do nothing a spawned session could not, and `read_transcript` already lets the caller read every word the branch starts with.
+- **Branching does not touch the original.**
+  It is read, never written, and may be mid-turn, which is the only state an agent can branch itself in (`sessions.md`, Branch).
+  What the two do share is the working directory, so either can change files the other is using.
+  The result and the branch's own first line both say so.
+- **A branch is told what it is before it is told what to do.**
+  Its conversation says it is the original, and its last memory is of being asked to branch.
+  Without the fixed line that heads its prompt it would carry on with the original's work, or branch again.
+- **A branch keeps its source's CLI and model**, and `backend` or `model` naming another is refused rather than ignored.
+- **A resume is not a copy.**
+  The same conversation continues and inherits its history row.
+  Its prompt goes through the prompt queue as a message from the caller, so it is delivered only while that conversation accepts agent messages.
+- **An open conversation is messaged, not resumed.**
+  A CLI opens a conversation once, so the prompt goes to the pane that has it, through `notify` and every bound `notify` has.
+- **A draft fixes the branch point when it is asked for.**
+  The conversation moves on while a person decides, and approving must open the branch that was requested.
+  A conversation still in its first turn has no point to fix, and is branched from where it stands when approved.
+
 ## The configurator family
 
 Eight tools sit outside every list above and are shown to **one kind of session**: one the
@@ -624,6 +651,8 @@ Both tiers are excluded from `.worktree-verify` and CI.
   suggesting refusal: `src/swe_mux/spawn_contract.py`; the settle proof: `src/swe_mux/spawn_probe.py`
 - Session-control authority and bounds (grant, budget, cycle, idempotency, readiness gate):
   `src/swe_mux/session_control.py`
+- Branching and resuming a conversation for an agent: `src/swe_mux/session_continuation.py`,
+  `src/swe_mux/session_branch.py`, `src/swe_mux/session_resume.py`, `src/swe_mux/conversation_target.py`
 - Settle-watch bounds, the fire rules, and the notice template:
   `src/swe_mux/session_watch.py`
 - Shared interrupt/graceful-end daemon operations, the daemon-owner guard, and the drafted
@@ -634,7 +663,7 @@ Both tiers are excluded from `.worktree-verify` and CI.
   `src/swe_mux/agent_launcher.py`, `src/swe_mux/launchers.py`
 - Tests: `tests/test_mcp.py`, `tests/test_mcp_scan_timeline.py`,
   `tests/test_agent_messaging.py`, `tests/test_project_scope.py`,
-  `tests/test_session_watch.py`, `tests/test_configurator_mcp.py`;
+  `tests/test_session_watch.py`, `tests/test_configurator_mcp.py`, `tests/test_session_continuation.py`;
   live tiers `tests/test_live_automations.py`, `tests/test_live_mcp_control.py`, with the
   in-process fact and isolated-daemon harnesses in `tests/support/live_facts.py` and
   `tests/support/live_daemon.py`

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from swe_mux.conversation_index import snapshot
 from swe_mux.transcript_fork import (
     FORK_MAX_SOURCE_BYTES,
     ForkPlan,
@@ -16,7 +17,7 @@ from swe_mux.transcript_fork import (
     mint_conversation_id,
     write_fork,
 )
-from swe_mux.transcript_view import conversation_cut_points
+from swe_mux.transcript_view import conversation_cut_points, latest_cut
 
 from .support.claude_transcript import SIDECAR_BODY, SIDECAR_NAME, read_records, write_source
 
@@ -87,12 +88,42 @@ def test_a_dialect_with_no_measured_rule_offers_no_cut_points(tmp_path: Path) ->
     branching; one that read it as "every cut is legal" would write conversations the
     provider rejects. Neither is a defensible default, so the reader declines.
     """
-    rollout = tmp_path / "rollout-2026-08-17T12-00-00-cccccccc.jsonl"
-    rollout.write_text(
-        json.dumps({"type": "session_meta", "payload": {"id": "cccccccc"}}) + "\n",
-        encoding="utf-8",
+    conversation = tmp_path / "2026-08-17T12-00-00_cccccccc.jsonl"
+    conversation.write_text(
+        json.dumps({"type": "session", "id": "cccccccc"}) + "\n", encoding="utf-8"
     )
-    assert conversation_cut_points(rollout, "codex") is None
+    assert conversation_cut_points(conversation, "pi") is None
+
+
+def test_the_newest_cut_keeps_tool_results_nothing_was_said_about(tmp_path: Path) -> None:
+    """A branch made from now starts from the work done, not from the last thing said.
+
+    An agent branching itself is always in the middle of a turn, and has often run many
+    tools since it last wrote a word.
+    """
+    source = write_source(tmp_path)
+    records = source.read_bytes().splitlines(keepends=True)
+    result = next(i for i, line in enumerate(records) if b'"tool_result"' in line)
+    source.write_bytes(b"".join(records[: result + 1]))
+
+    newest = latest_cut(snapshot(source, "claude", source.stem))
+
+    assert newest is not None and newest[1] is not None
+    assert newest[0] == source.stat().st_size
+    assert newest[1].role == "assistant" and newest[1].refusal == "unanswered_tool_calls"
+
+
+def test_the_newest_cut_stops_before_a_call_nobody_has_answered(tmp_path: Path) -> None:
+    source = write_source(tmp_path)
+    records = source.read_bytes().splitlines(keepends=True)
+    call = next(i for i, line in enumerate(records) if b'"tool_use"' in line)
+    source.write_bytes(b"".join(records[: call + 1]))
+
+    newest = latest_cut(snapshot(source, "claude", source.stem))
+
+    assert newest is not None and newest[1] is not None
+    assert newest[0] < source.stat().st_size
+    assert newest[1].role == "user"
 
 
 def test_a_fork_carries_the_prefix_and_leaves_the_source_untouched(tmp_path: Path) -> None:

@@ -52,6 +52,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
+from .conversation_target import resolve_conversation_target
 from .harness import is_agent_harness
 from .mcp_contract import tool_flag
 from .project_scope import resolve_project_scope
@@ -748,75 +749,21 @@ class ScheduleAuthoringService:
     async def _resume_target(
         self, caller: Any, args: dict[str, Any]
     ) -> tuple[dict[str, Any], Any]:
-        """The history row a resume reopens, and the Project it reopens in.
-
-        ``self`` (the default) is the caller's own conversation. Anything else is a
-        session id or name, live or ended, or a history run id - resolved within the
-        `project` scope like every other target. The Project is the conversation's
-        own, never the argument's: a CLI resolves a conversation from the directory it
-        ran in, so reopening it under another Project's root opens nothing.
-        """
-        if self._history is None:
-            raise QueueError(
-                "history_unavailable", "history is not available on this daemon", status=503
-            )
-        target = str(args.get("target") or "self").strip() or "self"
-        record = caller.record
-        run_id = ""
-        if target.casefold() == "self":
-            run_id = str(getattr(record, "agent_run_id", "") or "")
-            if not run_id:
-                raise QueueError(
-                    "no_conversation",
-                    "your session has no agent conversation recorded yet, so there is "
-                    "nothing to resume; try again after your first reply",
-                    status=409,
-                )
-        else:
-            scope = resolve_project_scope(args.get("project"), record, self.projects)
-            for session in self.sessions.sessions.values():
-                other = session.record
-                if not scope.admits(
-                    str(other.project_id or ""), str(getattr(other, "project_scope_id", "") or "")
-                ):
-                    continue
-                if target in {str(other.id), str(other.name or "")}:
-                    run_id = str(getattr(other, "agent_run_id", "") or "")
-                    break
-            if not run_id:
-                run_id = target
-        row = await self._history.history_entry(run_id)
-        if row is None:
-            raise QueueError(
-                "target_not_found",
-                f"no conversation found for {target!r}; pass a session id or name, a "
-                "history run id, or 'self'",
-                status=404,
-            )
-        project_id = str(row.get("project_id") or "")
-        project = self.projects.projects.get(project_id) if project_id else None
-        if project is None:
-            raise QueueError(
-                "no_project",
-                "that conversation does not belong to a registered Project, so it has "
-                "nowhere to reopen",
-                status=409,
-            )
-        requested = str(args.get("project") or "").strip()
-        if requested and requested.casefold() not in {"self", "fleet"}:
-            named = resolve_project_scope(requested, record, self.projects)
-            if named.project_id and named.project_id != project_id:
-                raise QueueError(
-                    "project_mismatch",
-                    f"that conversation belongs to Project {project.name!r}; a resume "
-                    "reopens a conversation where it ran, so omit project or name that one",
-                    status=400,
-                )
+        """The history row a resume reopens, and the Project it reopens in."""
+        target = await resolve_conversation_target(
+            caller,
+            args.get("target"),
+            args.get("project"),
+            sessions=self.sessions,
+            projects=self.projects,
+            history=self._history,
+        )
+        row, project = target.row, target.project
         refusal = resumable_refusal(
             row,
             projects=self.projects,
             adapters=getattr(self.sessions, "adapters", {}),
-            target_project_id=project_id,
+            target_project_id=str(project.id),
         )
         # A missing transcript can be a moved one the resume path repairs on its own
         # (`transcript_repair`), so only the refusals no repair can undo stop the write.
@@ -841,7 +788,8 @@ class ScheduleAuthoringService:
             if minutes * 60.0 < MIN_ONCE_LEAD_SECONDS:
                 raise QueueError(
                     "too_soon",
-                    "in_minutes must be at least 1; to start work now, use request_spawn",
+                    "in_minutes must be at least 1; to start work now, use request_spawn "
+                    "or request_resume",
                     status=400,
                 )
             return {"trigger_kind": "once", "run_at": now + minutes * 60.0}
@@ -851,7 +799,7 @@ class ScheduleAuthoringService:
                 raise QueueError(
                     "too_soon",
                     "that time is in the past or under a minute away; to start work now, "
-                    "use request_spawn",
+                    "use request_spawn or request_resume",
                     status=400,
                 )
             return {"trigger_kind": "once", "run_at": run_at, "timezone": timezone}

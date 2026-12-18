@@ -258,9 +258,36 @@ The single agent-conversation resume authority, shared by the History route, the
 - Whether the resumed pane inherits the run row, which is the adapter's answer and never this module's.
 - Proof that the pane survived its settle window.
 - `fork_run` for a fork-then-resume.
+- `record_lineage`, the `resume` or `branch` edge of a resume nobody pressed a button for.
 - `resolve_latest_runs`, the walk for many conversations at once, and `resolve_latest_run`, its one-conversation form. The walk follows rollovers and the continuation edges (`resume`, `restart`) and deliberately not `branch`, `review`, or `handoff` ones.
 
-**Not:** layout attachment and lineage, which belong to the callers because only they differ on it; HTTP; trigger arithmetic; or the fork writer's byte work (`transcript_fork.py`).
+**Not:** layout attachment, and a button press's lineage, which belong to the callers because only they differ on it; HTTP; trigger arithmetic; or the fork writer's byte work (`transcript_fork.py`).
+
+## `session_branch.py`
+
+Branching a conversation into a new session, for the Branch route and for an agent.
+
+- `BranchSource`, from a pane (`source_from_session`) or a History row (`source_from_row`).
+- Choosing the cut, making the fork (`conversation_fork.py`), falling back to `codex fork`, opening the pane and proving it, the `B<n>-` name, the lineage edge, and the `session_branched` event.
+- Every refusal, as `BranchRefused` with the code and status the route answers.
+
+**Not:** layout attachment, which the route does and an agent's branch does not; what an agent's branch is told (`session_continuation.py`); or where a cut is legal (`transcript_view.py`).
+
+## `conversation_target.py`
+
+Which conversation an agent means by `self`, a session id or name, or a history run id, for a schedule's resume, a branch, and a resume.
+The answer is the history row, with the pane on it when there is one.
+
+**Not:** whether the caller may act on it.
+
+## `session_continuation.py`
+
+Opening a branch or a resume because an agent asked, for the granted call and for an approved draft alike.
+
+- The fixed line that tells a branch what it is, and the one that tells a resumed conversation who wrote to it.
+- `pin`, the message a drafted branch is cut at, fixed when it is asked for because the conversation moves on before anyone approves it.
+
+**Not:** the grant, the budget or the draft (`session_control.py`), or how a branch or a resume is made.
 
 ## `session_restart.py`
 

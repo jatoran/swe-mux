@@ -91,6 +91,11 @@ WRITE_TOOL_NAMES = (
     # MCP-reachable cleanup at all.
     "revoke_message",
     "request_spawn",
+    # Reopen a past conversation now and leave it a prompt. A process started on an
+    # existing conversation is a spawn, so it answers to the same `spawn_grant`, budget
+    # and draft. `request_schedule` already let an agent do this a minute from now; this
+    # is the same act without the wait.
+    "request_resume",
     # `run_action` is a write in the sense that matters here: it starts a process.
     # Its authority comes from the exact-bytes approval a human already gave the
     # task file that defines the action, so it can only run commands the user has

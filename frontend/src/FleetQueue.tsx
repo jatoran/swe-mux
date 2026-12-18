@@ -248,13 +248,14 @@ export function FleetQueue({ projects, initialProjectId, onOpenQueue, onClose }:
               return (
                 <li key={`spawn:${request.project_id}:${request.id}`} class={`observation-request${pending ? '' : ' done'}`}>
                   <div class="observation-request-head">
-                    <span class="observation-request-tag">{t("FleetQueue.5e2f6b11ae")}</span>
+                    <span class="observation-request-tag">{request.action === 'branch' ? t("FleetQueue.branchTag") : request.action === 'resume' ? t("FleetQueue.resumeTag") : t("FleetQueue.5e2f6b11ae")}</span>
                     <span>{request.from_name || request.from_session || t("FleetQueue.647936ec3e")}</span>
                     {request.backend && <span>{request.backend}</span>}
                     {request.model && <span class="observation-request-model">{rich("FleetQueue.93b522f810", { model: request.model })}</span>}
                     <span class="fleet-queue-project">{rich("FleetQueue.b1c7dfe207", { value1: projectNames.get(request.project_id) || request.project_name || request.project_id })}</span>
                     <span class="observation-request-status">{codeLabel(request.status)}</span>
                   </div>
+                  {request.source_run_id && <p class="observation-request-reason">{t("FleetQueue.continues", { name: request.source_name || request.source_run_id })}</p>}
                   {request.reason && <p class="observation-request-reason">{request.reason}</p>}
                   <pre class="observation-request-prompt">{request.prompt}</pre>
                   <div class="observation-request-actions">

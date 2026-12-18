@@ -732,7 +732,7 @@ async def test_cut_points_for_a_harness_that_cannot_fork_are_a_reason_not_an_err
     app_and_spawns,
 ) -> None:
     app, _ = app_and_spawns
-    app[keys.HISTORY].rows["run_a"]["backend"] = "codex"
+    app[keys.HISTORY].rows["run_a"]["backend"] = "pi"
     async with TestClient(TestServer(app)) as client:
         response = await client.get("/api/history/run_a/branch-points")
         assert response.status == 200

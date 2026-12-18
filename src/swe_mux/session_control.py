@@ -24,6 +24,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from .conversation_target import ConversationTarget
 from .harness import is_agent_harness
 from .project_scope import (
     ProjectScope,
@@ -32,6 +33,7 @@ from .project_scope import (
     split_qualified_target,
 )
 from .prompt_queue import QueueError
+from .session_continuation import BRANCH, RESUME, Asker, Opened
 from .spawn_contract import field_refusal, requested_spawn_model
 
 log = logging.getLogger(__name__)
@@ -56,6 +58,25 @@ AGENT_SPAWN_SETTLE_SECONDS = 2.5
 #: The window the per-origin budget and the reciprocal-cycle guard look back over.
 _BUDGET_WINDOW_SECONDS = 3600.0
 _CYCLE_WINDOW_SECONDS = 300.0
+
+#: Refusals that arrive after a process was started and died, and so cost a spawn.
+_DIED_ON_SPAWN = frozenset({"branch_sibling_failed", "resume_failed"})
+
+
+_CONTINUED_NOTES = {
+    BRANCH: (
+        "A new session holding a copy of that conversation was opened and started on your "
+        "prompt, and its pane was still up a moment later. The original was not touched. "
+        "Both work in the same directory. Watch it with get_session / read_transcript, and "
+        "end it with end_session when its work is done."
+    ),
+    RESUME: (
+        "The conversation was reopened and your prompt is in its queue as a message from "
+        "you; it is delivered once the session is at its prompt and only while it accepts "
+        "agent messages, which message_status reports. End it with end_session when its "
+        "work is done."
+    ),
+}
 
 
 class GracefulEndOp(Protocol):
@@ -98,6 +119,8 @@ class SessionControlService:
         spawn_op: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
         settle_op: Callable[[Any], Awaitable[str | None]] | None = None,
         draft_spawn: Any = None,
+        continuations: Any = None,
+        message_op: Callable[..., Awaitable[dict[str, Any]]] | None = None,
         append_observation: Any = None,
         read_observations: Any = None,
         clock: Callable[[], float] = time.time,
@@ -122,6 +145,10 @@ class SessionControlService:
         # unverified, which is what every caller got before this existed.
         self._settle_op = settle_op
         self._draft_spawn = draft_spawn
+        # What opens a session on an existing conversation (`session_continuation.py`),
+        # and the ordinary agent message, for one that turns out to be open already.
+        self._continuations = continuations
+        self._message_op = message_op
         self._append_observation = append_observation
         self._read_observations = read_observations
         self._clock = clock
@@ -183,8 +210,15 @@ class SessionControlService:
         pane: str = "",
         watch: bool = False,
         watch_timeout_minutes: Any = None,
+        branch_from: str = "",
+        from_message_id: str = "",
+        mode: str = "",
     ) -> dict[str, Any]:
         """Create a session, or draft the request, per the target Project's grant.
+
+        ``branch_from`` makes it a branch: the new session starts with a copy of that
+        conversation instead of nothing. It is the same act under the same grant, budget
+        and draft, because what it costs and what it can do are a spawn's.
 
         Authority is by target Project, like interrupt and end: a Project's
         `spawn_grant` of "granted" (with the `session_control` automation on) lets
@@ -194,22 +228,30 @@ class SessionControlService:
         to the caller's own; an agent can spawn into any registered Project that
         granted it.
         """
-        if not self.config.request_spawn_enabled:
-            raise QueueError(
-                "request_spawn_disabled",
-                "drafted spawn requests are disabled on this mux install",
-                status=403,
-            )
-        text = str(prompt or "").strip()
-        if not text:
-            raise QueueError("invalid_body", "prompt must not be empty", status=400)
+        text = self._spawn_prompt(prompt)
         if backend and not is_agent_harness(backend):
             raise QueueError(
                 "invalid_backend", "backend must be a registered agent", status=400
             )
+        if (from_message_id or mode) and not branch_from:
+            raise QueueError(
+                "invalid_branch",
+                "from_message_id and mode say where to branch; name the conversation in "
+                "branch_from",
+                status=400,
+            )
         correlation = str(correlation_id or "").strip()
         if correlation and correlation in self._idempotency:
             return self._idempotency[correlation]
+        if branch_from:
+            found = await self._conversation(caller, branch_from, project)
+            self._refuse_branch_options(found, backend=backend, model=model)
+            result = await self._continue(
+                caller, BRANCH, found, prompt=text, name=name, reason=reason, pane=pane,
+                watch=watch, watch_timeout_minutes=watch_timeout_minutes,
+                from_message_id=from_message_id, mode=mode,
+            )
+            return self._remember(correlation, result)
         scope = resolve_project_scope(project, caller.record, self.projects)
         if scope.fleet:
             raise QueueError(
@@ -238,10 +280,256 @@ class SessionControlService:
                 caller, target_project, prompt=text, backend=backend, name=name,
                 reason=reason, model=model, pane=pane,
             )
-        if correlation:
-            result = {**result, "correlation_id": correlation}
-            self._idempotency[correlation] = result
+        return self._remember(correlation, result)
+
+    async def resume(
+        self,
+        caller: Any,
+        *,
+        target: str,
+        prompt: str,
+        name: str = "",
+        reason: str = "",
+        correlation_id: str | None = None,
+        project: str = "",
+        pane: str = "",
+        watch: bool = False,
+        watch_timeout_minutes: Any = None,
+    ) -> dict[str, Any]:
+        """Reopen a past conversation now and leave it a prompt, or draft the request.
+
+        Starting a process on somebody's conversation is a spawn, so it takes the
+        Project's `spawn_grant` and the spawn budget. A conversation that is open already
+        starts nothing: the prompt goes to that session as the message it is, through
+        `notify` and every bound that has.
+        """
+        text = self._spawn_prompt(prompt)
+        if not str(target or "").strip():
+            raise QueueError("invalid_body", "target must name a conversation", status=400)
+        correlation = str(correlation_id or "").strip()
+        if correlation and correlation in self._idempotency:
+            return self._idempotency[correlation]
+        found = await self._conversation(caller, target, project)
+        live = found.live_session
+        if live is not None and str(live.record.id) == str(caller.record.id):
+            raise QueueError(
+                "already_open",
+                "that is your own conversation and you are in it; to pick it up later use "
+                "request_schedule, and to copy it use request_spawn with branch_from",
+                status=409,
+            )
+        if live is not None:
+            if self._message_op is None:
+                raise QueueError(
+                    "conversation_live",
+                    f"that conversation is open in session {live.record.id}; use notify",
+                    status=409,
+                    session_id=str(live.record.id),
+                )
+            message = await self._message_op(
+                caller, target=str(live.record.id), body=text, reason=reason, project="fleet"
+            )
+            return self._remember(
+                correlation,
+                {
+                    "status": "already_open",
+                    "session_id": str(live.record.id),
+                    "name": str(live.record.name),
+                    "backend": str(live.record.backend),
+                    "project_id": str(found.project.id),
+                    "project_name": str(found.project.name),
+                    "message": dict(message),
+                    "note": (
+                        "That conversation is already open, so nothing was started and "
+                        "your prompt was left in its queue, as notify would have."
+                    ),
+                },
+            )
+        result = await self._continue(
+            caller, RESUME, found, prompt=text, name=name, reason=reason, pane=pane,
+            watch=watch, watch_timeout_minutes=watch_timeout_minutes,
+        )
+        return self._remember(correlation, result)
+
+    def _spawn_prompt(self, prompt: str) -> str:
+        """The prompt, once this install is known to let an agent ask for a session."""
+        if not self.config.request_spawn_enabled:
+            raise QueueError(
+                "request_spawn_disabled",
+                "drafted spawn requests are disabled on this mux install",
+                status=403,
+            )
+        text = str(prompt or "").strip()
+        if not text:
+            raise QueueError("invalid_body", "prompt must not be empty", status=400)
+        return text
+
+    def _remember(self, correlation: str, result: dict[str, Any]) -> dict[str, Any]:
+        """Keep a result under its idempotency key, so a retry returns it."""
+        if not correlation:
+            return result
+        result = {**result, "correlation_id": correlation}
+        self._idempotency[correlation] = result
         return result
+
+    async def _conversation(self, caller: Any, named: str, project: str) -> ConversationTarget:
+        if self._continuations is None:
+            raise QueueError(
+                "spawn_unavailable",
+                "this daemon cannot continue a conversation",
+                status=503,
+            )
+        found: ConversationTarget = await self._continuations.target(caller, named, project)
+        return found
+
+    @staticmethod
+    def _refuse_branch_options(
+        found: ConversationTarget, *, backend: str, model: str
+    ) -> None:
+        """Refuse what a branch cannot honour, rather than open something else quietly."""
+        source = str(found.row.get("backend") or "")
+        if backend and backend != source:
+            raise QueueError(
+                "invalid_backend",
+                f"that conversation belongs to {source} and only {source} can open a copy "
+                "of it; omit backend",
+                status=400,
+            )
+        if model:
+            raise QueueError(
+                "invalid_model",
+                "a branch runs on the model its conversation has; omit model",
+                status=400,
+            )
+
+    async def _continue(
+        self,
+        caller: Any,
+        kind: str,
+        found: ConversationTarget,
+        *,
+        prompt: str,
+        name: str,
+        reason: str,
+        pane: str,
+        watch: bool,
+        watch_timeout_minutes: Any,
+        from_message_id: str = "",
+        mode: str = "",
+    ) -> dict[str, Any]:
+        """Branch or resume ``found`` now, or draft it, per its own Project's grant."""
+        backend = str(found.row.get("backend") or "")
+        label = str(name or "").strip()[:80]
+        if await self._resolve_spawn_grant(str(found.project.root)) != "granted":
+            if kind == BRANCH and not from_message_id:
+                from_message_id = await self._continuations.pin(found)
+                mode = "after" if from_message_id else ""
+            return await self._draft_spawn_request(
+                caller, prompt=prompt, backend=backend, name=label, reason=reason,
+                project=str(found.project.id), pane=pane, watch=watch,
+                watch_timeout_minutes=watch_timeout_minutes,
+                source={
+                    "action": kind,
+                    "source_run_id": found.run_id,
+                    "source_name": str(found.row.get("name") or found.run_id),
+                    "from_message_id": from_message_id,
+                    "mode": mode,
+                },
+            )
+        self._enforce_spawn_budget(caller)
+        asker = Asker.of(caller)
+        opened: Opened
+        try:
+            if kind == BRANCH:
+                opened = await self._continuations.branch(
+                    found, prompt=prompt, asker=asker, name=label,
+                    message_id=from_message_id, mode=mode,
+                )
+            else:
+                opened = await self._continuations.resume(
+                    found, prompt=prompt, asker=asker, name=label
+                )
+        except QueueError as exc:
+            if exc.code in _DIED_ON_SPAWN:
+                self._count_spawn(caller, "")
+            await self._report_continued(caller, kind, found, reason, outcome=exc.code)
+            raise
+        record = opened.session.record
+        if opened.opened:
+            self._count_spawn(caller, str(record.id))
+        if pane:
+            record.pane_hint = pane
+        await self._report_continued(
+            caller, kind, found, reason, outcome="spawned", record=record
+        )
+        fork = opened.fork or {}
+        return {
+            "status": "spawned" if opened.opened else "already_open",
+            "grant": "granted",
+            "session_id": str(record.id),
+            "name": str(record.name),
+            "backend": str(record.backend),
+            "project_id": str(found.project.id),
+            "project_name": str(found.project.name),
+            "cross_project": str(found.project.id) != str(caller.record.project_id or ""),
+            "continues": {"kind": kind, "run_id": found.run_id},
+            **(
+                {
+                    "branch_point": {
+                        "from_message_id": fork.get("from_message_id"),
+                        "mode": fork.get("mode"),
+                        "text": fork.get("from_message_text"),
+                    }
+                }
+                if fork
+                else {}
+            ),
+            **(
+                {
+                    "message": {
+                        "message_id": str(opened.message.get("id") or ""),
+                        "state": str(opened.message.get("state") or ""),
+                    }
+                }
+                if opened.message
+                else {}
+            ),
+            "note": _CONTINUED_NOTES[kind],
+        }
+
+    def _count_spawn(self, caller: Any, session_id: str) -> None:
+        self._recent.append(
+            _ControlAction(
+                origin_session=str(caller.record.id),
+                target_session=session_id,
+                kind="spawn",
+                at=self._clock(),
+            )
+        )
+
+    async def _report_continued(
+        self,
+        caller: Any,
+        kind: str,
+        found: ConversationTarget,
+        reason: str,
+        *,
+        outcome: str,
+        record: Any | None = None,
+    ) -> None:
+        await self.events.emit(
+            "agent_session_control",
+            session_id=str(caller.record.id),
+            source="agent",
+            action=kind,
+            outcome=outcome,
+            target_session_id=str(record.id) if record is not None else "",
+            target_name=str(record.name) if record is not None else "",
+            source_run_id=found.run_id,
+            origin_run_id=str(getattr(caller.record, "agent_run_id", "") or ""),
+            project_id=str(found.project.id),
+            reason=str(reason or "")[:500],
+        )
 
     async def _draft_spawn_request(
         self, caller: Any, **kwargs: Any
@@ -305,14 +593,7 @@ class SessionControlService:
         # A spawn that starts a process and dies has spent the same real resources
         # as one that lives, and a request that fails identically every time is
         # exactly what an hourly ceiling is for.
-        self._recent.append(
-            _ControlAction(
-                origin_session=str(caller.record.id),
-                target_session=str(session.record.id),
-                kind="spawn",
-                at=self._clock(),
-            )
-        )
+        self._count_spawn(caller, str(session.record.id))
         failure = await self._settle_spawn(session)
         if failure is not None:
             await self.events.emit(

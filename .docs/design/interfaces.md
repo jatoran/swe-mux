@@ -1357,14 +1357,15 @@ on a pane that has not spoken yet is an ordinary thing to do:
 `default_mode` follows the role, because the two cuts are opposite acts on opposite kinds of
 message: a prompt is a thing to redo (`before`), an agent reply a thing to continue from
 (`after`). Eligibility is per point, not per harness — the same conversation offers a legal cut
-after one reply and an `unanswered_tool_calls` refusal after the next. An `acp_fork` harness
-forks whole turns, so its refusal is `turn_unfinished`. `truncated` bounds only
+after one reply and an `unanswered_tool_calls` refusal after the next. An `acp_fork` or
+`app_server_fork` harness forks whole turns, so its refusal is `turn_unfinished`. `truncated` bounds only
 which cuts can be *named*: a fork always carries the conversation from its first byte.
 
 `POST /sessions/{id}/branch` forks the conversation and returns
 `201 {session, source, strategy, fork, seed_text}` with the new pane already attached to the
 Project layout. `from_message_id`/`mode` are accepted only where `from_message` is true and
-default to the newest point; `name` overrides the derived `B<n>-<source subject>`
+default to the newest point, except for Codex, which with no point named is copied as it stands and
+reports `mode: "now"` with a null `cut_offset`; `name` overrides the derived `B<n>-<source subject>`
 (`sessions.md`); `fork` reports `{conversation_id, from_message_id, mode, cut_offset,
 records_written, records_dropped, attachments_copied, bytes_written}`; `seed_text` is the prompt a
 `before` cut excluded, for the client to place in the new pane's composer. It emits
@@ -1373,7 +1374,7 @@ records_written, records_dropped, attachments_copied, bytes_written}`; `seed_tex
 carrying the cut and a bounded excerpt of the message it was made at. The
 refusals are all distinguishable, and none of them leaves a half-made pane behind:
 
-`strategy` is `transcript_fork`, `acp_fork` or `cli_fork`.
+`strategy` is `transcript_fork`, `acp_fork`, `app_server_fork`, or `cli_fork` for a Codex too old for the third.
 A CLI fork may return before its native id is discovered: event `branch_id` and lineage `branch_conversation_id` are then null, never the parent's id.
 A failed CLI fork reports `branch_sibling_failed` with null `conversation_id`, because no new conversation has been confirmed.
 
@@ -1390,12 +1391,12 @@ A failed CLI fork reports `branch_sibling_failed` with null `conversation_id`, b
 | `no_transcript` / `unreadable` / `dialect_unsupported` / `no_messages` | 409 | Nothing forkable to read |
 | `branch_point_unknown` | 409 | The named message is not in the conversation's current window |
 | `unanswered_tool_calls` | 409 | A cut there would leave a tool call unanswered, and the provider rejects such a conversation |
-| `turn_unfinished` | 409 | `acp_fork` only: the agent's turn had not ended there, and the CLI forks whole turns |
+| `turn_unfinished` | 409 | `acp_fork` and `app_server_fork` only: the agent's turn had not ended there, and the CLI forks whole turns |
 | `outside_window` | 409 | Nothing precedes that message to cut after |
 | `empty_prefix` / `source_too_large` / `fork_id_taken` / `source_unreadable` | 409 | The writer refused the source (`transcript_fork.ForkRefused`) |
-| `cli_missing` / `cli_too_old` / `fork_unavailable` | 409 | `acp_fork` only: the CLI is not installed, is below the version that forks safely, or does not offer a fork |
-| `fork_failed` / `fork_timed_out` | 409 | `acp_fork` only: the CLI refused, stopped, or did not answer in time |
-| `fork_point_ignored` / `fork_unverified` | 409 | `acp_fork` only: the CLI's copy was cut elsewhere, or could not be read back; it is not opened |
+| `cli_missing` / `cli_too_old` / `fork_unavailable` | 409 | `acp_fork` and `app_server_fork` only: the CLI is not installed, is below the version that forks safely, or does not offer a fork |
+| `fork_failed` / `fork_timed_out` | 409 | `acp_fork` and `app_server_fork` only: the CLI refused, stopped, or did not answer in time |
+| `fork_point_ignored` / `fork_unverified` | 409 | `acp_fork` and `app_server_fork` only: the CLI's copy was cut elsewhere, or could not be read back; it is not opened |
 | `fork_write_failed` | 500 | The fork could not be written |
 | `branch_sibling_failed` | 503 | The branch exists but its pane would not stay up; carries `conversation_id` so it can be reopened from History |
 
@@ -3271,7 +3272,7 @@ Daily responses merge retained rollups with unpruned samples and keep different 
 `POST /mcp` is the streamable-HTTP MCP endpoint for spawned agent sessions (JSON-RPC 2.0, protocol 2025-06-18; loopback-only; 256 KiB body cap; 120 calls/min per session).
 Authentication is `Authorization: Bearer <MUX_MCP_TOKEN>`; the token is per-session, minted at spawn, injected into the session environment beside `MUX_MCP_URL`, and survives daemon restarts via supervisor meta.
 The read tools are `list_sessions`, `get_session`, `read_transcript`, `search_history`, `memory_sources`, `read_memory`, `project_notes`, `read_project_note`, `project_actions`, `message_status`, `spawn_requests`, `list_models`, `provenance`, `verified_status`, `prior_resolutions`, `dead_ends`, `doc_debt`, `scan_timeline`, `scan_search`, `blast_radius`, `find_definition`, `find_callers`, `find_references`, `code_context`, `test_gap`, `watch_session`, and `worktree_context`.
-The write tools are `notify`, `revoke_message`, `request_spawn`, `run_action`, `interrupt`, `end_session`, `use_worktree`, `request_land`, and `request_verify`.
+The write tools are `notify`, `revoke_message`, `request_spawn`, `request_resume`, `run_action`, `interrupt`, `end_session`, `use_worktree`, `request_land`, and `request_verify`.
 `worktree_context` reports the checkout the targetless land tools would resolve.
 `use_worktree(worktree_root?)` selects an exact linked worktree for the current agent run, or clears the selection when the argument is omitted; live linked-worktree cwd remains authoritative, so native Claude worktrees need no selection while trunk-hosted Codex sessions can bind one without moving their process cwd.
 Every selection and later use revalidates Git registration, branch identity, trunk and detached exclusions, current run, and exclusive live-session occupancy (`features/mux-mcp.md`, `features/land-queue.md`).
@@ -3283,6 +3284,18 @@ Every `notify` result, dry run included, carries `delivery` (the mode the item h
 `revoke_message` cancels one still-undelivered message as `revoked`, refusing with `unknown_message` when the caller is not its attributed sender and `not_revocable` once it has left the queue.
 Each takes a `project` argument selecting the scope it answers within: omitted (or `self`) is the caller's own Project, `fleet` is every Project, and a Project name or id is that one.
 `request_spawn` accepts a name but refuses `fleet`, because one request starts one session in one Project.
+With `branch_from`, and for `request_resume`'s `target`, `project` only widens where a session *name* is looked up and may be `fleet`: a conversation opens in its own Project, and naming another is refused as `project_mismatch`.
+
+`request_spawn(branch_from, from_message_id?, mode?)` starts the session as a branch.
+`branch_from` is `self`, a session id or name, or a history run id; `from_message_id` is a `message_id` from `read_transcript`, and without it the conversation is branched as it stands.
+Beside the ordinary spawn result it answers `continues: {kind, run_id}` and `branch_point: {from_message_id, mode, text}`.
+`backend` naming another CLI (`invalid_backend`), any `model` (`invalid_model`), and a cut without `branch_from` (`invalid_branch`) are refused, and so is everything in the Branch route's refusal table, under the same codes.
+
+`request_resume(target, prompt)` reopens a past conversation now and answers the spawn result with `continues` and `message: {message_id, state}`, the prompt it queued.
+A conversation that is already open starts nothing and answers `already_open` with the `notify` result.
+The caller's own conversation is refused as `already_open`; the resume refusals of `POST /history/{id}/resume` are passed through by code.
+Two conversations that share the name given are refused as `ambiguous_target`.
+Under a `draft` `spawn_grant` both write the same Fleet Queue row a drafted spawn does, with `action` (`branch` or `resume`), `source_run_id` and `source_name`.
 An unknown Project name is refused with the names that exist; a name matching two sessions is refused with their session ids rather than resolved.
 Every result carries `project_scope`, and a default `list_sessions` also reports `live_sessions_in_other_projects` with a note naming the argument that would include them.
 Session results expose the stable id, backend-generated `name`, and UI-equivalent `display_name`; an exact unique display name is accepted wherever a tool targets a session.

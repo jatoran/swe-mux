@@ -33,8 +33,8 @@ from swe_mux.observation import (
     foreign_conversation_hook_id,
 )
 from swe_mux.routes.agent_ingress import hook_event_payload
-from swe_mux.routes.branch import _branch_source_id
 from swe_mux.session import Session, SessionManager
+from swe_mux.session_branch import conversation_id_of
 from tests.support.detection_replay import ReplaySession, VirtualClock
 
 from .host_paths import OTHER_ABS_ROOT, abs_path
@@ -1340,12 +1340,12 @@ def test_branch_forks_the_conversation_the_user_is_actually_in() -> None:
     # Branch reopened the *predecessor* as the "original" pane.
     record = agent_record()
     session = cast(Any, SimpleNamespace(record=record, agent_lifecycle_id=None))
-    assert _branch_source_id(session) == ORIGINAL
+    assert conversation_id_of(session) == ORIGINAL
 
     record.native_session_id = CLEARED
     record.agent_run_seq = 1
     session.agent_lifecycle_id = CLEARED
-    assert _branch_source_id(session) == CLEARED
+    assert conversation_id_of(session) == CLEARED
 
 
 async def test_an_observer_refuses_to_read_a_stale_transcript() -> None:

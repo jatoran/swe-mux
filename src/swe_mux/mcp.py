@@ -425,6 +425,13 @@ def _subsystem_matches(needle: str, targets: list[str], *haystacks: str) -> bool
     return any(folded in text.casefold() for text in haystacks if text)
 
 
+def _pane_argument(args: dict[str, Any]) -> str:
+    pane = str(args.get("pane") or "")
+    if pane and pane not in {"split_horizontal", "split_vertical"}:
+        raise ValueError('pane must be "split_horizontal" or "split_vertical" when given')
+    return pane
+
+
 def _encode_cursor(payload: dict[str, Any]) -> str:
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
@@ -832,7 +839,10 @@ TOOLS: list[dict[str, Any]] = [
             "session id - check on it with get_session/read_transcript and end it "
             "with end_session when its work is done. Use it when work should "
             "continue in a separate session, and only when a human asked for it. "
-            "The session belongs to your Project unless you name another one."
+            "The session belongs to your Project unless you name another one. It "
+            "starts knowing only your prompt, unless branch_from makes it a branch: a "
+            "new session holding a copy of a conversation, yours ('self') or another "
+            "session's, which is not touched."
         ),
         "inputSchema": {
             "type": "object",
@@ -870,6 +880,36 @@ TOOLS: list[dict[str, Any]] = [
                         "matters. What the session ends up running is not "
                         "confirmed until its first turn: read model_status back "
                         "from get_session."
+                    ),
+                },
+                "branch_from": {
+                    "type": "string",
+                    "description": (
+                        "Start the new session with a copy of this conversation instead "
+                        "of empty: 'self' for your own, or another one as a session id "
+                        "or name (live or ended) or a history run id from "
+                        "search_history. The original is only read and may be mid-turn. "
+                        "The branch is told it is one, then given your prompt; say what "
+                        "it should do differently, because it remembers everything the "
+                        "original was doing. Both work in the same directory. It opens "
+                        "on the same CLI and model, in the conversation's own Project. "
+                        "Works for claude, codex and agy."
+                    ),
+                },
+                "from_message_id": {
+                    "type": "string",
+                    "description": (
+                        "With branch_from: branch at this message (a message_id from "
+                        "read_transcript) instead of where the conversation stands now"
+                    ),
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": ["before", "after"],
+                    "description": (
+                        "With from_message_id: whether the branch ends before or after "
+                        "that message (default: before a user message, after a reply). "
+                        "codex and agy can only be cut where a turn ended"
                     ),
                 },
                 "name": {"type": "string", "description": "Suggested session name"},
@@ -927,6 +967,77 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "request_resume",
+        "description": (
+            "Reopen a past conversation now and give it a prompt: the same "
+            "conversation carries on, with everything it knew, in a new pane. Find "
+            "one with search_history or list_sessions. If it is already open, nothing "
+            "is started and your prompt is left in its queue, as notify would. "
+            "Whether it opens at once or waits for a person's approval follows the "
+            "conversation's Project, exactly like request_spawn. To copy a "
+            "conversation and leave it alone use request_spawn with branch_from; to "
+            "reopen one later, or pick up your own, use request_schedule. Refused "
+            "when the CLI has deleted the conversation or its directory is gone."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {
+                    "type": "string",
+                    "description": (
+                        "The conversation: a session id or name, live or ended, or a "
+                        "history run id from search_history"
+                    ),
+                },
+                "prompt": {
+                    "type": "string",
+                    "description": (
+                        "What to ask it. It arrives as a message from your session, so "
+                        "say what you need and why"
+                    ),
+                },
+                "project": {
+                    "type": "string",
+                    "description": (
+                        "Where to look for a session name (a Project name or id, or "
+                        '"fleet"; defaults to yours). The conversation always opens in '
+                        "its own Project"
+                    ),
+                },
+                "name": {
+                    "type": "string",
+                    "description": "New name for the session (default: the one it had)",
+                },
+                "reason": {"type": "string", "description": "Why it is being reopened"},
+                "watch": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Off by default. True arms the same one-shot settle watch "
+                        "request_spawn's does"
+                    ),
+                },
+                "watch_timeout_minutes": {
+                    "type": "integer",
+                    "description": "Timeout for the watch armed by watch:true (default 30)",
+                },
+                "pane": {
+                    "type": "string",
+                    "enum": ["split_horizontal", "split_vertical"],
+                    "description": "Ask for a split pane, as request_spawn's does",
+                },
+                "correlation_id": {
+                    "type": "string",
+                    "description": (
+                        "Idempotency key; a retry with the same value does not act twice"
+                    ),
+                },
+            },
+            "required": ["target", "prompt"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "request_schedule",
         "description": (
             "Make work happen LATER, on its own: start a new agent session with your "
@@ -945,8 +1056,9 @@ TOOLS: list[dict[str, Any]] = [
             "its own: the new session knows nothing of this conversation. Pass "
             "dry_run:true to validate and see the next fire times and whether it would "
             "be armed, writing nothing. For work that should start now, use "
-            "request_spawn instead. The schedule belongs to your Project unless you "
-            "name another; a resume always runs in the conversation's own Project."
+            "request_spawn, or request_resume for a past conversation. The schedule "
+            "belongs to your Project unless you name another; a resume always runs in "
+            "the conversation's own Project."
         ),
         "inputSchema": {
             "type": "object",
@@ -5495,11 +5607,11 @@ class McpService:
         reason = str(args.get("reason") or "")
         project = str(args.get("project") or "")
         model = str(args.get("model") or "")
-        pane = str(args.get("pane") or "")
-        if pane and pane not in {"split_horizontal", "split_vertical"}:
-            raise ValueError(
-                'pane must be "split_horizontal" or "split_vertical" when given'
-            )
+        pane = _pane_argument(args)
+        branch_from = str(args.get("branch_from") or "").strip()
+        mode = str(args.get("mode") or "")
+        if mode not in {"", "before", "after"}:
+            raise ValueError('mode must be "before" or "after" when given')
         watch = tool_flag(args, "watch")
         watch_timeout = args.get("watch_timeout_minutes")
         if self.session_control is not None:
@@ -5515,7 +5627,12 @@ class McpService:
                 pane=pane,
                 watch=watch,
                 watch_timeout_minutes=watch_timeout,
+                branch_from=branch_from,
+                from_message_id=str(args.get("from_message_id") or "").strip(),
+                mode=mode,
             )
+        elif branch_from:
+            raise RuntimeError("transient: branching is not available on this daemon")
         else:
             result = await self._messaging().request_spawn(
                 caller,
@@ -5529,11 +5646,36 @@ class McpService:
                 watch=watch,
                 watch_timeout_minutes=watch_timeout,
             )
-        result = dict(result)
-        if watch and result.get("status") == "spawned":
-            # The watch the caller asked for, armed exactly as watch_session
-            # would - and never at the spawn's expense: a spawn that succeeded
-            # is reported as such even when the watch cannot be.
+        return await self._watched(caller, dict(result), watch, watch_timeout)
+
+    async def request_resume(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        """`mux.request_resume`: reopen a past conversation now, under the spawn grant."""
+        self.writes += 1
+        watch = tool_flag(args, "watch")
+        watch_timeout = args.get("watch_timeout_minutes")
+        result = await self._control().resume(
+            caller,
+            target=str(args.get("target") or ""),
+            prompt=str(args.get("prompt") or ""),
+            name=str(args.get("name") or ""),
+            reason=str(args.get("reason") or ""),
+            correlation_id=str(args.get("correlation_id") or "") or None,
+            project=str(args.get("project") or ""),
+            pane=_pane_argument(args),
+            watch=watch,
+            watch_timeout_minutes=watch_timeout,
+        )
+        return await self._watched(caller, dict(result), watch, watch_timeout)
+
+    async def _watched(
+        self, caller: Any, result: dict[str, Any], watch: bool, watch_timeout: Any
+    ) -> dict[str, Any]:
+        """``result`` with the settle watch the caller asked for.
+
+        Armed exactly as watch_session would, and never at the session's expense: one
+        that opened is reported as open even when the watch cannot be armed.
+        """
+        if watch and result.get("status") in {"spawned", "already_open"}:
             result.update(
                 await self._arm_spawn_watch(
                     caller, str(result.get("session_id") or ""), watch_timeout
@@ -6053,6 +6195,7 @@ class McpService:
             "notify": self.notify,
             "revoke_message": self.revoke_message,
             "request_spawn": self.request_spawn,
+            "request_resume": self.request_resume,
             "run_action": self.run_action,
             "interrupt": self.interrupt,
             "end_session": self.end_session,
@@ -6140,7 +6283,10 @@ class McpService:
                             "`revoke_message` to withdraw one that has not been "
                             "delivered); "
                             "`request_spawn` starts a session now, or drafts one for a "
-                            "person where the Project asks for that; and "
+                            "person where the Project asks for that, and with "
+                            "`branch_from` starts it as a copy of your conversation or "
+                            "another one; `request_resume` reopens a past conversation "
+                            "now; and "
                             "`request_schedule` makes work happen later - a new "
                             "session, or this conversation picked up again - armed "
                             "directly or filed for a person's approval by the "

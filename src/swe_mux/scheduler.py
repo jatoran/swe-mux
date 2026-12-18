@@ -70,7 +70,6 @@ from datetime import datetime
 from typing import Any
 
 from .background_tasks import background
-from .harness import branch_strategy
 from .schedule_model import ScheduleDefaultModels
 from .schedule_store import (
     APPROVAL_APPROVED,
@@ -89,7 +88,13 @@ from .schedules import (
     next_occurrence,
     occurrence_key,
 )
-from .session_resume import ResumeRefused, fork_run, resolve_latest_run, resume_run
+from .session_resume import (
+    ResumeRefused,
+    fork_run,
+    record_lineage,
+    resolve_latest_run,
+    resume_run,
+)
 from .ui_messages import ui_message
 
 log = logging.getLogger(__name__)
@@ -677,7 +682,7 @@ class ScheduleService:
             )
             return "failed", f"{type(exc).__name__}: {exc}"[:400], None, 0
         session_id = str(outcome.session.record.id)
-        await self._record_resume_lineage(row, outcome)
+        await record_lineage(self._automation_store, row, outcome, origin="schedule")
         queued = await self._queue_messages(schedule, spec, session_id, run_id=str(run["id"]))
         log.info(
             "scheduled_resume schedule_id=%s run_id=%s session_id=%s author=%s queued=%d",
@@ -785,44 +790,6 @@ class ScheduleService:
             f"({round(float(measured) * 100)}% of its context window, "
             f"ceiling {round(ceiling * 100)}%)"
         )
-
-    async def _record_resume_lineage(self, row: dict[str, Any], outcome: Any) -> None:
-        """Record how the new run relates to the one it came from.
-
-        Written after the pane is proved up, and never for a run the pane *inherited*:
-        an edge from a conversation to itself would make every consumer that walks
-        lineage see a cycle where nothing was forked. A fork earns a `branch` edge
-        rather than a `resume` one, because that is what it is - and because
-        `resolve_latest_run` follows `resume` edges, so calling a fork a resume would
-        make every later fire of a rolling schedule chase last night's fork.
-        """
-        if self._automation_store is None:
-            return
-        child = outcome.session.record.agent_run_id or outcome.session.record.id
-        if str(child) == str(row["id"]):
-            return
-        relation = "branch" if outcome.fork else "resume"
-        metadata: dict[str, Any] = {
-            "backend": row.get("backend"),
-            "project_id": outcome.session.record.project_id,
-            "origin": "schedule",
-        }
-        if outcome.fork:
-            metadata.update(
-                {
-                    "strategy": branch_strategy(row.get("backend")),
-                    "source_conversation_id": row.get("native_id"),
-                    "branch_conversation_id": outcome.conversation_id,
-                    "from_message_id": outcome.fork.get("from_message_id"),
-                    "from_message_role": outcome.fork.get("from_message_role"),
-                    "mode": outcome.fork.get("mode"),
-                    "cut_offset": outcome.fork.get("cut_offset"),
-                }
-            )
-        try:
-            await self._automation_store.add_lineage(str(row["id"]), str(child), relation, metadata)
-        except Exception as exc:  # noqa: BLE001 - the session is up; the edge is bookkeeping
-            log.warning("scheduled resume of %s could not record its lineage: %s", row["id"], exc)
 
     # ------------------------------------------------------------- follow-ups
 

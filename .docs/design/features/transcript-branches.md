@@ -56,6 +56,9 @@ Older rollouts without native turn markers retain message-boundary compatibility
 - **An abandoned call is not an open call.**
   `_claude_open_tool_calls` ignores `tool_use` blocks on abandoned records while still reading their results.
   An outage or interrupt landing between a call and its result otherwise leaves that id open for the rest of the file, marks every later cut point illegal, and retires branching for the life of the conversation - silently, because an illegal cut point renders as an ordinary unavailable one.
+- **A Codex cut lands only where a turn is over.**
+  `_codex_open_turns` reads the turns `_mark_codex_turns` stamped: a turn is over when it completed, was interrupted, or is followed by another, and only the last thing said in it can be cut after.
+  A rolled-back turn and a rollout too old to name its turns offer no cut.
 - **Abandoned messages are not offered as fork points.**
   Cutting at one would write a loadable fork, but the picker names a moment in the conversation, and a retried session would name the same moment eight identical times.
   The CLI's own resume is the way back to an abandoned branch.

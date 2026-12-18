@@ -1,6 +1,6 @@
 ---
 name: swe-mux
-description: "Observe and coordinate with the swe-mux agent fleet this session runs inside: sibling sessions, live status, transcripts, history search, Project notes, bounded messages, settle waits, scheduled runs. Use only when the user names swe-mux or mux, asks about sibling sessions, the fleet, or another agent's work, or asks for agent work to run later or on a schedule. Do not use merely because a task could benefit from delegation or a background terminal. Requires MUX_SESSION_ID."
+description: "Observe and coordinate with the swe-mux agent fleet this session runs inside: sibling sessions, live status, transcripts, history search, Project notes, bounded messages, settle waits, scheduled runs, and branching or resuming a conversation. Use only when the user names swe-mux or mux, asks about sibling sessions, the fleet, or another agent's work, asks to branch this session or reopen a past one, or asks for agent work to run later or on a schedule. Do not use merely because a task could benefit from delegation or a background terminal. Requires MUX_SESSION_ID."
 metadata:
   managed-by: swe-mux
 ---
@@ -10,8 +10,9 @@ metadata:
 swe-mux runs coding agents in real terminals and gives every session a bounded view of its
 fleet: sibling sessions and their live status, transcripts, indexed history search, Project
 notes, message queues a human can supervise, and bounded acts - messaging a sibling, waiting
-for one to settle, requesting a spawn or a land, and scheduling a run for later (a new
-session, or this conversation picked up again) under the target Project's own rules.
+for one to settle, requesting a spawn or a land, branching or resuming a conversation, and
+scheduling a run for later (a new session, or this conversation picked up again) under the
+target Project's own rules.
 
 Before acting on anything here, verify this agent is inside a swe-mux pane:
 
@@ -46,6 +47,19 @@ input and one idle behind background work render identically), and a message you
 delivered later under the receiving session's own rules, not when your call returns. To be
 told when a sibling stops working, arm a watch; to block briefly on it, use the await tool -
 its timeout is a normal, re-callable result, not an error.
+
+## Continuing a conversation
+
+Three different things, and picking the wrong one is the usual mistake:
+
+- **Branch** (`request_spawn` with `branch_from`): a new session with a *copy* of a
+  conversation, yours (`self`) or another's. The original is untouched and keeps running.
+  Say what the branch should do differently: it remembers everything the original was doing,
+  and works in the same directory.
+- **Resume** (`request_resume`): the *same* past conversation, reopened now and sent your
+  prompt. Find it with `search_history`.
+- **Pick up later** (`request_schedule` with action `resume`): the same conversation, at a
+  time. This is how to reopen your own, since you cannot resume a conversation you are in.
 
 ## Operator commands are not yours
 

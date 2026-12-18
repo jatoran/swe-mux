@@ -252,10 +252,12 @@ and reattachable browser viewports.
   mode) is deliberately excluded: it changes how keys are *encoded* rather than what the
   terminal reports back, and nothing observed points at its loss causing harm.
 - **Branch** forks a conversation into a new pane and leaves the source pane exactly as it was.
-  Three strategies exist, declared per harness (`branch_strategy`), and they differ in who does the
-  forking. `transcript_fork` and `acp_fork` can branch from a chosen *point*
-  (`POINT_BRANCH_STRATEGIES`); both are made by `conversation_fork.fork_at`, which a scheduled
-  fork uses too.
+  Each harness declares who does the forking (`branch_strategy`): mux (`transcript_fork`), or the
+  CLI through a server of its own (`acp_fork`, `app_server_fork`). All three can branch from a chosen
+  *point* (`POINT_BRANCH_STRATEGIES`) and are made by `conversation_fork.fork_at`, which a scheduled
+  fork uses too. The Branch button and an agent's branch are one implementation
+  (`session_branch.py`); they differ in who may ask, where the pane goes, and whether it starts on a
+  prompt.
 - **`transcript_fork`** (Claude) is mux's own. The daemon reads the source conversation, writes a **new** conversation file
   holding its records up to that point (`transcript_fork.py`), and resumes that file in a sibling
   pane. Nothing is typed into anybody's terminal, the source file is opened read-only, and the
@@ -265,7 +267,26 @@ and reattachable browser viewports.
   branches exactly as well as an idle one. The branch is a genuinely new conversation with its
   own history row, recorded as a `branch` lineage edge carrying the message and cut it was made
   at, because a fork is otherwise indistinguishable from two conversations that share a prefix.
-- **`cli_fork`** (Codex) uses `codex fork <source-id>` to create a new conversation with its own rollout.
+- **`app_server_fork`** (Codex) asks `codex app-server` for the copy with `thread/fork`
+  (`codex_fork.py`). As for `transcript_fork`, nothing is typed, the source is only read, its pane may
+  be mid-turn or ended, and the new conversation's id is known before its pane opens.
+  - **Codex forks whole turns**, so a cut is offered only after the last thing said in a turn that is
+    over; elsewhere the point is refused as `turn_unfinished`. An interrupted turn is over.
+  - **With no point named the conversation is copied as it stands**, and a turn that is still running is
+    kept and marked interrupted in the copy. That is the branch an agent makes of itself, which it can
+    only ask for mid-turn.
+  - **The copy is read back before it is opened.** It must name the source as its parent and end at the
+    turn asked for; one that does not is refused (`fork_unverified`, `fork_point_ignored`) and stays in
+    Codex's own list, named in the log.
+  - **The copy refers to its parent's file** rather than holding its messages
+    (`transcript-branches.md`), so deleting the parent conversation breaks the branch.
+  - `deferGoalContinuation` is always sent, because a conversation with an active goal would otherwise
+    start working inside the app server.
+  - The app server starts every MCP server the user has configured. They are ended with it
+    (`fork_rpc.py`).
+  - Codex below 0.146.0 is refused (`cli_too_old`). A branch that names no point then falls back to
+    `cli_fork`; one that names a point does not, because it would be cut somewhere else.
+- **`cli_fork`** is the fallback for an older Codex, and no harness declares it. It uses `codex fork <source-id>` to create a new conversation with its own rollout.
   `codex resume` continues the original conversation and fails when it already has an active writer.
   A CLI fork starts with a fresh pane/run identity and a placeholder native id until its own hook or transcript discovery binds the new conversation.
   The parent's id is only a command input; it must never seed the sibling's native id or inherited history row.
@@ -317,7 +338,17 @@ and reattachable browser viewports.
   (`branchSeed.ts`), never submitted: re-sending the prompt unedited would repeat the request the
   branch existed to change. Deliberately not the spawn's own `seed_text`, which appends the
   prompt to the CLI's argv and therefore runs it.
-- **A branch is called `B<n>-<the conversation it came from>`** (`_branch_pane_name`). The subject
+- **A branch made from where the conversation stands keeps the work, not just the words.** The point
+  picker cuts at a message. An agent branching itself has often run many tools since it last said
+  anything, so its Claude branch is cut after the newest record with no unanswered call
+  (`transcript_view.latest_cut`), which keeps their results. Antigravity is cut at its newest finished
+  turn, and Codex is copied whole.
+- **A branch an agent asked for is told what it is.** Its conversation says it *is* the original: it
+  planned the work, and being asked to branch is the last thing it knows. Its prompt is therefore
+  headed by a fixed line naming the original, saying that the branch has been made, that the original
+  keeps its own work, and that both are in one directory (`session_continuation.py`).
+  The prompt travels on the command line like any spawned session's, because the branch exists for it.
+- **A branch is called `B<n>-<the conversation it came from>`** (`session_branch._branch_name`). The subject
   is the source's *display* name, resolved through `session_titles.py` rather than read off
   `record.name`: those differ for exactly the sessions worth branching, because a session nobody
   renamed shows its generated title while `record.name` is still the spawn default, and reading
@@ -329,7 +360,7 @@ and reattachable browser viewports.
   it back. Passing a name makes the pane `auto_named=False`, which is what stops the titler taking
   the name back the moment the branch says its first word.
 - The sibling is spawned and then **watched**, and one that exits inside the settle window is discarded rather than attached.
-  Both strategies attempt once: neither races the parent's writer, and retrying a CLI fork could create orphan conversations.
+  Every strategy attempts once: none races the parent's writer, and retrying a CLI fork could create orphan conversations.
 - **Handing back a pane that spawned dead is the defect, not a degraded success**
   (`spawn_probe.py`, shared by Branch and Resume). A CLI that refuses the conversation it was
   given does not fail its spawn: it starts, prints one line, and exits *after* the response that

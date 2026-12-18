@@ -8,12 +8,15 @@ from typing import Any, cast
 import pytest
 
 from swe_mux import app_keys as keys
+from swe_mux import session_branch
 from swe_mux.adapters import ClaudeAdapter
 from swe_mux.layouts import attach_terminal
-from swe_mux.routes import branch as branch_routes
-from swe_mux.routes.branch import _branch_source_id, branch_session, session_branch_points
+from swe_mux.routes.branch import branch_session, session_branch_points
+from swe_mux.session_branch import conversation_id_of
+from swe_mux.transcript_fork import ForkOutcome, ForkRefused
 
 from .support.claude_transcript import SIDECAR_NAME, read_records, write_source
+from .support.codex_transcript import write_rollout
 
 
 @pytest.fixture(autouse=True)
@@ -24,7 +27,7 @@ def _fast_branch_timings(monkeypatch: pytest.MonkeyPatch) -> None:
     in the incident these guards exist for); the behaviour under test is the
     sequencing, which is identical at any scale.
     """
-    monkeypatch.setattr(branch_routes, "BRANCH_SIBLING_SETTLE_SECONDS", 0.05)
+    monkeypatch.setattr(session_branch, "BRANCH_SIBLING_SETTLE_SECONDS", 0.05)
 
 
 class FakeBus:
@@ -115,7 +118,7 @@ def test_branch_source_accepts_claude_native_id_equal_to_mux_id() -> None:
     # --session-id); that is a valid transcript stem, not "missing".
     record = SimpleNamespace(id="m1", backend="claude", native_session_id="m1", cwd=".")
     source = SimpleNamespace(record=record, agent_lifecycle_id=None)
-    assert _branch_source_id(source) == "m1"
+    assert conversation_id_of(source) == "m1"
 
 
 def test_branch_source_prefers_lifecycle_anchor_over_cross_attributed_native_id() -> None:
@@ -123,13 +126,13 @@ def test_branch_source_prefers_lifecycle_anchor_over_cross_attributed_native_id(
     # wrong but the lifecycle anchor still holds the real conversation id.
     record = SimpleNamespace(id="m2", backend="claude", native_session_id="sibling-x", cwd=".")
     source = SimpleNamespace(record=record, agent_lifecycle_id="real-2")
-    assert _branch_source_id(source) == "real-2"
+    assert conversation_id_of(source) == "real-2"
 
 
 def test_branch_source_none_for_codex_without_detected_rollout() -> None:
     record = SimpleNamespace(id="c3", backend="codex", native_session_id="c3", cwd=".")
     source = SimpleNamespace(record=record, agent_lifecycle_id=None)
-    assert _branch_source_id(source) is None
+    assert conversation_id_of(source) is None
 
 
 async def test_branch_rejects_codex_before_native_id_is_known() -> None:
@@ -566,26 +569,61 @@ async def test_the_branch_event_says_where_the_cut_landed(tmp_path: Path) -> Non
     assert payload["records_written"] > 0
 
 
-async def test_a_harness_that_can_only_fork_from_now_refuses_a_point(tmp_path: Path) -> None:
-    """Silently ignoring the point would present a choice the daemon does not honour."""
-    harness = BranchHarness(tmp_path, body={"from_message_id": "offset:0"})
-    harness.record.backend = "codex"
-    harness.record.native_session_id = "01a00602-e70a-7a01-88e1-2fbebd4300ee"
-    harness.session.agent_lifecycle_id = harness.record.native_session_id
+CODEX_THREAD = "01a00602-e70a-7a01-88e1-2fbebd4300ee"
+CODEX_FORK = "01a28a4c-c08e-70f2-8aad-a979cf07d2d7"
+
+
+class CodexForks:
+    """The adapter's half of a Codex fork, or a Codex too old to make one."""
+
+    def __init__(self, harness: BranchHarness, *, too_old: bool = False) -> None:
+        self.cuts: list[int | None] = []
+        self._too_old = too_old
+        harness.record.backend = "codex"
+        harness.record.native_session_id = CODEX_THREAD
+        harness.session.agent_lifecycle_id = CODEX_THREAD
+        harness.manager.adapters["codex"] = self
+
+    def fork_conversation(
+        self, native_id: str, source_path: Path, cut_offset: int | None, cwd: Path
+    ) -> ForkOutcome:
+        if self._too_old:
+            raise ForkRefused("cli_too_old", "update Codex")
+        assert native_id == CODEX_THREAD
+        self.cuts.append(cut_offset)
+        return ForkOutcome(CODEX_FORK, cwd / "rollout.jsonl", 4, 0, 0, 100)
+
+
+@pytest.mark.parametrize("state", ["idle", "working", "awaiting", "exited"])
+async def test_a_codex_conversation_is_copied_whole_whatever_its_pane_is_doing(
+    tmp_path: Path, state: str
+) -> None:
+    """The app server keeps a running turn, so nothing about the pane is in the way."""
+    harness = BranchHarness(tmp_path, body={})
+    forks = CodexForks(harness)
+    harness.record.state = state
+    harness.session.composer.pending = True
 
     response = await harness.run()
 
-    assert response.status == 422
-    assert json.loads(response.body)["code"] == "branch_point_unsupported"
+    assert response.status == 201
+    payload = json.loads(response.body)
+    assert payload["strategy"] == "app_server_fork"
+    assert payload["fork"]["mode"] == "now"
+    assert forks.cuts == [None]
+    # The copy exists before the pane does, so its pane resumes it like any other.
+    assert harness.spawned[0]["resume_native_id"] == CODEX_FORK
+    assert "fork_native_id" not in harness.spawned[0]
+    assert harness.store.edges[0]["metadata"]["branch_conversation_id"] == CODEX_FORK
 
 
 @pytest.mark.parametrize("state", ["idle", "crashed"])
-async def test_codex_branch_forks_without_claiming_the_live_parent(
+async def test_an_older_codex_is_forked_by_its_own_command(
     tmp_path: Path,
     state: str,
 ) -> None:
     harness = BranchHarness(tmp_path, body={})
-    harness.record.backend = "codex"
+    CodexForks(harness, too_old=True)
     harness.spawn_states = [state]
     before = harness.source_path.read_bytes()
 
@@ -593,10 +631,10 @@ async def test_codex_branch_forks_without_claiming_the_live_parent(
 
     assert len(harness.spawned) == 1
     spawn = harness.spawned[0]
-    assert spawn["fork_native_id"] == harness.original
+    assert spawn["fork_native_id"] == CODEX_THREAD
     assert "resume_native_id" not in spawn
     assert "adopt_run_id" not in spawn
-    assert harness.session.agent_lifecycle_id == harness.original
+    assert harness.session.agent_lifecycle_id == CODEX_THREAD
     assert harness.source_path.read_bytes() == before
     payload = json.loads(response.body)
     if state == "idle":
@@ -612,13 +650,57 @@ async def test_codex_branch_forks_without_claiming_the_live_parent(
         assert not harness.store.edges
 
 
+@pytest.mark.parametrize(
+    ("state", "pending", "code"),
+    [
+        ("working", False, "source_busy"),
+        ("awaiting", False, "source_busy"),
+        ("exited", False, "source_not_live"),
+        ("idle", True, "source_composer_dirty"),
+    ],
+)
+async def test_an_older_codex_still_has_to_be_ready(
+    tmp_path: Path, state: str, pending: bool, code: str
+) -> None:
+    harness = BranchHarness(tmp_path, body={})
+    CodexForks(harness, too_old=True)
+    harness.record.state = state
+    harness.session.composer.pending = pending
+
+    response = await harness.run()
+
+    assert response.status == 409
+    assert json.loads(response.body)["code"] == code
+    assert not harness.spawned
+
+
+async def test_an_older_codex_refuses_a_point_rather_than_ignoring_it(tmp_path: Path) -> None:
+    """`codex fork` takes no point, so falling back would branch somewhere else."""
+    home = tmp_path / "codex-home"
+    harness = BranchHarness(tmp_path, body={})
+    CodexForks(harness, too_old=True)
+    harness.session.transcript_path = write_rollout(home, thread=CODEX_THREAD)
+    point = (await harness.points())["points"][0]
+    harness._request_body = {"from_message_id": point["message_id"], "mode": "after"}
+    # The first prompt is not the end of a turn; the reply that ends it is.
+    assert point["modes"]["after"] == {"eligible": False, "reason": "turn_unfinished"}
+    ended = next(
+        item for item in (await harness.points())["points"] if item["modes"]["after"]["eligible"]
+    )
+    harness._request_body = {"from_message_id": ended["message_id"], "mode": "after"}
+
+    response = await harness.run()
+
+    assert response.status == 409
+    assert json.loads(response.body)["code"] == "cli_too_old"
+    assert not harness.spawned
+
+
 async def test_a_harness_with_no_points_says_so_rather_than_offering_none(
     tmp_path: Path,
 ) -> None:
     harness = BranchHarness(tmp_path)
-    harness.record.backend = "codex"
-    harness.record.native_session_id = "01a00602-e70a-7a01-88e1-2fbebd4300ee"
-    harness.session.agent_lifecycle_id = harness.record.native_session_id
+    harness.record.backend = "pi"
 
     payload = await harness.points()
 

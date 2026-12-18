@@ -103,7 +103,7 @@ export const HARNESS_REGISTRY_SEED: HarnessRegistryPayload = {
         "assigns_conversation_id": false,
         "resolves_transcript_by_cwd": false,
         "branch": true,
-        "branch_from_message": false,
+        "branch_from_message": true,
         "webgl_unsafe": false,
         "owns_scroll_viewport": false,
         "width_envelope": false,

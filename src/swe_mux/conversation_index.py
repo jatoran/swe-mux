@@ -104,6 +104,7 @@ _CODEX_KEPT = frozenset(
         "agent_message",
         "task_started",
         "task_complete",
+        "turn_aborted",
         "thread_rolled_back",
     }
 )
@@ -352,6 +353,9 @@ class ConversationSnapshot:
     open_calls: dict[int, int] | None
     live_messages: tuple[dict[str, Any], ...] | None
     positions: dict[str, int]
+    #: Where a fork of the conversation as it stands is cut, for a dialect that can be cut
+    #: after a record as well as after a message (`transcript_view.latest_cut`).
+    latest_cut: int | None = None
     #: The file behind each segment a tool reference names, as of this reading.
     sources: tuple[Path, ...] = ()
     memo: dict[Any, Any] = field(default_factory=dict, compare=False)
@@ -822,6 +826,8 @@ class ConversationIndex:
         merged = tv._merge_assistant_segments(records)
         scanner = tv._OPEN_TOOL_SCANNERS.get(self.dialect or "")
         open_calls = scanner(events) if scanner is not None else None
+        newest = tv._LATEST_CUTS.get(self.dialect or "")
+        latest = newest(events, open_calls) if newest and open_calls is not None else None
         live = (
             tuple(tv._merge_assistant_segments([r for r in records if not r.get("abandoned")]))
             if scanner is not None
@@ -854,6 +860,7 @@ class ConversationIndex:
             open_calls=open_calls,
             live_messages=live,
             positions={str(message["message_id"]): index for index, message in enumerate(merged)},
+            latest_cut=latest,
             sources=tuple(segment.path for segment in self.segments),
         )
         self._parse = None

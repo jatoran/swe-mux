@@ -17,9 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .. import codex_fork
 from ..bundle_swap import hook_delivery_from_env
 from ..codex_tui import with_scrollback_safe_tui
 from ..harness import descriptor
+from ..transcript_fork import ForkOutcome
 from ..transcript_scan import resolve_path_cached
 from .base import BackendAdapter, SpawnOptions, SpawnSpec, deliver_project_skill
 
@@ -363,6 +365,23 @@ class CodexAdapter(BackendAdapter):
 
     def fork_spec(self, native_id: str, opts: SpawnOptions) -> SpawnSpec:
         return self._conversation_spec("fork", native_id, opts)
+
+    def fork_conversation(
+        self, native_id: str, source_path: Path, cut_offset: int | None, cwd: Path
+    ) -> ForkOutcome:
+        command: list[str] | None = None
+        if self.command_resolver:
+            resolved, prefix = self.command_resolver(self.default_exe)
+            command = [resolved, *prefix]
+        return codex_fork.fork_conversation(
+            executable=self.default_exe,
+            command=command,
+            data_home=self._data_home_resolver(),
+            source_path=source_path,
+            conversation_id=native_id,
+            cut_offset=cut_offset,
+            cwd=cwd,
+        )
 
     def _conversation_spec(self, command: str, native_id: str, opts: SpawnOptions) -> SpawnSpec:
         deliver_project_skill(self.skill, opts)

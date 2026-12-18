@@ -499,7 +499,7 @@
 - `src/swe_mux/history_scan.py`
 - `src/swe_mux/transcript_view.py` (branch linearization: `transcript-branches.md`)
 - `src/swe_mux/conversation_index.py` (the shared incremental reader behind `read_history_conversation`: `conversation-index.md`)
-- `src/swe_mux/conversation_fork.py`, `src/swe_mux/transcript_fork.py`, `src/swe_mux/agy_fork.py`
+- `src/swe_mux/conversation_fork.py`, `src/swe_mux/transcript_fork.py`, `src/swe_mux/codex_fork.py`, `src/swe_mux/agy_fork.py`
 - `src/swe_mux/transcript_repair.py` (finding a conversation the CLI moved, and repairing its row)
 - `frontend/src/TranscriptTab.tsx`, `frontend/src/transcriptView.ts`
 - `src/swe_mux/operational_telemetry.py`

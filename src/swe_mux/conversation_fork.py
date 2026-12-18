@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .harness import branch_strategy
+from .harness import branch_strategy, branches_whole
 from .transcript_fork import (
     ForkOutcome,
     ForkPlan,
@@ -45,7 +45,9 @@ class PointFork:
     backend: str
     source_path: Path
     conversation_id: str
-    cut_offset: int
+    #: None copies the conversation as it stands, for a harness that can
+    #: (`harness.branches_whole`).
+    cut_offset: int | None
     #: The directory the new pane runs in, not where the source sits. Claude resolves a
     #: conversation from its working directory, so a fork written beside a relocated
     #: source is one the CLI cannot open.
@@ -60,7 +62,10 @@ async def fork_at(fork: PointFork, adapter: BackendAdapter) -> ForkOutcome:
     the fork could not be written.
     """
     strategy = branch_strategy(fork.backend)
+    if fork.cut_offset is None and not branches_whole(fork.backend):
+        raise ForkUnsupported(f"a {fork.backend} fork has to be cut somewhere")
     if strategy == "transcript_fork":
+        assert fork.cut_offset is not None
         fork_id = mint_conversation_id(fork.backend)
         target_path = adapter.transcript_path(fork_id, fork.cwd)
         if target_path is None:
@@ -77,7 +82,7 @@ async def fork_at(fork: PointFork, adapter: BackendAdapter) -> ForkOutcome:
             title_marker=f"[branch {fork_id[:8]}]",
         )
         work = asyncio.to_thread(write_fork, plan)
-    elif strategy == "acp_fork":
+    elif strategy in {"acp_fork", "app_server_fork"}:
         work = asyncio.to_thread(
             adapter.fork_conversation,
             fork.conversation_id,
@@ -88,7 +93,7 @@ async def fork_at(fork: PointFork, adapter: BackendAdapter) -> ForkOutcome:
     else:
         raise ForkUnsupported(f"{fork.backend} cannot fork at a chosen point")
     log.info(
-        "point fork starting backend=%s strategy=%s conversation=%s cut=%d cwd=%s",
+        "point fork starting backend=%s strategy=%s conversation=%s cut=%s cwd=%s",
         fork.backend,
         strategy,
         fork.conversation_id,

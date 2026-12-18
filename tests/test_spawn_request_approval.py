@@ -114,6 +114,48 @@ async def test_approving_a_request_that_named_no_model_carries_none(
     assert "model" not in bodies[0]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["branch", "resume"])
+async def test_approving_a_continuation_opens_the_conversation_the_card_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    """The stored row is a closed list of fields, so one left off it vanishes here.
+
+    A branch approved without its source would start an ordinary session that knows
+    nothing, under a card that promised a copy of a conversation.
+    """
+    root = tmp_path / "work"
+    root.mkdir()
+    project = ProjectRecord(id="p1", name="Work", root=str(root), position=0)
+    source = {
+        "action": action, "source_run_id": "run-9", "source_name": "Storage migration",
+        "from_message_id": "m7", "mode": "after",
+    }
+    observation_id = await _draft(root, project, prompt="try B", backend="claude", **source)
+    opened: list[dict[str, Any]] = []
+
+    class Continuations:
+        async def open_drafted(self, request: dict[str, Any], **kwargs: Any) -> Any:
+            opened.append({**request, **kwargs})
+            session = SimpleNamespace(
+                record=SimpleNamespace(id="new-1", snapshot=lambda: {"id": "new-1"})
+            )
+            return SimpleNamespace(session=session)
+
+    async def no_spawn(_app: Any, _body: dict[str, Any]) -> Any:
+        raise AssertionError("a continuation is not an ordinary spawn")
+
+    monkeypatch.setattr(session_routes, "_spawn_from_body", no_spawn)
+    request = _request(root, observation_id, project)
+    request.app[keys.CONTINUATIONS] = Continuations()
+    await observation_routes.decide_observation_request(cast(Any, request))
+
+    assert {key: opened[0][key] for key in source} == source
+    assert opened[0]["prompt"] == "try B" and opened[0]["from_session"] == "s1"
+    stored = (await read_observations(root))["observations"][0]["request"]
+    assert (stored["status"], stored["session_id"]) == ("approved", "new-1")
+
+
 class _WatchStub:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []

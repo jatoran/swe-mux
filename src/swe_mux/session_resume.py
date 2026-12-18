@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any
 
 from .conversation_fork import PointFork, fork_at
-from .harness import has_observable_transcript
+from .harness import branch_strategy, has_observable_transcript
 from .spawn_probe import spawn_settled
 from .transcript_fork import ForkRefused, ForkUnsupported
 from .transcript_repair import resolve_row_transcript
@@ -498,6 +498,48 @@ async def fork_run(
         "attachments_copied": written.attachments_copied,
         "bytes_written": written.bytes_written,
     }
+
+
+async def record_lineage(
+    store: Any, row: dict[str, Any], outcome: ResumeOutcome, *, origin: str
+) -> None:
+    """Record how the new run relates to the one it came from. ``origin`` is who asked.
+
+    Written after the pane is proved up, and never for a run the pane *inherited*:
+    an edge from a conversation to itself would make every consumer that walks
+    lineage see a cycle where nothing was forked. A fork earns a `branch` edge
+    rather than a `resume` one, because that is what it is - and because
+    `resolve_latest_run` follows `resume` edges, so calling a fork a resume would
+    make every later fire of a rolling schedule chase last night's fork.
+    """
+    if store is None:
+        return
+    record = outcome.session.record
+    child = str(record.agent_run_id or record.id)
+    if child == str(row["id"]):
+        return
+    metadata: dict[str, Any] = {
+        "backend": row.get("backend"),
+        "project_id": record.project_id,
+        "origin": origin,
+    }
+    if outcome.fork:
+        metadata.update(
+            {
+                "strategy": branch_strategy(row.get("backend")),
+                "source_conversation_id": row.get("native_id"),
+                "branch_conversation_id": outcome.conversation_id,
+                "from_message_id": outcome.fork.get("from_message_id"),
+                "from_message_role": outcome.fork.get("from_message_role"),
+                "mode": outcome.fork.get("mode"),
+                "cut_offset": outcome.fork.get("cut_offset"),
+            }
+        )
+    relation = "branch" if outcome.fork else "resume"
+    try:
+        await store.add_lineage(str(row["id"]), child, relation, metadata)
+    except Exception as exc:  # noqa: BLE001 - the session is up; the edge is bookkeeping
+        log.warning("%s resume of %s could not record its lineage: %s", origin, row["id"], exc)
 
 
 # ------------------------------------------------------- "wherever it has got to"

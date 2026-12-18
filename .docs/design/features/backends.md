@@ -246,7 +246,8 @@ The descriptor is the source of truth for all generic surfaces.
   `transcript_fork` is the strategy where mux writes the forked conversation itself; declaring it obliges two dialect-keyed entries, both keyed on `transcript_dialect` rather than the harness name so two harnesses sharing a record format share one implementation: a cut-point scanner (`transcript_view._OPEN_TOOL_SCANNERS`, which answers what a cut at each record boundary would leave unanswered) and a fork writer (`transcript_fork._FORK_WRITERS`).
   A dialect present in neither is a dialect mux refuses to fork rather than one it forks blindly; adding both is the whole cost of making a new harness branchable from a point, and nothing in the server, the API, or the browser changes.
   `acp_fork` is for a CLI whose conversation mux cannot write but whose Agent Client Protocol server offers `session/fork`; declaring it obliges the same cut-point scanner and an adapter `fork_conversation`, which must prove where the copy was cut before returning it.
-  `cli_fork` requires an adapter `fork_spec` that invokes the CLI's explicit fork command and creates a new conversation.
+  `app_server_fork` is the same obligation met by Codex's app server, and it also takes a cut of `None`: the conversation exactly as it stands (`WHOLE_BRANCH_STRATEGIES`, `branches_whole`).
+  `cli_fork` is what an `app_server_fork` harness falls back to when its CLI is too old, and requires an adapter `fork_spec` that invokes the CLI's explicit fork command and creates a new conversation.
   A normal resume must never substitute for a fork: it may reject an active writer or reopen the parent's transcript.
 - Every observed harness declares non-empty `normalized_events`, a record classifier, and replay fixtures meeting its derived-level corpus floor.
   Its own fixtures must produce every normalized event it declares, reach `working` and `idle`, reach `awaiting` with an `approval` sub-reason when it declares `approval_needed`, and produce an inferred reading plus a watchdog recovery when it declares a `pty` source (`test_status_matrix_is_covered_per_harness_not_just_corpus_wide`).
@@ -666,6 +667,10 @@ The guarded assertions themselves did not move: a real turn still has to produce
   `--conversation` reopens the same conversation, so a second pane on it would be a second writer, and `/fork` exists only inside the TUI.
   Measured 2026-12-18 on 1.6.0: the point travels in `_meta.jetbrains.air.fork.messageId` as `step-<n>`, any step of a turn keeps the whole turn, a misspelled field copies everything without an error, and a source that is open or mid-turn is undisturbed.
   The field is JetBrains' extension rather than part of the protocol, which is why the result is read back instead of trusted (`sessions.md`, `acp_fork`).
+- **Codex is branched through `thread/fork` on `codex app-server`, and by `codex fork` only when it is too old for that.**
+  Measured 2026-12-18 on 0.178.0, against copies of real conversations: `lastTurnId` names the turn to end at, an unknown id and a running turn are each refused by name, and a fork with no turn named keeps a running turn and marks it interrupted.
+  The source file was byte-identical afterwards, including when it stopped in the middle of a tool call, and a fork took 0.7 to 2.1 seconds without calling a model.
+  The app server writes no setting of its own: the copy carries the source's model and permission profile, and refuses when the profile no longer exists.
 - **agy's directory and history come from its own index.**
   The transcript names no directory, but `conversation_summaries.db` lists each conversation's workspaces with the working directory last, behind any `--add-dir`, and marks a subagent's with `parent_conversation_id`; discovery reads it read-only and skips mux's own workspaces.
   Context windows are measured from what agy reports per model (every `gemini-` model 1,048,576, `claude-` 1,000,000, `gpt-oss-` 131,072), and `input_tokens` excludes the cached prefix, so context is input plus cache read.
@@ -976,7 +981,7 @@ The guarded assertions themselves did not move: a real turn still has to produce
   whole life unless a written turn happened to refresh the mtime — no Transcript tab, no tokens,
   no context, and a history row that reported no native transcript.
 - A pane never starts out following a transcript a live pane already holds, whatever named or correlated evidence points at it.
-  Codex Branch invokes `codex fork` with the parent id and starts with a fresh placeholder identity; its own hook or transcript discovery binds the fork's rollout.
+  A Codex branch is resumed by the id its fork was given, so it is bound from the start. Only one made by the older `codex fork` starts with a placeholder identity, which its own hook or transcript discovery then binds to the fork's rollout.
 - Claude project directories use the CLI's current non-alphanumeric-to-hyphen cwd encoding.
   Codex reads the active `CODEX_HOME` (falling back to `~/.codex`). Child rollouts with
   `parent_thread_id` are excluded from promotion and external-history reconciliation.
@@ -1008,7 +1013,7 @@ this boundary is additionally scrubbed by `text_safety.utf8_safe`; see
 - Parity enforcement: `tests/test_harness_registry.py`, `tests/test_harness_name_literals.py`, `tests/test_detection_replay.py`, `tests/test_live_agent_conformance.py`
 - Adapters: `src/swe_mux/adapters/` (pi: `adapters/pi.py`; opencode: `adapters/opencode.py`; agy: `adapters/agy.py`)
 - agy hook translation, transcript records, and in-band run state: `src/swe_mux/agy_hooks.py`, `src/swe_mux/agy_records.py`, `src/swe_mux/terminal_status.py`
-- Forking at a point: `src/swe_mux/conversation_fork.py`, `src/swe_mux/transcript_fork.py`, `src/swe_mux/agy_fork.py`, `src/swe_mux/acp_fork.py`
+- Forking: `src/swe_mux/session_branch.py`, `src/swe_mux/conversation_fork.py`, `src/swe_mux/transcript_fork.py`, `src/swe_mux/codex_fork.py`, `src/swe_mux/agy_fork.py`, `src/swe_mux/acp_fork.py`, `src/swe_mux/fork_rpc.py`
 - Injected lifecycle reporters: `src/swe_mux/assets/omp_mux_hook.ts`, `src/swe_mux/assets/pi_mux_hook.ts`, `src/swe_mux/assets/opencode_mux_plugin.js`
 - Tailer/parsers: `src/swe_mux/observation.py`
 - Hook command: `src/swe_mux/hook_client.py`

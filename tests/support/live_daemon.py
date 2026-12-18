@@ -386,11 +386,16 @@ class IsolatedDaemon:
 
 @asynccontextmanager
 async def isolated_daemon(
-    tmp_path: Path, **config_overrides: Any
+    tmp_path: Path, *, root: Path | None = None, **config_overrides: Any
 ) -> AsyncIterator[IsolatedDaemon]:
-    """Bring up an isolated in-process daemon with a granted, git-scoped scratch Project."""
+    """Bring up an isolated in-process daemon with a granted, git-scoped scratch Project.
+
+    ``root`` is the Project's folder, for a test whose CLI will only start in one its
+    operator has trusted. It must be scratch space: this makes it a Git repository and
+    writes its Project configuration.
+    """
     port = free_port()
-    root = tmp_path / "repo"
+    root = root or tmp_path / "repo"
     root.mkdir(parents=True, exist_ok=True)
     await asyncio.to_thread(subprocess.run, ["git", "init", "-q"], cwd=root, check=True)
     swe_dir = root / ".swe-mux"

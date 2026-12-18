@@ -25,6 +25,18 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   Only the session that wrote a schedule could cancel it, and no agent could edit one, so every correction came back to you.
   An agent can now edit, pause, re-arm or cancel any schedule an agent wrote, through a new `update_schedule` tool and `cancel_schedule`.
   It follows the setting that already lets agents schedule directly, which is on by default; a Project set to approve each agent schedule still does, and schedules you wrote stay yours.
+- **Agents can branch and resume conversations.**
+  Ask an agent to branch itself and it opens a new session with a copy of its conversation, even in the middle of its work, and gives the copy its own instructions.
+  It can branch another session the same way, or a past one, and it can reopen a past conversation and ask it something.
+  The original is only read; the branch is told that it is a branch, and both work in the same folder.
+  It follows the setting that already lets agents start sessions, so a Project that approves each one still does.
+  Branching works in Claude, Codex and Antigravity.
+- **Branch a Codex conversation from any finished turn.**
+  Codex could only be branched from where it stood, and only while it was idle.
+  You now pick the message to branch from, as with Claude, and can branch while the agent is working or after the session has ended.
+  Codex copies whole turns, so a branch can start after a finished reply or before one of your messages, but not partway through a turn.
+  A schedule can start from a fixed message in a Codex conversation too.
+  Needs Codex 0.146 or newer; an older one still branches the way it did.
 - **Branch an Antigravity conversation.**
   Branch now works in Antigravity sessions and, as with Claude, you pick the message to branch from; the new session opens beside the old one with the conversation so far.
   The original is left alone, so you can branch while its agent is still working.

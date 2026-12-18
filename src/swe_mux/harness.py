@@ -82,14 +82,21 @@ AdapterFamily = Literal["claude", "codex", "omp", "pi", "opencode", "agy"]
 # database mux cannot write, and it needs no cooperation from the running pane, so it
 # branches from a point and from a busy or ended session as `transcript_fork` does.
 #
+# `app_server_fork` asks Codex's app server for the copy (`codex_fork.py`). It branches
+# from a chosen turn, and also from the middle of a running one, which it keeps and marks
+# interrupted. A Codex too old for it falls back to `cli_fork`, which no harness declares.
+#
 # `None` means mux has no implemented strategy and the server refuses the request
 # rather than reaching for a generic one: resuming a live conversation whose writer
 # is still attached would interleave two writers into one session file.
-BranchStrategy = Literal["transcript_fork", "cli_fork", "acp_fork"]
+BranchStrategy = Literal["transcript_fork", "cli_fork", "acp_fork", "app_server_fork"]
 # The strategies that honour a chosen message rather than forking from now.
 POINT_BRANCH_STRATEGIES: frozenset[BranchStrategy] = frozenset(
-    {"transcript_fork", "acp_fork"}
+    {"transcript_fork", "acp_fork", "app_server_fork"}
 )
+# The strategies that can also copy a conversation exactly as it stands, without being
+# told where to cut it. The rest are always cut somewhere, the newest place included.
+WHOLE_BRANCH_STRATEGIES: frozenset[BranchStrategy] = frozenset({"app_server_fork", "cli_fork"})
 MemoryInventoryKind = Literal["claude_project_markdown", "codex_feature_flag"]
 # What puts a TUI's *own* scroll viewport back on its newest output, for a pane that
 # can only track that viewport by dead reckoning (`trackAppTailDistance`).
@@ -1439,7 +1446,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
             id_prefixes=("gpt-", "o1", "o3", "o4", "codex-"),
             config_prefixes=("model=",),
         ),
-        branch_strategy="cli_fork",
+        branch_strategy="app_server_fork",
         instruction_file_name="AGENTS.md",
         global_instruction_parts=_CODEX_GLOBAL_INSTRUCTIONS,
         memory_inventory=MemoryInventory(
@@ -2508,6 +2515,11 @@ def branches_from_message(name: object) -> bool:
     picker would present a choice the daemon would then ignore.
     """
     return branch_strategy(name) in POINT_BRANCH_STRATEGIES
+
+
+def branches_whole(name: object) -> bool:
+    """Whether a branch of this harness can be made without naming a cut at all."""
+    return branch_strategy(name) in WHOLE_BRANCH_STRATEGIES
 
 
 def live_canary_harnesses() -> tuple[str, ...]:

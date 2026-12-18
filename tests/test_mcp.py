@@ -1297,6 +1297,7 @@ async def test_initialize_negotiates_and_lists_closed_tool_allowlist() -> None:
         "notify",
         "revoke_message",
         "request_spawn",
+        "request_resume",
         "run_action",
         "interrupt",
         "end_session",
@@ -1896,6 +1897,68 @@ async def test_request_spawn_hands_its_model_to_the_service_that_owns_the_bounds
         caller, "request_spawn", {"prompt": "go", "backend": "claude", "model": "opus"}
     )
     assert calls[0]["model"] == "opus"
+
+
+class _Continuing:
+    """Session control as the two tools that continue a conversation see it."""
+
+    def __init__(self, status: str = "spawned") -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self._status = status
+
+    async def spawn(self, _caller: Any, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("spawn", kwargs))
+        return {"status": self._status, "session_id": "new-1"}
+
+    async def resume(self, _caller: Any, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append(("resume", kwargs))
+        return {"status": self._status, "session_id": "new-1"}
+
+
+@pytest.mark.asyncio
+async def test_a_branch_reaches_the_service_with_its_conversation_and_its_cut() -> None:
+    caller = live_session("s1", token="tok")
+    service = service_for(caller)
+    service.session_control = control = _Continuing()
+    await service.dispatch_tool(
+        caller,
+        "request_spawn",
+        {"prompt": "go", "branch_from": " self ", "from_message_id": "m7", "mode": "before"},
+    )
+    name, sent = control.calls[0]
+    assert name == "spawn"
+    assert (sent["branch_from"], sent["from_message_id"], sent["mode"]) == ("self", "m7", "before")
+    with pytest.raises(ValueError, match="mode must be"):
+        await service.dispatch_tool(
+            caller, "request_spawn", {"prompt": "go", "branch_from": "self", "mode": "now"}
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["spawned", "already_open", "drafted"])
+async def test_a_resume_reaches_the_service_and_arms_the_watch_it_asked_for(status: str) -> None:
+    caller = live_session("s1", token="tok")
+    service = service_for(caller)
+    service.session_control = control = _Continuing(status)
+    watched: list[str] = []
+
+    class Watch:
+        async def watch(self, _caller: Any, *, target: str, **_kwargs: Any) -> dict[str, Any]:
+            watched.append(target)
+            return {"watch_id": "w1"}
+
+    service.session_watch = Watch()
+    result = await service.dispatch_tool(
+        caller, "request_resume", {"target": "run-9", "prompt": "still true?", "watch": True}
+    )
+    name, sent = control.calls[0]
+    assert name == "resume"
+    assert (sent["target"], sent["prompt"]) == ("run-9", "still true?")
+    # A draft has no session to watch yet; the approval arms it.
+    if status == "drafted":
+        assert result["watch_pending"] is True and not watched
+    else:
+        assert result["watch"] == {"watch_id": "w1"} and watched == ["new-1"]
 
 
 def test_list_models_is_declared_a_read_and_annotated_as_one() -> None:

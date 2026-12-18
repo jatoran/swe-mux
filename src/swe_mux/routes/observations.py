@@ -25,6 +25,7 @@ from ..project_files import (
     write_observations,
 )
 from ..prompt_queue import QueueError
+from ..session_continuation import BRANCH, RESUME
 from ..ui_messages import error_text, ui_message
 from . import sessions, terminal
 from .support import _human_sender_kind, _observations_project, _registered_identity
@@ -287,6 +288,16 @@ async def decide_observation_request(request: web.Request) -> web.Response:
     prompt = str(body.get("prompt") or spawn_request.get("prompt") or "")
     if not prompt.strip():
         raise ValueError(ui_message("observations.e33bbd40d7"))
+    if spawn_request.get("action") in {BRANCH, RESUME}:
+        # A request to continue a conversation opens exactly what the granted path would.
+        opened = await request.app[keys.CONTINUATIONS].open_drafted(
+            spawn_request,
+            prompt=prompt,
+            name=str(body.get("name") or spawn_request.get("name") or ""),
+        )
+        return await _spawn_approved(
+            request, project, identity, observation_id, spawn_request, opened.session
+        )
     # An observation spawn always seeds a prompt, so it needs an agent. It honours a
     # configured default when that default is one, and otherwise takes the first
     # registered harness rather than a name written in here. `default_backend` is
@@ -320,6 +331,20 @@ async def decide_observation_request(request: web.Request) -> web.Response:
     if cwd:
         spawn_body["cwd"] = cwd
     session = await sessions._spawn_from_body(request.app, spawn_body)
+    return await _spawn_approved(
+        request, project, identity, observation_id, spawn_request, session
+    )
+
+
+async def _spawn_approved(
+    request: web.Request,
+    project: Any,
+    identity: Any,
+    observation_id: str,
+    spawn_request: dict[str, Any],
+    session: Any,
+) -> web.Response:
+    """Honour the rest of an approved request, and mark it decided."""
     pane_hint = str(spawn_request.get("pane") or "")
     if pane_hint in {"split_horizontal", "split_vertical"}:
         # The requester's deferred placement ask, honoured only now that a

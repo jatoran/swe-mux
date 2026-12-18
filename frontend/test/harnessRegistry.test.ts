@@ -135,11 +135,11 @@ test('the generated seed carries the daemon capabilities the browser gates on', 
     HARNESS_REGISTRY_SEED.harnesses.filter(item => item.capabilities.branch).map(item => item.name),
     ['claude', 'codex', 'agy'],
   )
-  // Only these are offered a message to branch from; codex forks from now.
+  // Every harness that can be branched is offered a message to branch from.
   assert.deepEqual(
     HARNESS_REGISTRY_SEED.harnesses
       .filter(item => item.capabilities.branch_from_message).map(item => item.name),
-    ['claude', 'agy'],
+    ['claude', 'codex', 'agy'],
   )
 })
 

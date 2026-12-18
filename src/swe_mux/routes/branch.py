@@ -1,11 +1,12 @@
-"""Branching a session from a point in its transcript."""
+"""The Branch button: where a conversation can be forked, and forking it.
+
+Transport and layout only. What a branch is, and everything that can refuse one, live in
+`session_branch.py`, which an agent's branch goes through too.
+"""
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import re
-import time
 from pathlib import Path
 from typing import Any
 
@@ -14,14 +15,9 @@ from aiohttp import web
 from .. import (
     app_keys as keys,
 )
-from .. import (
-    conversation_index,
-    session_titles,
-)
-from ..conversation_fork import PointFork, fork_at
+from .. import session_branch
 from ..errors import NotFound
 from ..harness import (
-    assigns_conversation_id,
     branch_strategy,
     branches_from_message,
     has_observable_transcript,
@@ -31,162 +27,16 @@ from ..layouts import attach_terminal
 from ..session import (
     SessionManager,
 )
-from ..spawn_probe import SpawnFailure, spawn_settled
-from ..transcript_fork import ForkRefused, ForkUnsupported
+from ..session_branch import BranchRefused, BranchSource, ConversationUnreadable
 from ..transcript_repair import resolve_row_transcript
 from ..transcript_view import (
     CONVERSATION_DEFAULT_LIMIT,
     CONVERSATION_MAX_LIMIT,
     CutPoint,
-    conversation_is_readable,
     cut_points_from,
-    resolve_cut_offset,
 )
-from ..ui_messages import error_text, ui_message
 
 log = logging.getLogger(__name__)
-
-
-def _branch_source_id(source: Any) -> str | None:
-    """The canonical conversation id to fork from.
-
-    Deliberately NOT ``record.native_session_id``: the transcript observer
-    rewrites that field from whatever file it is following, and with sibling
-    agents in one cwd it can latch onto a sibling's transcript (see the
-    transcript-switch cross-attribution fix), so branching off it would fork the
-    wrong conversation. ``agent_lifecycle_id`` is the lifecycle anchor the
-    observer never overwrites.
-
-    Where mux minted the conversation id, the mux id is itself a valid conversation
-    id, so an unchanged native id is fine. Where the CLI mints its own, only a
-    discovered id is meaningful and the mux id is a placeholder that would resume
-    nothing.
-    """
-    record = source.record
-    lifecycle = getattr(source, "agent_lifecycle_id", None)
-    if assigns_conversation_id(record.backend):
-        return str(lifecycle or record.native_session_id or record.id)
-    candidate = str(lifecycle or record.native_session_id or "")
-    return candidate if candidate and candidate != record.id else None
-
-
-# How long a freshly spawned sibling must stay alive before it counts as up. The
-# failure this measures killed a pane 1.3s after spawn, so the window has to clear it.
-BRANCH_SIBLING_SETTLE_SECONDS = 3.0
-
-
-# Reading the conversation to list its branch points competes with nothing, but it
-# parses a whole transcript and must not be able to hold a request open.
-BRANCH_POINTS_TIMEOUT_SECONDS = 20.0
-
-
-# How much of the cut message is kept on the branch's lineage edge. Enough to
-# recognise which turn it was, and short enough that a lineage row never becomes a
-# second copy of a conversation in a table that is not a transcript store.
-BRANCH_CUT_EXCERPT_CHARS = 200
-
-
-def _branch_cut_excerpt(text: str) -> str:
-    """One bounded line naming the message a branch was cut at."""
-    flattened = " ".join(text.split())
-    if len(flattened) <= BRANCH_CUT_EXCERPT_CHARS:
-        return flattened
-    return flattened[: BRANCH_CUT_EXCERPT_CHARS - 1] + "…"
-
-
-def _branch_block_reason(session: Any) -> tuple[str, str] | None:
-    """Whether this pane is ready to branch from its current conversation state.
-
-    `cli_fork` has no chosen cut point, so keep the readiness gate to avoid
-    branching an incomplete turn or leaving a pending prompt out of the branch.
-
-    A branch cut at a point answers this question from the saved conversation and is
-    therefore not gated: nothing is typed, the source is only read, and a pane that
-    is mid-turn or has already exited forks exactly as well as an idle one.
-
-    Permissive where it cannot see: a record with no state is not evidence of a bad
-    state, and this gate exists to catch the known-bad ones rather than to demand
-    proof of health.
-    """
-    state = getattr(session.record, "state", "")
-    if state in {"exited", "crashed"}:
-        return "source_not_live", "the session has ended"
-    if state == "working":
-        return "source_busy", "the agent is mid-turn"
-    if state == "awaiting":
-        return "source_busy", "the agent is waiting on an approval"
-    composer = getattr(session, "composer", None)
-    if composer is not None and getattr(composer, "pending", False):
-        return "source_composer_dirty", "the composer holds unsent text"
-    return None
-
-
-async def _spawn_branch_sibling(
-    manager: Any, source_id: str, **spawn_kwargs: Any
-) -> tuple[Any, int, SpawnFailure | None]:
-    """Spawn the sibling pane and prove it survived before handing it back.
-
-    Verification is the load-bearing part and applies to both strategies: a CLI that
-    refuses the conversation it was given starts, prints one line, and exits *after*
-    the response that announced success, so an unverified branch reaches the operator
-    as a grey pane with no message. Neither strategy races the parent's writer.
-    A CLI fork is attempted once because retrying can create orphan conversations.
-
-    Returns ``(session, attempts_used, failure)``.
-    """
-    return await spawn_settled(
-        manager,
-        flow=f"branch sibling for {source_id}",
-        settle_seconds=BRANCH_SIBLING_SETTLE_SECONDS,
-        attempts=1,
-        retry_backoff_seconds=0,
-        **spawn_kwargs,
-    )
-
-
-# A branch ordinal already carried by a name, so branching a branch does not stack
-# prefixes into `B1-B2-B1-…`. The subject is what the operator recognises; the ordinal
-# is bookkeeping and only the newest one is worth the width.
-_BRANCH_NAME_ORDINAL = re.compile(r"^B\d+-")
-
-
-async def _branch_pane_name(app: web.Application, record: Any) -> str:
-    """What to call the new pane: the source conversation's own subject, marked.
-
-    Deliberately the source's **display** name rather than `record.name`. Those differ
-    for exactly the sessions worth branching: a session nobody renamed shows its
-    generated title while `record.name` is still the spawn default, so naming the
-    branch after the raw field produced `claude-6vried branch` for a conversation the
-    operator knows as "Update ABC". The two-name rule is `session_titles.py`'s, and
-    asking it is what keeps this in step with every other surface.
-
-    The ordinal counts the branches already cut from this conversation, so a second
-    branch of one source is `B2-` rather than a duplicate of the first. It is a label,
-    not an identity: branches at different depths of one tree can share a number, and
-    the daemon never reads it back.
-
-    The name is passed to `spawn`, which treats an explicit name as a rename
-    (`auto_named=False`), so the titler cannot take it back the moment the branch says
-    its first word.
-    """
-    store = app.get(keys.AUTOMATION_STORE)
-    run_id = session_titles.record_run_id(record)
-    titles = await session_titles.generated_titles(store, {run_id})
-    display = session_titles.record_display_name(record, titles)
-    subject = _BRANCH_NAME_ORDINAL.sub("", display).strip()
-    ordinal = 1
-    if store is not None:
-        try:
-            edges = await store.lineage(run_id)
-        except Exception as exc:  # noqa: BLE001 - a name must not be able to fail a branch
-            log.warning("branch could not count prior branches of %s: %s", run_id, exc)
-            edges = []
-        ordinal += sum(
-            1
-            for edge in edges
-            if edge.get("relation") == "branch" and edge.get("parent_run_id") == run_id
-        )
-    return f"B{ordinal}-{subject}" if subject else f"B{ordinal}-branch"
 
 
 def _branch_point_payload(point: CutPoint, previous: CutPoint | None, text: str) -> dict[str, Any]:
@@ -230,8 +80,8 @@ def _branch_mode_state(cut_at: CutPoint | None) -> dict[str, Any]:
     return {"eligible": True, "reason": None}
 
 
-def _branch_source(request: web.Request) -> tuple[Any, str, Any] | web.Response:
-    """The pane, its conversation id and its Project, or the refusal that replaces them.
+def _branch_source(request: web.Request) -> BranchSource:
+    """The conversation this pane holds, or `BranchRefused`.
 
     Shared by the branch-point listing and the branch itself so the two cannot
     disagree about which conversation a pane means — the listing offering points from
@@ -240,56 +90,51 @@ def _branch_source(request: web.Request) -> tuple[Any, str, Any] | web.Response:
     """
     manager: SessionManager = request.app[keys.SESSIONS]
     session = manager.resolve(request.match_info["sid"])
-    record = session.record
-    if not has_observable_transcript(record.backend):
-        return json_response({"error": ui_message("branch.ae9e58b676"), "code": "not_agent"}, 422)
-    conversation = _branch_source_id(session)
-    if not conversation:
-        return json_response(
-            {"error": ui_message("branch.9c6bb2b817"), "code": "native_id_missing"}, 409
-        )
-    project = request.app[keys.PROJECTS].projects.get(record.project_id)
-    if project is None:
-        return json_response(
-            {"error": ui_message("branch.a95062a62e"), "code": "project_missing"}, 422
-        )
-    return session, conversation, project
+    projects = request.app.get(keys.PROJECTS)
+    project = projects.projects.get(session.record.project_id) if projects is not None else None
+    return session_branch.source_from_session(session, project)
 
 
-async def _read_branch_points(
+def _limit(request: web.Request) -> int:
+    try:
+        limit = int(request.query.get("limit") or CONVERSATION_DEFAULT_LIMIT)
+    except ValueError:
+        raise web.HTTPBadRequest(text="limit must be an integer") from None
+    return max(1, min(limit, CONVERSATION_MAX_LIMIT))
+
+
+async def _listed_points(
     path: Path | None, backend: str, native_id: str | None, limit: int
-) -> tuple[list[CutPoint], dict[str, str], bool] | str:
-    """``(points, text_by_id, truncated)`` for this conversation, or a refusal code.
-
-    The reader answers two questions from one reading of the conversation's index:
-    where the cuts are, and what the operator would recognise each one by. Both come
-    from the same reading, so a point can never be offered with somebody else's words
-    beside it - and every point has its words, which a separately windowed view could
-    not promise once abandoned messages took up part of the window.
+) -> dict[str, Any]:
+    """The points of one conversation, or the ``reason`` there are none to offer.
 
     Takes a conversation rather than a session, because the two pickers that need it
     do not both have a pane: the rail's Branch button has one, and choosing the fixed
     point a *schedule* will fork every night is done from a History row whose session
     ended weeks ago.
     """
-    if not await asyncio.to_thread(conversation_is_readable, path, backend, native_id):
-        return "no_transcript"
-    if path is None:
-        return "dialect_unsupported"
     try:
-        reading = await conversation_index.snapshot_async(
-            path, backend, native_id, wait_seconds=BRANCH_POINTS_TIMEOUT_SECONDS
-        )
-    except (OSError, conversation_index.IndexBuilding):
-        return "unreadable"
-    points = cut_points_from(reading, limit=limit)
-    if points is None:
-        return "dialect_unsupported"
-    live = reading.live_messages or ()
-    text_by_id = {
-        str(message["message_id"]): str(message.get("text") or "") for message in live[-limit:]
+        reading = await session_branch.read_conversation(path, backend, native_id)
+    except ConversationUnreadable as exc:
+        return {"reason": exc.reason}
+    points = cut_points_from(reading, limit=limit) or []
+    text_by_id = session_branch.message_texts(reading, limit)
+    # Only the oldest point in the window has no preceding record to cut after, and
+    # only there is "branch before this" unavailable. Whether the window itself is
+    # truncated is beside the point: a fork always carries the conversation from its
+    # first byte, so a bounded read costs which cuts can be *named*, never what one
+    # contains.
+    return {
+        "points": [
+            _branch_point_payload(
+                point,
+                points[index - 1] if index else None,
+                text_by_id.get(point.message_id, ""),
+            )
+            for index, point in enumerate(points)
+        ],
+        "truncated": len(reading.live_messages or ()) > limit,
     }
-    return points, text_by_id, len(live) > limit
 
 
 async def session_branch_points(request: web.Request) -> web.Response:
@@ -304,49 +149,31 @@ async def session_branch_points(request: web.Request) -> web.Response:
     Every "nothing to offer" case answers 200 with a ``reason``. Opening the picker
     on a pane that has not spoken yet is an ordinary thing to do, not an error.
     """
-    resolved = _branch_source(request)
-    if isinstance(resolved, web.Response):
-        return resolved
-    session, conversation, _project = resolved
-    record = session.record
-    strategy = branch_strategy(record.backend)
     try:
-        limit = int(request.query.get("limit") or CONVERSATION_DEFAULT_LIMIT)
-    except ValueError:
-        raise web.HTTPBadRequest(text="limit must be an integer") from None
-    limit = max(1, min(limit, CONVERSATION_MAX_LIMIT))
+        source = _branch_source(request)
+    except BranchRefused as refusal:
+        return json_response(refusal.payload(), refusal.status)
+    limit = _limit(request)
     empty: dict[str, Any] = {
-        "session_id": record.id,
-        "backend": record.backend,
-        "conversation_id": conversation,
-        "strategy": strategy,
-        "from_message": branches_from_message(record.backend),
+        "session_id": source.session.record.id if source.session is not None else "",
+        "backend": source.backend,
+        "conversation_id": source.conversation_id,
+        "strategy": branch_strategy(source.backend),
+        "from_message": branches_from_message(source.backend),
         "points": [],
         "truncated": False,
         "reason": None,
     }
-    if not branches_from_message(record.backend):
+    if not branches_from_message(source.backend):
         return json_response({**empty, "reason": "strategy_has_no_points"})
-    outcome = await _read_branch_points(
-        session.transcript_path, record.backend, record.native_session_id, limit
+    return json_response(
+        {
+            **empty,
+            **await _listed_points(
+                source.transcript_path, source.backend, source.native_id, limit
+            ),
+        }
     )
-    if isinstance(outcome, str):
-        return json_response({**empty, "reason": outcome})
-    points, text_by_id, truncated = outcome
-    # Only the oldest point in the window has no preceding record to cut after, and
-    # only there is "branch before this" unavailable. Whether the window itself is
-    # truncated is beside the point: a fork always carries the conversation from its
-    # first byte, so a bounded read costs which cuts can be *named*, never what one
-    # contains.
-    payload = [
-        _branch_point_payload(
-            point,
-            points[index - 1] if index else None,
-            text_by_id.get(point.message_id, ""),
-        )
-        for index, point in enumerate(points)
-    ]
-    return json_response({**empty, "points": payload, "truncated": truncated})
 
 
 async def history_branch_points(request: web.Request) -> web.Response:
@@ -364,17 +191,12 @@ async def history_branch_points(request: web.Request) -> web.Response:
     if not row:
         raise NotFound(request.match_info["sid"], kind="session")
     backend = str(row.get("backend") or "")
-    try:
-        limit = int(request.query.get("limit") or CONVERSATION_DEFAULT_LIMIT)
-    except ValueError:
-        raise web.HTTPBadRequest(text="limit must be an integer") from None
-    limit = max(1, min(limit, CONVERSATION_MAX_LIMIT))
-    strategy = branch_strategy(backend)
+    limit = _limit(request)
     empty: dict[str, Any] = {
         "history_id": str(row["id"]),
         "backend": backend,
         "conversation_id": str(row.get("native_id") or ""),
-        "strategy": strategy,
+        "strategy": branch_strategy(backend),
         "from_message": branches_from_message(backend),
         "points": [],
         "truncated": False,
@@ -396,347 +218,55 @@ async def history_branch_points(request: web.Request) -> web.Response:
         history=request.app[keys.HISTORY],
         events=request.app[keys.EVENTS],
     )
-    outcome = await _read_branch_points(
-        Path(str(row["transcript_path"])) if row.get("transcript_path") else None,
-        backend,
-        str(row.get("native_id") or ""),
-        limit,
-    )
-    if isinstance(outcome, str):
-        return json_response({**empty, "reason": outcome})
-    points, text_by_id, truncated = outcome
-    payload = [
-        _branch_point_payload(
-            point,
-            points[index - 1] if index else None,
-            text_by_id.get(point.message_id, ""),
-        )
-        for index, point in enumerate(points)
-    ]
-    return json_response({**empty, "points": payload, "truncated": truncated})
-
-
-async def _branch_at_point(
-    request: web.Request, session: Any, conversation: str, body: dict[str, Any]
-) -> tuple[dict[str, Any], str | None] | web.Response:
-    """Make the forked conversation, or the refusal explaining why there is none.
-
-    Returns ``(fork_details, seed_text)``. ``seed_text`` is the message the cut
-    excluded, and only for a ``before`` cut on something the operator typed: the
-    point of replaying that moment is to send it differently, and handing the words
-    back is what makes editing them the obvious next act rather than retyping from
-    memory.
-    """
-    record = session.record
-    manager: SessionManager = request.app[keys.SESSIONS]
-    adapter = manager.adapters.get(record.backend)
-    if adapter is None:
-        return json_response(
-            {
-                "error": ui_message("branch.7e3677ad1e", value1=record.backend),
-                "code": "adapter_missing",
-            },
-            422,
-        )
-    outcome = await _read_branch_points(
-        session.transcript_path,
-        record.backend,
-        record.native_session_id,
-        CONVERSATION_MAX_LIMIT,
-    )
-    if isinstance(outcome, str):
-        return json_response(
-            {"error": ui_message("branch.3751b5132f", value1=outcome), "code": outcome}, 409
-        )
-    points, text_by_id, _truncated = outcome
-    if not points:
-        return json_response(
-            {"error": ui_message("branch.ddba6c1064"), "code": "no_messages"},
-            409,
-        )
-    message_id = str(body.get("from_message_id") or "") or points[-1].message_id
-    chosen = next((point for point in points if point.message_id == message_id), None)
-    mode = str(body.get("mode") or "") or (
-        "before" if chosen is not None and chosen.role == "user" else "after"
-    )
-    if mode not in {"before", "after"}:
-        return json_response({"error": ui_message("branch.8132d0cdab"), "code": "bad_mode"}, 422)
-    cut, detail = resolve_cut_offset(points, message_id, mode)
-    if cut is None:
-        assert isinstance(detail, str)
-        log.info("branch refused for %s at %s/%s: %s", record.id, message_id, mode, detail)
-        return json_response(
-            {"error": ui_message("branch.02aa5cae91", value1=detail), "code": detail}, 409
-        )
-    assert isinstance(detail, CutPoint)
-    branch_cwd = record.run_cwd or record.cwd
-    source_path = session.transcript_path
-    if source_path is None:
-        return json_response(
-            {
-                "error": ui_message("branch.acdf09e792", value1=record.backend),
-                "code": "no_transcript",
-            },
-            409,
-        )
-    log.info(
-        "branch fork starting session=%s conversation=%s at %s/%s cut=%d cwd=%s",
-        record.id,
-        conversation,
-        message_id,
-        mode,
-        cut,
-        branch_cwd,
-    )
-    try:
-        written = await fork_at(
-            PointFork(
-                backend=record.backend,
-                source_path=source_path,
-                conversation_id=conversation,
-                cut_offset=cut,
-                cwd=Path(branch_cwd),
-            ),
-            adapter,
-        )
-    except ForkRefused as exc:
-        log.warning("branch fork of %s refused: %s (%s)", conversation, exc, exc.code)
-        return json_response({"error": error_text(exc), "code": exc.code}, 409)
-    except ForkUnsupported as exc:
-        return json_response({"error": error_text(exc), "code": "branch_unsupported"}, 422)
-    except (OSError, TimeoutError) as exc:
-        log.error("branch fork of %s failed to write: %s", conversation, exc)
-        return json_response(
-            {"error": ui_message("branch.2e57b60977", value1=exc), "code": "fork_write_failed"}, 500
-        )
-    seed = text_by_id.get(message_id) if mode == "before" and detail.role == "user" else None
-    return {
-        "conversation_id": written.conversation_id,
-        "path": str(written.path),
-        "cut_offset": cut,
-        "from_message_id": message_id,
-        "from_message_role": detail.role,
-        # Kept with the branch rather than resolved from `cut_offset` on demand. The
-        # only reader is a human asking "where did this come from", weeks later, by
-        # which time the parent transcript may have been compacted, relocated by a cwd
-        # change, or deleted outright - and re-reading a whole conversation to render
-        # one line is the wrong shape even when it is still there.
-        "from_message_text": _branch_cut_excerpt(text_by_id.get(message_id, "")),
-        "mode": mode,
-        "records_written": written.records_written,
-        "records_dropped": written.records_dropped,
-        "attachments_copied": written.attachments_copied,
-        "bytes_written": written.bytes_written,
-    }, seed
+    path = Path(str(row["transcript_path"])) if row.get("transcript_path") else None
+    listed = await _listed_points(path, backend, str(row.get("native_id") or ""), limit)
+    return json_response({**empty, **listed})
 
 
 async def branch_session(request: web.Request) -> web.Response:
-    """Fork a conversation into a new pane, leaving the source pane exactly as it was.
-
-    Three strategies, and they differ in who does the forking.
-
-    ``transcript_fork`` (Claude) is mux's own, and it can branch from a *point*. The
-    daemon reads the source conversation, writes a **new** conversation
-    file holding its records up to the chosen message, and resumes that in a sibling
-    pane. Nothing is typed into anybody's terminal, the source file is opened
-    read-only, and the source pane keeps its conversation, its identity and its run
-    untouched — so there is no fork to wait for, no release to race, and no reason to
-    refuse a pane that is mid-turn or has already exited. The new conversation is
-    genuinely new and gets its own history row; the fork is recorded as a ``branch``
-    lineage edge rather than inferred from a shared transcript.
-
-    ``cli_fork`` (Codex) uses ``codex fork`` to create a new conversation with its
-    own rollout. It can only fork from now and retains the readiness gate.
-
-    ``acp_fork`` (Antigravity) has the CLI's own protocol server copy the conversation
-    up to a chosen turn (`agy_fork.py`). From here it is a ``transcript_fork``: the new
-    conversation exists before the pane does, and the source pane is not involved.
-
-    All of them prove the sibling survived before handing it back (`spawn_probe.py`). A CLI
-    that refuses the conversation it was given exits *after* the response announcing
-    success, so an unverified branch reaches the operator as a grey pane and no
-    message.
-    """
-    resolved = _branch_source(request)
-    if isinstance(resolved, web.Response):
-        return resolved
-    session, conversation, project = resolved
-    manager: SessionManager = request.app[keys.SESSIONS]
-    record = session.record
-    strategy = branch_strategy(record.backend)
-    if strategy is None:
-        # Every remaining harness's resume appends to the *same* session file, so
-        # two live processes would interleave writes into one conversation. Refused
-        # outright rather than corrupted politely.
-        return json_response(
-            {
-                "error": ui_message("branch.8552cc9b79", value1=record.backend),
-                "code": "branch_unsupported",
-            },
-            422,
+    """Fork this pane's conversation into a new pane beside it (`session_branch.py`)."""
+    try:
+        source = _branch_source(request)
+        body = await request.json() if request.can_read_body else {}
+        outcome = await session_branch.branch(
+            source,
+            sessions=request.app[keys.SESSIONS],
+            automation_store=request.app.get(keys.AUTOMATION_STORE),
+            events=request.app.get(keys.EVENTS),
+            message_id=str(body.get("from_message_id") or ""),
+            mode=str(body.get("mode") or ""),
+            name=str(body.get("name") or ""),
         )
-    body = await request.json() if request.can_read_body else {}
-    if not branches_from_message(record.backend) and body.get("from_message_id"):
-        return json_response(
-            {
-                "error": ui_message("branch.88a4b393f2", value1=record.backend),
-                "code": "branch_point_unsupported",
-            },
-            422,
-        )
-    if strategy == "cli_fork" and (blocked := _branch_block_reason(session)):
-        code, why = blocked
-        log.info("branch refused for %s: %s (%s)", record.id, why, code)
-        return json_response(
-            {"error": ui_message("branch.7f684b0e2c", value1=why), "code": code}, 409
-        )
-    branch_cwd = record.run_cwd or record.cwd
-    started_at = time.monotonic()
-    events = request.app.get(keys.EVENTS)
-    fork: dict[str, Any] | None = None
-    seed_text: str | None = None
-    if branches_from_message(record.backend):
-        outcome = await _branch_at_point(request, session, conversation, body)
-        if isinstance(outcome, web.Response):
-            return outcome
-        fork, seed_text = outcome
-        spawn_identity = {"resume_native_id": fork["conversation_id"]}
-    else:
-        spawn_identity = {"fork_native_id": conversation}
-        log.info(
-            "branch started session=%s backend=%s conversation=%s cwd=%s strategy=%s",
-            record.id,
-            record.backend,
-            conversation,
-            branch_cwd,
-            strategy,
-        )
-    session_new, attempts, failure = await _spawn_branch_sibling(
-        manager,
-        record.id,
-        backend=record.backend,
-        name=body.get("name") or await _branch_pane_name(request.app, record),
-        cwd=branch_cwd,
-        project_id=record.project_id,
-        project_label=project.name,
-        **spawn_identity,
-    )
-    if session_new is None:
-        detail = failure.describe() if failure is not None else "no failure recorded"
-        log.error(
-            "branch of %s could not open the fork after %d attempts: %s",
-            conversation,
-            attempts,
-            detail,
-        )
-        return json_response(
-            {
-                "error": (
-                    f"the branch was created but would not open ({detail}); reopen it from History"
-                    if fork is not None
-                    else f"the branch could not be opened ({detail})"
-                ),
-                "code": "branch_sibling_failed",
-                "attempts": attempts,
-                "conversation_id": (fork or {}).get("conversation_id"),
-            },
-            503,
-        )
-    # A CLI fork starts with a placeholder until its own hook/discovery binds it.
-    # The parent is only an input to the command, never the sibling's identity.
-    branch_id = _branch_source_id(session_new)
-    await _record_branch_lineage(request, record, session_new, strategy, conversation, fork)
-    if events is not None:
-        events.emit_background(
-            "session_branched",
-            session_id=record.id,
-            backend=record.backend,
-            strategy=strategy,
-            original=conversation,
-            branch_id=branch_id,
-            sibling_id=session_new.record.id,
-            from_message_id=(fork or {}).get("from_message_id"),
-            mode=(fork or {}).get("mode"),
-            records_written=(fork or {}).get("records_written"),
-            attempts=attempts,
-            duration_ms=round((time.monotonic() - started_at) * 1000, 1),
-        )
-    log.info(
-        "branch completed session=%s original=%s branch=%s sibling=%s attempts=%d in %.1fs",
-        record.id,
-        conversation,
-        branch_id,
-        session_new.record.id,
-        attempts,
-        time.monotonic() - started_at,
-    )
+    except BranchRefused as refusal:
+        return json_response(refusal.payload(), refusal.status)
+    source_id = request.app[keys.SESSIONS].resolve(request.match_info["sid"]).record.id
+    sibling = outcome.session.record
+    project = source.project
     next_layout = attach_terminal(
         project.layout,
-        session_new.record.id,
-        target_id=body.get("target_session_id") or record.id,
+        sibling.id,
+        target_id=body.get("target_session_id") or source_id,
         direction=body.get("direction") or "after",
     )
     try:
         await request.app[keys.PROJECTS].update(
-            record.project_id, layout=next_layout, layout_revision=project.layout_revision
+            source.project_id, layout=next_layout, layout_revision=project.layout_revision
         )
     except Exception:
-        await manager.stop(session_new.record.id)
-        manager.sessions.pop(session_new.record.id, None)
+        manager: SessionManager = request.app[keys.SESSIONS]
+        await manager.stop(sibling.id)
+        manager.sessions.pop(sibling.id, None)
         raise
     return json_response(
         {
-            "session": session_new.record.snapshot(),
-            "source": record.id,
-            "strategy": strategy,
-            "fork": fork,
-            "seed_text": seed_text,
+            "session": sibling.snapshot(),
+            "source": source_id,
+            "strategy": outcome.strategy,
+            "fork": outcome.fork,
+            "seed_text": outcome.seed_text,
         },
         201,
     )
-
-
-async def _record_branch_lineage(
-    request: web.Request,
-    record: Any,
-    branched: Any,
-    strategy: str,
-    conversation: str,
-    fork: dict[str, Any] | None,
-) -> None:
-    """Record the branch edge, so the fork point survives the request that made it.
-
-    Written after the pane is proved up rather than before it: an edge to a
-    conversation that never opened would describe a branch nobody can visit. Failure
-    to record it is logged and swallowed — the branch itself is done, and losing the
-    edge degrades the tree view rather than the conversation.
-    """
-    store = request.app.get(keys.AUTOMATION_STORE)
-    if store is None:
-        return
-    parent = record.agent_run_id or record.id
-    child = branched.record.agent_run_id or branched.record.id
-    if parent == child:
-        return
-    try:
-        await store.add_lineage(
-            parent,
-            child,
-            "branch",
-            {
-                "backend": record.backend,
-                "strategy": strategy,
-                "source_conversation_id": conversation,
-                "branch_conversation_id": _branch_source_id(branched),
-                "from_message_id": (fork or {}).get("from_message_id"),
-                "from_message_role": (fork or {}).get("from_message_role"),
-                "from_message_text": (fork or {}).get("from_message_text"),
-                "mode": (fork or {}).get("mode"),
-                "cut_offset": (fork or {}).get("cut_offset"),
-            },
-        )
-    except Exception as exc:  # noqa: BLE001 - the branch succeeded; the edge is bookkeeping
-        log.warning("branch of %s could not record its lineage edge: %s", conversation, exc)
 
 
 ROUTES: tuple[web.RouteDef, ...] = (

@@ -17,13 +17,12 @@ from typing import Any, cast
 
 import pytest
 
-from swe_mux import acp_fork, agy_fork, session_resume
+from swe_mux import acp_fork, agy_fork, session_branch, session_resume
 from swe_mux import app_keys as keys
 from swe_mux.adapters import AgyAdapter
 from swe_mux.agy_fork import read_cut, transcript_file
 from swe_mux.cli_version import CliVersion
 from swe_mux.harness import branch_strategy, branches_from_message
-from swe_mux.routes import branch as branch_routes
 from swe_mux.routes.branch import branch_session, session_branch_points
 from swe_mux.transcript_fork import ForkRefused
 from swe_mux.transcript_view import conversation_cut_points, parse_transcript, resolve_cut_offset
@@ -188,7 +187,6 @@ def _refusals(path: Path) -> list[tuple[str, str | None]]:
 def test_the_registry_offers_agy_a_point_to_branch_from() -> None:
     assert branch_strategy("agy") == "acp_fork"
     assert branches_from_message("agy") is True
-    assert branches_from_message("codex") is False
 
 
 def test_a_cut_is_offered_only_where_a_turn_has_ended(tmp_path: Path) -> None:
@@ -420,7 +418,7 @@ class BranchRig:
 async def test_branching_a_busy_pane_opens_the_fork_and_hands_the_prompt_back(
     store: AgyStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(branch_routes, "BRANCH_SIBLING_SETTLE_SECONDS", 0.05)
+    monkeypatch.setattr(session_branch, "BRANCH_SIBLING_SETTLE_SECONDS", 0.05)
     rig = BranchRig(store, tmp_path)
     listed = json.loads(
         cast(Any, await session_branch_points(cast(Any, rig.request({})))).body

@@ -14,7 +14,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from swe_mux import acp_fork
+from swe_mux import fork_rpc
 from swe_mux.acp_fork import request_fork
 from swe_mux.transcript_fork import ForkRefused
 
@@ -138,7 +138,7 @@ def test_a_server_that_never_answers_is_given_up_on_and_ended(tmp_path: Path) ->
 def test_a_server_that_ignores_end_of_input_is_ended(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(acp_fork, "EXIT_GRACE_SECONDS", 0.5)
+    monkeypatch.setattr(fork_rpc, "EXIT_GRACE_SECONDS", 0.5)
     server = Server(tmp_path, "ignores-eof")
     started = time.monotonic()
 

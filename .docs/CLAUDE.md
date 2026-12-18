@@ -499,6 +499,13 @@
   The rule it exists to enforce: the index runs the projections in `transcript_view.py` over
   compact records rather than reimplementing them, so a full read and the index cannot disagree;
   `tests/test_conversation_index.py` compares the two, and a projection change must keep it green.
+- Changing how a conversation is branched or forked, for a person, an agent or a schedule:
+  `design/features/sessions.md` (Branch), `design/features/backends.md`,
+  `design/features/transcript-branches.md`, `design/interfaces.md`,
+  `technical/backend/packages/pty-and-sessions.md`, and for an agent's branch or resume
+  `design/features/mux-mcp.md` ("Branching and resuming").
+  There is one branch implementation, `session_branch.py`, and the source conversation is only
+  ever read.
 - Changing how a transcript is linearized - which records count as the conversation, what a
   retry or `/rewind` leaves behind, or anything reading `parentUuid`:
   `design/features/transcript-branches.md`, `design/features/history.md`,

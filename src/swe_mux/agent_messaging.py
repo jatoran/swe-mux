@@ -1105,8 +1105,12 @@ class AgentMessagingService:
         pane: str = "",
         watch: bool = False,
         watch_timeout_minutes: Any = None,
+        source: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         """Write an inert spawn request for review in the Fleet Queue.
+
+        ``source`` makes it a request to continue a conversation instead of starting
+        one: which, whether to branch or resume it, and where a branch is cut.
 
         Starts nothing, reserves nothing, and costs nothing. The human approves
         it (from the desktop or the phone) and *that* act spawns the session
@@ -1170,9 +1174,12 @@ class AgentMessagingService:
             if cross_project
             else ""
         )
+        continues = dict(source or {})
+        asked = {"branch": "Branch", "resume": "Resume"}.get(continues.get("action", ""), "Spawn")
         body = (
-            f"Spawn request from {getattr(record, 'name', record.id)}{origin}"
+            f"{asked} request from {getattr(record, 'name', record.id)}{origin}"
             f"{f' - {label}' if label else ''}"
+            f"{f' of {continues["source_name"]}' if continues.get('source_name') else ''}"
             f"{f' on {resolved_model}' if resolved_model else ''}: {summary}"
         )
         request = {
@@ -1191,6 +1198,7 @@ class AgentMessagingService:
             "from_run_id": str(getattr(record, "agent_run_id", "") or ""),
             "project_id": project_id,
             "status": "pending",
+            **{key: value for key, value in continues.items() if value},
             # The two deferred halves of the request, honoured at approval time:
             # a placement hint the approving spawn stamps on the session, and a
             # settle watch armed for the requester - only if its conversation
@@ -1267,6 +1275,11 @@ class AgentMessagingService:
                     "model": str(payload.get("model") or ""),
                     "name": str(payload.get("name") or ""),
                     "reason": str(payload.get("reason") or ""),
+                    # "branch" or "resume" for a request to continue a conversation,
+                    # and which one; a plain spawn has neither.
+                    "action": str(payload.get("action") or "spawn"),
+                    "source_run_id": str(payload.get("source_run_id") or ""),
+                    "source_name": str(payload.get("source_name") or ""),
                     "from_session": str(payload.get("from_session") or ""),
                     "from_name": str(payload.get("from_name") or ""),
                     "from_run_id": str(payload.get("from_run_id") or ""),

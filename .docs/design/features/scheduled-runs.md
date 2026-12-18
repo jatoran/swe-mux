@@ -136,7 +136,7 @@ Each option states its own cost in the editor, because the cost is the whole con
 |---|---|---|
 | `run` | The pinned conversation, exactly as it stands | Nothing drifts. The one-off. |
 | `latest_of_session` | Wherever that work has got to | Continues the last run, and accumulates. Carries a ceiling. |
-| `fork_point` | A fresh fork of a pinned message, resumed | Every run starts from identical context. Claude and Antigravity. |
+| `fork_point` | A fresh fork of a pinned message, resumed | Every run starts from identical context. Claude, Codex and Antigravity. |
 
 - **`latest_of_session`** is resolved at fire time by `session_resume.resolve_latest_run`, which follows exactly two kinds of continuation and no others: a **rollover** within one pane (`note_id` chains the runs, ordered by `agent_run_seq`) and a **resume** lineage edge into a new pane.
   A `branch`, `review`, or `handoff` edge is different work reading or forking this conversation, and following one would point an unattended schedule at something its author never chose.

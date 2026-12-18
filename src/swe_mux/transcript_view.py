@@ -1830,6 +1830,84 @@ def _agy_open_turns(events: list[dict[str, Any]]) -> dict[int, int]:
     return by_offset
 
 
+def _codex_open_turns(events: list[dict[str, Any]]) -> dict[int, int]:
+    """Where a Codex turn is still unfinished: 1 inside it, 0 once it is over.
+
+    Codex forks through a whole turn (`codex_fork.py`), so a cut is offered only after
+    the last thing said in a turn that is over. A turn is over when it reports its end or
+    another follows it, which is how an interrupted one reads here. The turns are the ones
+    `_mark_codex_turns` stamped; a rollout old enough to name none has no turn a fork can
+    be asked to end at, so every cut in it is refused.
+    """
+    by_offset: dict[int, int] = {}
+    response_messages = any(
+        event.get("type") == "response_item"
+        and (event.get("payload") or {}).get("type") == "message"
+        for event in events
+    )
+    following: object = None
+    over = False
+    more_to_say = False
+    for event in reversed(events):
+        end = event.get(_SOURCE_END_KEY)
+        # Only a native turn record carries the id Codex knows a turn by, and it is the
+        # only thing that stamps completion.
+        turn = event.get(_TURN_ID_KEY) if _TURN_COMPLETE_KEY in event else None
+        if event.get(_ABANDONED_KEY) or turn is None:
+            if end is not None:
+                by_offset[int(end)] = 1
+            continue
+        if turn != following:
+            over = following is not None or bool(event.get(_TURN_COMPLETE_KEY))
+            following, more_to_say = turn, False
+        # Interrupting a turn ends it without completing it.
+        over = over or (event.get("payload") or {}).get("type") == "turn_aborted"
+        if end is not None:
+            by_offset[int(end)] = int(more_to_say or not over)
+        more_to_say = more_to_say or _codex_says_something(event, response_messages)
+    return by_offset
+
+
+def _codex_says_something(event: dict[str, Any], response_messages: bool) -> bool:
+    """Whether a record is part of the visible conversation.
+
+    Codex writes a reply twice, as a `response_item` and as an `event_msg`. Counting both
+    would hide the cut after the first behind the second, so the copy the reader ignores
+    is ignored here too. A prompt counts by its `event_msg`, because the context Codex
+    injects into a turn is written as a user `response_item` as well.
+    """
+    payload = event.get("payload") or {}
+    kind = payload.get("type")
+    if event.get("type") == "response_item":
+        return kind == "message" and payload.get("role") == "assistant"
+    return kind == "user_message" or (kind == "agent_message" and not response_messages)
+
+
+def _claude_latest_cut(
+    events: list[dict[str, Any]], open_calls: dict[int, int]
+) -> int | None:
+    """The end of the newest Claude record a fork can be cut after, or None.
+
+    A cut named by a message stops at that message, and an agent that has been working for
+    a while may have said nothing since thirty tool calls ago. Cutting at the newest
+    record whose calls are all answered keeps their results, which is what a branch made
+    "from now" is for. Only a prompt, a reply or a tool result qualifies, so a fork still
+    never ends on a housekeeping record.
+    """
+    for event in reversed(events):
+        end = event.get(_SOURCE_END_KEY)
+        if (
+            end is not None
+            and event.get("type") in {"user", "assistant"}
+            and event.get("message")
+            and not event.get("isSidechain")
+            and not event.get(_ABANDONED_KEY)
+            and open_calls.get(int(end), 1) == 0
+        ):
+            return int(end)
+    return None
+
+
 # Per dialect, because "what leaves a tool call unanswered" is the provider's rule
 # and not a shape shared across harnesses. A dialect absent here is a dialect mux
 # cannot yet fork: `conversation_cut_points` returns `None` rather than assuming
@@ -1837,10 +1915,34 @@ def _agy_open_turns(events: list[dict[str, Any]]) -> dict[int, int]:
 _OPEN_TOOL_SCANNERS: dict[str, Callable[[list[dict[str, Any]]], dict[int, int]]] = {
     "claude": _claude_open_tool_calls,
     "agy": _agy_open_turns,
+    "codex": _codex_open_turns,
 }
 
 # What a non-zero count means, for a dialect where it is not an unanswered call.
-_OPEN_REASONS: dict[str, str] = {"agy": "turn_unfinished"}
+_OPEN_REASONS: dict[str, str] = {"agy": "turn_unfinished", "codex": "turn_unfinished"}
+
+# Dialects whose newest cut may fall after a record rather than after a message. The
+# others fork whole turns, so their newest cut is their newest eligible message.
+_LATEST_CUTS: dict[str, Callable[[list[dict[str, Any]], dict[int, int]], int | None]] = {
+    "claude": _claude_latest_cut,
+}
+
+
+def latest_cut(reading: Any) -> tuple[int, CutPoint | None] | None:
+    """The newest place this conversation can be forked, and the message before it.
+
+    For "branch it as it stands", where no message is named. None when nothing in the
+    conversation can be cut yet, which is a first turn still running.
+    """
+    points = cut_points_from(reading, limit=CONVERSATION_MAX_LIMIT)
+    if not points:
+        return None
+    eligible = [point for point in points if not point.refusal]
+    offset = reading.latest_cut
+    if offset is None:
+        return (eligible[-1].source_end, eligible[-1]) if eligible else None
+    said = [point for point in points if point.source_end <= offset]
+    return offset, said[-1] if said else None
 
 
 def conversation_view_cached(

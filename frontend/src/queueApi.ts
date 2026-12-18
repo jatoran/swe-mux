@@ -200,6 +200,13 @@ export interface SpawnRequestRow {
   model?: string
   name: string
   reason: string
+  /**
+   * `branch` or `resume` for a request to continue a conversation rather than start
+   * one, and which conversation. Absent from a daemon older than agent branches.
+   */
+  action?: string
+  source_run_id?: string
+  source_name?: string
   from_session: string
   from_name: string
   from_run_id: string

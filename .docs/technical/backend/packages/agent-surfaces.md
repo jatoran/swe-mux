@@ -23,7 +23,7 @@ Reads:
   Declared a read because it addresses nobody and actuates nothing; the bounds and the fire rules live in `session_watch.py`.
 - `worktree_context`, the read-only projection of the targetless land resolver.
 
-Writes, all thin callers into services that hold the authority: `notify`, `revoke_message`, `request_spawn`, `run_action`, `interrupt`, `end_session`, `use_worktree`, and the two land-queue callers.
+Writes, all thin callers into services that hold the authority: `notify`, `revoke_message`, `request_spawn`, `request_resume`, `run_action`, `interrupt`, `end_session`, `use_worktree`, and the two land-queue callers.
 `use_worktree` calls `agent_worktree_context.py`, which validates and records one run-bound linked worktree for a Codex-style session whose host cwd remains on trunk.
 `request_land` and `request_verify` accept no checkout argument and share one resolver: live linked-worktree cwd first, validated selection only from primary cwd second.
 Two tools rather than one flagged tool, so the call that moves a trunk is never the default spelling of the call that moves nothing.
@@ -110,6 +110,7 @@ The `project` argument shared by the agent-facing read and write surfaces: own-P
 - The per-origin hourly budget and the reciprocal-cycle guard.
 - Idempotency by `correlation_id`.
 - Drafting an inert `control_request` under the `draft` grant.
+- The same grant, budget and draft over a spawn, a branch and a resume; the last two are opened by `session_continuation.py`.
 - Scheduling a self-end with `await_prompt=True` (`GracefulEndOp`), so the caller's own turn finishes before anything is typed into it.
 
 Every refusal is a typed `QueueError`.

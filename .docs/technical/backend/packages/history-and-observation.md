@@ -98,6 +98,7 @@ Harness conversation parsing and its projections, and normalized native tool nam
 - `native_tool_input` and `codex_call_input`: the one rule each for what a tool block's input is, shared by the projections and the index's read-back.
 - `conversation_cut_points` and `cut_points_from`: the byte span each displayed message occupies and how many tool calls a cut there would leave unanswered, per dialect and `None` where no rule is measured, counting only calls the live branch made.
   `resolve_cut_offset` turns a chosen message and side into that byte offset, and is shared by the interactive branch picker and a scheduled fork so the two cannot disagree about which cuts are legal.
+  `latest_cut` is the newest place a conversation can be forked, for a branch that names no message.
 - `final_exchange` and `final_reply_text`: the one definition of "the agent's latest reply", shared by the reader tab, the rail's copy, and read-aloud.
 
 **Not:** process state, transcript writes, tool results, telemetry, persistence, or redaction, since the reader is the machine's owner.
@@ -114,11 +115,12 @@ And a repair is **written down**, or the surface that noticed heals only itself 
 
 ### `conversation_fork.py`
 
-`fork_at(PointFork, adapter)`: the one place a fork at a chosen point is made, for the Branch route and for a scheduled fork.
-It dispatches on `branch_strategy`: `transcript_fork` mints an id and writes the file, `acp_fork` calls the adapter's `fork_conversation`.
-Both run on a worker thread and return the same `ForkOutcome`.
+`fork_at(PointFork, adapter)`: the one place a fork is made, for `session_branch.py` and for a scheduled fork.
+It dispatches on `branch_strategy`: `transcript_fork` mints an id and writes the file, `acp_fork` and `app_server_fork` call the adapter's `fork_conversation`.
+All run on a worker thread and return the same `ForkOutcome`.
+A cut of `None` is the conversation as it stands, and is refused for a harness that cannot copy one whole.
 
-**Not:** deciding where a cut is legal (`transcript_view.py`), forking from now (`cli_fork` is a spawn, `adapters/codex.py`), or opening the pane.
+**Not:** deciding where a cut is legal (`transcript_view.py`), the older `codex fork` (`cli_fork` is a spawn, `adapters/codex.py`), or opening the pane.
 
 ### `transcript_fork.py`
 

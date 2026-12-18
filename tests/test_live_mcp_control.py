@@ -17,6 +17,7 @@ fails loudly until it is covered.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -24,13 +25,24 @@ from pathlib import Path
 import psutil
 import pytest
 
-from swe_mux.harness import HARNESSES, live_control_harnesses
+from swe_mux.config import default_harness_args
+from swe_mux.harness import HARNESSES, branch_strategy, live_control_harnesses
 from swe_mux.mcp_contract import WRITE_TOOL_NAMES
 from tests.support.live_daemon import IsolatedDaemon, isolated_daemon
 
 RUN_MCP = os.environ.get("SWEMUX_RUN_LIVE_MCP_TESTS") == "1"
+#: A scratch folder the operator has already answered Claude's trust question for. Claude
+#: takes no such answer on its command line, and saving one per temporary folder would fill
+#: the operator's own settings with folders that no longer exist.
+TRUSTED_ROOT = os.environ.get("SWEMUX_LIVE_TRUSTED_ROOT", "")
 CONTROL_HARNESSES = list(live_control_harnesses())
 
+BRANCHABLE_HARNESSES = [name for name in CONTROL_HARNESSES if branch_strategy(name)]
+
+_THEN_STAY_BUSY = (
+    ' Then, in the same turn, run this exact shell command in the foreground and wait for it: '
+    'python -c "import time; time.sleep(90)"'
+)
 _IDLE_SEED = "Reply with the single word READY and then wait for further instructions."
 
 
@@ -65,6 +77,8 @@ def test_every_write_tool_is_covered_by_a_live_wire_test() -> None:
         # sender attribution, so they need no agents of their own.
         "revoke_message",
         "request_spawn",
+        # Driven by the continuation canary, on the branch that test has just made.
+        "request_resume",
         "interrupt",
         "end_session",
         # Driven by the land canary from a session whose host process remains on
@@ -300,6 +314,116 @@ async def test_request_spawn_granted_creates_then_ends(backend: str, tmp_path: P
         )
         assert not end_error, ended
         assert ended["status"] == "ended", ended
+
+
+def _trusting(backend: str, root: Path) -> dict[str, list[str]]:
+    """Launch arguments that make ``root`` a trusted folder for this run alone.
+
+    An agent in a new folder stops at its CLI's trust question and never reads its prompt.
+    Codex and Antigravity take the answer as an argument, which writes nothing to the
+    operator's own settings. Claude takes none, so it needs `TRUSTED_ROOT`.
+    """
+    key = os.path.normcase(str(root.resolve()))
+    arguments = default_harness_args()
+    if backend == "codex":
+        answer = f'projects={{ {json.dumps(key)} = {{ trust_level = "trusted" }} }}'
+        # The hooks it would ask about are the operator's own and the ones mux injects,
+        # whose command names this checkout rather than the app's.
+        arguments[backend] = ["-c", answer, "--dangerously-bypass-hook-trust"]
+    if backend == "agy":
+        answer = json.dumps({"trustedWorkspaces": [str(root.resolve())]})
+        arguments[backend] = ["--settings", answer]
+    return arguments
+
+
+async def _said(daemon: IsolatedDaemon, token: str, sid: str, role: str) -> list[str]:
+    page, is_error = await daemon.call_tool(
+        token, "read_transcript", {"session_id": sid, "max_messages": 40}
+    )
+    return [] if is_error else [m["text"] for m in page["messages"] if m["role"] == role]
+
+
+async def _until_said(
+    daemon: IsolatedDaemon, token: str, sid: str, role: str, words: str, *, seconds: float
+) -> list[str]:
+    """Wait for ``role`` to say ``words``, and return everything it has said."""
+    heard: list[str] = []
+    deadline = asyncio.get_running_loop().time() + seconds
+    while asyncio.get_running_loop().time() < deadline:
+        heard = await _said(daemon, token, sid, role)
+        if any(words in text for text in heard):
+            return heard
+        await asyncio.sleep(0.5)
+    snapshot = await daemon.session(sid)
+    pytest.fail(f"{role} of {sid} never said {words!r}; state={snapshot and snapshot['state']}, "
+                f"heard={heard}")
+
+
+@pytest.mark.live_agent
+@pytest.mark.live_mcp
+@pytest.mark.skipif(not RUN_MCP, reason="set SWEMUX_RUN_LIVE_MCP_TESTS=1")
+@pytest.mark.parametrize("backend", BRANCHABLE_HARNESSES)
+async def test_an_agent_branches_itself_and_the_branch_is_resumed(
+    backend: str, tmp_path: Path
+) -> None:
+    """The copy remembers what only the original was told, and can be reopened later.
+
+    What no fake can answer: that the CLI opens the copy of a conversation whose turn is
+    still running, runs the prompt it was started on, and recalls the context. An agent
+    asking for its own branch is always mid-turn, so the caller is left inside a command.
+    Antigravity can only be branched before the prompt it is working on, and is therefore
+    branched after its first turn instead.
+    """
+    root = tmp_path / "repo"
+    if backend == "claude":
+        if not TRUSTED_ROOT:
+            pytest.skip("set SWEMUX_LIVE_TRUSTED_ROOT to a scratch folder Claude trusts")
+        root = Path(TRUSTED_ROOT)
+    trusted = _trusting(backend, root)
+    async with isolated_daemon(tmp_path, root=root, harness_args=trusted) as daemon:
+        project_id = await daemon.register_project()
+        caller_sid, _pid, token = await _spawn_agent(
+            daemon, project_id, backend, "caller",
+            "The code word is PERSIMMON. Reply with the single word READY."
+            + ("" if backend == "agy" else _THEN_STAY_BUSY),
+        )
+        await _until_said(daemon, token, caller_sid, "assistant", "READY", seconds=60)
+        if backend != "agy":
+            # Long enough for the command to have been asked for, and far from its end.
+            await asyncio.sleep(4)
+            caller = await daemon.session(caller_sid)
+            assert caller is not None and caller["state"] in {"working", "awaiting"}, caller
+        sent, is_error = await daemon.call_tool(
+            token,
+            "request_spawn",
+            {"prompt": "Reply with only the code word you were told earlier, in lower case.",
+             "branch_from": "self", "name": "branch", "reason": "wire canary"},
+        )
+        assert not is_error, sent
+        assert sent["status"] == "spawned", sent
+        assert sent["continues"]["kind"] == "branch", sent
+        branch_sid = str(sent["session_id"])
+        assert branch_sid != caller_sid
+        await _until_said(daemon, token, branch_sid, "assistant", "persimmon", seconds=120)
+        # The original was never spoken to.
+        assert not any(
+            "lower case" in text for text in await _said(daemon, token, caller_sid, "user")
+        )
+
+        seen, _ = await daemon.call_tool(token, "get_session", {"session_id": branch_sid})
+        run_id = str(seen["agent_run_id"])
+        ended, is_error = await daemon.call_tool(token, "end_session", {"target": branch_sid})
+        assert not is_error, ended
+        resumed, is_error = await daemon.call_tool(
+            token, "request_resume", {"target": run_id, "prompt": "Reply with the word RESUMED."}
+        )
+        assert not is_error, resumed
+        assert resumed["status"] == "spawned", resumed
+        assert resumed["message"]["state"] == "armed", resumed
+        # The conversation it reopened is the branch's own, with everything in it.
+        await _until_said(
+            daemon, token, str(resumed["session_id"]), "assistant", "persimmon", seconds=60
+        )
 
 
 @pytest.mark.live_agent

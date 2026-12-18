@@ -219,6 +219,7 @@ from .session import (
 from .session_attachments import (
     MAX_ATTACHMENT_BYTES,
 )
+from .session_continuation import SessionContinuations
 from .session_control import AGENT_SPAWN_SETTLE_SECONDS, SessionControlService
 from .session_media import cleanup_expired_preview_shots, cleanup_expired_session_media
 from .session_recovery import SessionRecoveryStore
@@ -2187,6 +2188,18 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         await discard_pane(manager, session)
         return failure.describe()
 
+    # Branching and resuming a conversation because an agent asked. One object for the
+    # granted path and for a person approving a draft, so both open the same thing.
+    continuations = SessionContinuations(
+        sessions=sessions,
+        projects=projects,
+        history=history,
+        automation_store=automation_store,
+        events=events,
+        enqueue=prompt_queue.enqueue,
+    )
+    publish(app, {keys.CONTINUATIONS: continuations})
+
     # Phase 7.6 session control. Every bound lives here in the daemon operation;
     # the MCP tools are thin callers. The interrupt and graceful-end operations
     # are the shared daemon ops the browser and CLI would call too, bound to this
@@ -2215,6 +2228,8 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         # operator watching a pane appear sees it die, an agent does not.
         settle_op=lambda session: _settled_spawn_failure(sessions, session),
         draft_spawn=agent_messaging.request_spawn,
+        continuations=continuations,
+        message_op=agent_messaging.notify,
         append_observation=append_observation,
         read_observations=read_observations,
     )
