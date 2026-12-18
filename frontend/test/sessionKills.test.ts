@@ -5,8 +5,11 @@ import {
   killRemovedTheSession, killedSessionIds, nextActiveAfterKill, type KillTombstones,
 } from '../src/sessionKills.ts'
 import {
-  openTab, removeLeaf, splitTerminal, terminalLeaf, visibleTerminalIds, type PaneLayout,
+  activateContainingStack, openTab, removeLeaf, splitTerminal, terminalLeaf, visibleTerminalIds, type PaneLayout,
 } from '../src/layout.ts'
+import {
+  forgetFocusedSession, recentFocusedSessions, recordFocusedSession, type SessionFocusHistory,
+} from '../src/sessionFocusHistory.ts'
 import type { Session } from '../src/types.ts'
 
 const session = (id: string, extra: Partial<Session> = {}) => ({
@@ -127,21 +130,21 @@ test('focus follows the previously focused session, not the first one in the lay
   assert.equal(next, 's2')
 })
 
-test('the vacated pane wins over a more recent session elsewhere', () => {
+test('the previous session wins even when it is in another pane', () => {
   // s2 and s3 are tabs of one stack; s1 is its own pane and was focused more recently
-  // than s2. Closing s3 settles inside the split it was in rather than jumping across.
+  // than s2. Closing s3 goes back to s1, because that is where the operator was. The pane
+  // s3 left shows s2, which `removeLeaf` decides.
   const layout = splitTerminal(stacked('s2', 's3'), 's2', 's1', 'horizontal')
   const next = nextActiveAfterKill({
     layout: afterKilling(layout, 's3'),
     sessions: [session('s1'), session('s2'), session('s3')],
     killedId: 's3', projectId: 'p1', activeId: 's3',
     recent: ['s3', 's1', 's2'],
-    paneIds: ['s2', 's3'],
   })
-  assert.equal(next, 's2')
+  assert.equal(next, 's1')
 })
 
-test('a recently focused session that has since died is skipped', () => {
+test('a previous session that has since ended is still returned to while its tab is open', () => {
   const layout = splitTerminal(splitTerminal(stacked('s1'), 's1', 's2', 'horizontal'), 's2', 's3', 'horizontal')
   const next = nextActiveAfterKill({
     layout: afterKilling(layout, 's3'),
@@ -149,7 +152,43 @@ test('a recently focused session that has since died is skipped', () => {
     killedId: 's3', projectId: 'p1', activeId: 's3',
     recent: ['s3', 's2', 's1'],
   })
-  assert.equal(next, 's1')
+  assert.equal(next, 's2')
+})
+
+test('a previous session that no longer exists is skipped for the one before it', () => {
+  const next = nextActiveAfterKill({
+    layout: afterKilling(stacked('s1', 's2', 's3'), 's3'),
+    sessions: [session('s1'), session('s2'), session('s3')],
+    killedId: 's3', projectId: 'p1', activeId: 's3',
+    recent: ['s3', 'closed-earlier', 's2', 's1'],
+  })
+  assert.equal(next, 's2')
+})
+
+test('closing tabs one after another walks back through where the operator was', () => {
+  const ids = Array.from({ length: 12 }, (_item, index) => `s${index + 1}`)
+  // Visited in an order that is neither the layout's nor its reverse.
+  const visited = ['s1', 's7', 's3', 's12', 's5', 's9', 's2', 's11', 's4', 's8', 's6', 's10']
+  let history: SessionFocusHistory = {}
+  for (const id of visited) history = recordFocusedSession(history, 'p1', id)
+  let layout = activateContainingStack(stacked(...ids), 's10')
+  let open = ids.map(id => session(id))
+  let active: string | null = 's10'
+  const landed: string[] = []
+  while (active && open.length > 1) {
+    const closing: string = active
+    const recent = recentFocusedSessions(history, 'p1')
+    layout = removeLeaf(layout, 'terminal', closing, recent)
+    active = nextActiveAfterKill({
+      layout, sessions: open, killedId: closing, projectId: 'p1', activeId: closing, recent,
+    })
+    // The pane shows the session focus went to, with nothing left to reconcile.
+    assert.deepEqual(visibleTerminalIds(layout), [active])
+    history = forgetFocusedSession(history, closing)
+    open = open.filter(item => item.id !== closing)
+    landed.push(active as string)
+  }
+  assert.deepEqual(landed, [...visited].reverse().slice(1))
 })
 
 test('what is on screen outranks a recent session that has left the layout', () => {

@@ -16,8 +16,8 @@ Index: `../packages.md`.
   It rejects stale same-generation revisions while preserving enriched title and readiness fields across raw PTY updates.
 - `sessionKills.ts` owns optimistic removal: tombstones, TTL, `nextActiveAfterKill`, and
   `clearableEndedSessions` (which ended rows a Project-wide sweep takes).
-- `sessionFocusHistory.ts` owns the bounded per-Project most-recently-focused stack that session choice consults.
-  It is fed from the settled active session rather than from `setActiveId`'s many call sites, and is held in memory because it answers "where was I just now" (`../workspace-state.md`).
+- `sessionFocusHistory.ts` owns the bounded per-Project most-recently-focused list that every close consults, stored per device so a reload does not empty it.
+  It is fed from the settled active session rather than from `setActiveId`'s many call sites (`../workspace-state.md`, "Where focus lands").
 
 ## Session links
 
@@ -127,6 +127,7 @@ One cycle reads five independent daemon registries - sessions, Projects, preview
 - **Replayed events are not re-applied one by one.** A resumed events socket queues one fleet read on open, which supersedes every replayed row event at once and also covers the transient ones (`delivery_readiness_changed`) that are never replayed at all.
   Before this, resuming relied on the replayed events themselves to trigger the refresh.
 - `fleetLayouts.ts` is the pure half: given one snapshot it returns the layouts to store, the joins to persist quietly, and the pruned join-refusal record.
+  It prunes a closing session out of a layout that still shows it, so it takes the focus history and lands where the close did.
   The join rules live there - a Project mid-launch is withheld, a session this device already has a pending leaf for is not joined twice, ended sessions keep a leaf but are never given one.
 
 ## Command registry

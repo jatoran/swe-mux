@@ -210,8 +210,13 @@ PaneLeaf = terminal | note | preview | history | queue
   tab menu for resources — which is also where the kill confirmation already lives.
 - Tab menus do not activate their target. Desktop right-click and mobile long-press leave the
   pane-active tab, focused view, and active terminal unchanged; only an ordinary click/tap
-  activates. Closing a background tab through its menu preserves the current selection, while
-  closing the selected mobile tab chooses the adjacent rail tab as the fallback.
+  activates. Closing a background tab through its menu preserves the current selection.
+- Closing the focused session returns to the session focused before it in that Project, on every
+  device, wherever its tab sits and whether or not it has ended since, as long as the tab is
+  still open. The history behind that is per device and survives a reload. A pane whose showing
+  tab closes shows the last session focused there, else the neighbouring tab
+  (`../../technical/frontend/workspace-state.md`, "Where focus lands"). Closing the selected
+  mobile tab of a note, file or preview chooses the adjacent rail tab.
 
 ## Pointer drag contract
 

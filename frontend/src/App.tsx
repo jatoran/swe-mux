@@ -163,7 +163,8 @@ import {
   killRemovedTheSession, nextActiveAfterKill, type KillTombstones,
 } from './sessionKills'
 import {
-  forgetFocusedSession, recentFocusedSessions, recordFocusedSession, type SessionFocusHistory,
+  SESSION_FOCUS_HISTORY_KEY, forgetFocusedSession, parseSessionFocusHistory, recentFocusedSessions,
+  recordFocusedSession, replaceFocusedSession, type SessionFocusHistory,
 } from './sessionFocusHistory'
 import {
   recordJoinFailure,
@@ -298,7 +299,7 @@ import {
   sessionStandingMark, type ContextGauge,
 } from './sessionRowFields'
 import {
-  browserUuid, emptyLayout, leaves, noteResourceId, paneStack, parseLayout, parseNoteResourceId, resourceLeaf, worktreeFileResourceId,
+  browserUuid, emptyLayout, landingTerminal, leaves, noteResourceId, paneStack, parseLayout, parseNoteResourceId, resourceLeaf, worktreeFileResourceId,
   removeLeaf, replaceTerminal, resizeTargetFor, setSplitRatio, swapPanes,
   activateContainingStack, activateStackChild, addLeafToStack, changeMapLeafId, changeMapLeafSessionId, dissolveStack, groupTerminalsInStack, moveLeafToSplit, moveLeafToStack, moveTerminalBeside, openAnchorId, openTab, paneNeighborIds, paneStacks, queueLeafId, queueLeafSessionId, reorderStack, resolveLayout, spawnAnchorId, splitTerminal, splitView, stackForView, stackTerminal, terminalIds, terminalLeaf, visibleTerminalIds, type PaneLayout,
   type PaneDirection, type PaneLeaf, type PaneLeafKind, type PaneNode, type SplitDirection,
@@ -1756,6 +1757,17 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   const lastEventSeq = useRef(0)
   const requestedView = useRef(parseViewPreference(location.search))
   const focusMemory = useRef(parseFocusMemory(localStorage.getItem('mux.focus.v1')))
+  // Which sessions were focused before this one, per Project: what a close returns to
+  // (`sessionFocusHistory.ts`). A ref rather than state because nothing renders from it;
+  // it is read when a view leaves a layout. Stored on every change, so a reload - which a
+  // redeploy causes several times a day - does not forget where the operator was.
+  const sessionFocusHistory=useRef<SessionFocusHistory>(parseSessionFocusHistory(localStorage.getItem(SESSION_FOCUS_HISTORY_KEY)))
+  const keepFocusHistory=(next:SessionFocusHistory)=>{
+    if(next===sessionFocusHistory.current)return
+    sessionFocusHistory.current=next
+    localStorage.setItem(SESSION_FOCUS_HISTORY_KEY,JSON.stringify(next))
+  }
+  const recentFocus=(id:string)=>recentFocusedSessions(sessionFocusHistory.current,id)
   const [focusHydrated,setFocusHydrated]=useState(false)
   sessionsRef.current=sessions
   projectsRef.current=projects
@@ -1920,6 +1932,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
         pendingSpawns: pendingSpawns.current,
         joinAttempts: joinAttempts.current,
         joinAnchor: joinAnchor.current,
+        recentFocus,
         hasPendingLayoutWrite: layoutWriter.hasPendingWrite,
         isEnded: isEndedSession,
       })
@@ -2007,6 +2020,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       layoutValues.current[targetProjectId]=next
       setLayoutMap(layouts=>({...layouts,[targetProjectId]:next}))
       void layoutWriter.write(targetProjectId,next,{quiet:true})
+      keepFocusHistory(replaceFocusedSession(sessionFocusHistory.current,detail.old_session_id,detail.session.id))
       setProjectId(targetProjectId);setActiveId(detail.session.id);setFocusedViewId(detail.session.id);setSidebarOpen(false)
     }
     window.addEventListener('mux:plugin-pane-opened',opened)
@@ -3366,7 +3380,11 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       hasRoot:!!activeLayout.root,
       holdsRequested:!!pendingFocusId.current&&!!stackForView(activeLayout,pendingFocusId.current),
       holdsFocused:!!focusedViewId&&!!stackForView(activeLayout,focusedViewId),
-      firstPaneActive:paneStacks(activeLayout)[0]?.active_child_id||null,
+      // The session still on screen that was active under the view that left, before the
+      // first pane: closing a preview should not move focus across a split.
+      fallback:activeId&&visibleTerminalIds(activeLayout).includes(activeId)
+        ?activeId
+        :paneStacks(activeLayout)[0]?.active_child_id||null,
     })
     if(!keepRequest)pendingFocusId.current=null
     if(focus!==focusedViewId)setFocusedViewId(focus)
@@ -3425,15 +3443,14 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   // Observed from the *settled* active session for the same reason the navigation rung
   // below is: `setActiveId` has a couple of dozen call sites - spawn, resume, branch,
   // a tab click, a closing pane handing focus on - and recording at each of them would
-  // rot the first time a new flow forgot to. A ref rather than state because nothing
-  // renders from it; it is only ever read at close time.
-  const sessionFocusHistory=useRef<SessionFocusHistory>({})
+  // rot the first time a new flow forgot to.
   useEffect(()=>{
     if(!focusHydrated||!activeId||!projectId)return
     // Only a session that is really there: an id still settling, or one already
-    // tombstoned by a kill, would otherwise be handed back as "where you were".
-    if(!sessions.some(item=>item.id===activeId&&item.project_id===projectId&&!isEndedSession(item)))return
-    sessionFocusHistory.current=recordFocusedSession(sessionFocusHistory.current,projectId,activeId)
+    // tombstoned by a kill, would otherwise be handed back as "where you were". An ended
+    // one counts, because its pane is still open and may be what is being read.
+    if(!sessions.some(item=>item.id===activeId&&item.project_id===projectId))return
+    keepFocusHistory(recordFocusedSession(sessionFocusHistory.current,projectId,activeId))
   },[focusHydrated,projectId,activeId,sessions])
 
   // Feed the navigation rung of back (`viewHistory.ts`).
@@ -3459,6 +3476,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     if (zoomedId && !leaves(activeLayout).some(leaf => leaf.id === zoomedId)) setZoomedId(null)
     const nextId = resolveActiveSession(
       sessions, projectId, activeId, visibleTerminalIds(activeLayout), terminalIds(activeLayout),
+      recentFocus(projectId),
     )
     if (nextId === activeId) return
     setActiveId(nextId)
@@ -3990,10 +4008,10 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     } catch (cause) {
       delete pendingSpawns.current[pendingId]
       setSessions(items=>items.filter(item=>item.id!==pendingId))
-      const failedLayout=removeLeaf(layoutValues.current[targetProject]||optimisticLayout,'terminal',pendingId)
+      const failedLayout=removeLeaf(layoutValues.current[targetProject]||optimisticLayout,'terminal',pendingId,recentFocus(targetProject))
       layoutValues.current[targetProject]=failedLayout
       setLayoutMap(current=>({...current,[targetProject]:failedLayout}))
-      const fallback=terminalIds(failedLayout)[0]||null
+      const fallback=landingTerminal(failedLayout,recentFocus(targetProject))
       setActiveId(current=>current===pendingId?fallback:current)
       setFocusedViewId(current=>current===pendingId?fallback:current)
       setError(cause instanceof Error ? cause.message : String(cause))
@@ -4149,10 +4167,10 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     const abandon=()=>{
       delete pendingSpawns.current[pendingId]
       setSessions(items=>items.filter(item=>item.id!==pendingId))
-      const failedLayout=removeLeaf(layoutValues.current[targetProject]||optimisticLayout,'terminal',pendingId)
+      const failedLayout=removeLeaf(layoutValues.current[targetProject]||optimisticLayout,'terminal',pendingId,recentFocus(targetProject))
       layoutValues.current[targetProject]=failedLayout
       setLayoutMap(current=>({...current,[targetProject]:failedLayout}))
-      const fallback=visibleTerminalIds(failedLayout)[0]||terminalIds(failedLayout)[0]||null
+      const fallback=landingTerminal(failedLayout,recentFocus(targetProject))
       setActiveId(current=>current===pendingId?fallback:current)
       setFocusedViewId(current=>current===pendingId?fallback:current)
     }
@@ -4196,6 +4214,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
           ...items.filter(item=>item.id!==pendingId&&item.id!==next.id),
           mergeSessionSnapshot(items.find(item=>item.id===next.id),next),
         ])
+        keepFocusHistory(replaceFocusedSession(sessionFocusHistory.current,pendingId,next.id))
         setActiveId(current=>current===pendingId?next.id:current)
         setFocusedViewId(current=>current===pendingId?next.id:current)
         // Swap the real id into the leaf the setup tab already owns. `replaceTerminal`
@@ -4702,20 +4721,15 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       layoutMap[session.project_id],
       projects.find(project => project.id === session.project_id)?.layout,
     )
-    let nextLayout = removeLeaf(currentLayout, 'terminal', session.id)
-    // Read from the layout *before* the leaf came out: a stack that held only this
-    // session no longer exists in `nextLayout`, and one that survives has already
-    // forgotten which of its tabs the kill was about.
-    const paneIds = stackForView(currentLayout, session.id)?.children.map(child => child.id) || []
+    const recent = recentFocus(session.project_id)
+    let nextLayout = removeLeaf(currentLayout, 'terminal', session.id, recent)
     const nextActiveId = nextActiveAfterKill({
       layout: nextLayout, sessions, killedId: session.id,
-      projectId: session.project_id, activeId,
-      recent: recentFocusedSessions(sessionFocusHistory.current, session.project_id),
-      paneIds,
+      projectId: session.project_id, activeId, recent,
     })
     // Dropped before the focus is handed on, so the recording effect below cannot see
     // the killed id at the head of the stack and re-offer it to the next close.
-    sessionFocusHistory.current = forgetFocusedSession(sessionFocusHistory.current, session.id)
+    keepFocusHistory(forgetFocusedSession(sessionFocusHistory.current, session.id))
     if (nextActiveId && terminalIds(nextLayout).includes(nextActiveId)) {
       nextLayout = activateContainingStack(nextLayout, nextActiveId)
     }
@@ -4745,7 +4759,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     // is a no-op, so this persists the current layout minus the session either way.
     if (removed) {
       const settled = layoutValues.current[session.project_id] ?? nextLayout
-      await updateLayout(session.project_id, removeLeaf(settled, 'terminal', session.id))
+      await updateLayout(session.project_id, removeLeaf(settled, 'terminal', session.id, recentFocus(session.project_id)))
     }
     await refresh()
   }
@@ -4772,27 +4786,22 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       layoutMap[targetProjectId],
       projects.find(project => project.id === targetProjectId)?.layout,
     )
+    const recent = recentFocus(targetProjectId)
     let nextLayout = currentLayout
-    for (const session of ended) nextLayout = removeLeaf(nextLayout, 'terminal', session.id)
+    for (const session of ended) nextLayout = removeLeaf(nextLayout, 'terminal', session.id, recent)
     // Focus only has to move when the sweep takes the session holding it, and one
     // `nextActiveAfterKill` answers for the whole batch rather than one call per
-    // session: it already refuses every exited or crashed id as a landing spot, and the
-    // layout it reads has all of their leaves out, so no member of the batch can be
-    // chosen as the successor to another.
+    // session: it only returns to a session whose tab is still open, and the layout it
+    // reads has every member's leaf out, so none of the batch can succeed another.
     const focusedOut = activeId && endedIds.has(activeId) ? activeId : null
-    const paneIds = focusedOut
-      ? stackForView(currentLayout, focusedOut)?.children.map(child => child.id) || []
-      : []
     const nextActiveId = focusedOut
       ? nextActiveAfterKill({
         layout: nextLayout, sessions, killedId: focusedOut,
-        projectId: targetProjectId, activeId,
-        recent: recentFocusedSessions(sessionFocusHistory.current, targetProjectId),
-        paneIds,
+        projectId: targetProjectId, activeId, recent,
       })
       : activeId
     for (const session of ended) {
-      sessionFocusHistory.current = forgetFocusedSession(sessionFocusHistory.current, session.id)
+      keepFocusHistory(forgetFocusedSession(sessionFocusHistory.current, session.id))
       pendingKills.current[session.id] = {
         sessionId: session.id, projectId: targetProjectId, startedAt: Date.now(),
       }
@@ -4828,7 +4837,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     // where it was rather than into a pane the layout no longer holds it in.
     if (removed.length > 0) {
       let settled = layoutValues.current[targetProjectId] ?? nextLayout
-      for (const session of removed) settled = removeLeaf(settled, 'terminal', session.id)
+      for (const session of removed) settled = removeLeaf(settled, 'terminal', session.id, recentFocus(targetProjectId))
       await updateLayout(targetProjectId, settled)
     }
     // One toast for the batch, naming the first failure. A sweep of nine that loses one
@@ -4862,6 +4871,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       setSessions(items => [...items.filter(item => item.id !== session.id && item.id !== next.id), next])
       delete startupOrigins.current[session.id]
       delete clientStartupTimingValues.current[session.id]
+      keepFocusHistory(replaceFocusedSession(sessionFocusHistory.current, session.id, next.id))
       setProjectId(session.project_id)
       if (activeId === session.id) setActiveId(next.id)
       if (focusedViewId === session.id) setFocusedViewId(next.id)
@@ -5067,7 +5077,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   const removeWorkspaceNote = async (targetProject:string,resourceId:string) => {
     if(focusedViewId===resourceId)setFocusedViewId(activeId)
     const current=resolveLayout(layoutMap[targetProject],projects.find(project=>project.id===targetProject)?.layout)
-    await updateLayout(targetProject,removeLeaf(current,'note',resourceId))
+    await updateLayout(targetProject,removeLeaf(current,'note',resourceId,recentFocus(targetProject)))
   }
 
   // Selecting a project (its row/rail button, not a specific resource) restores the
@@ -5434,10 +5444,10 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     const abandon = () => {
       delete pendingSpawns.current[pendingId]
       setSessions(items => items.filter(item => item.id !== pendingId))
-      const failedLayout = removeLeaf(layoutValues.current[targetProject] || optimisticLayout, 'terminal', pendingId)
+      const failedLayout = removeLeaf(layoutValues.current[targetProject] || optimisticLayout, 'terminal', pendingId, recentFocus(targetProject))
       layoutValues.current[targetProject] = failedLayout
       setLayoutMap(current => ({ ...current, [targetProject]: failedLayout }))
-      const fallback = visibleTerminalIds(failedLayout)[0] || terminalIds(failedLayout)[0] || null
+      const fallback = landingTerminal(failedLayout, recentFocus(targetProject))
       setActiveId(current => current === pendingId ? fallback : current)
       setFocusedViewId(current => current === pendingId ? fallback : current)
     }
@@ -5604,6 +5614,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       setSessions(items => [...items.filter(item => item.id !== session.id && item.id !== restarted.id), restarted])
       delete startupOrigins.current[session.id]
       delete clientStartupTimingValues.current[session.id]
+      keepFocusHistory(replaceFocusedSession(sessionFocusHistory.current, session.id, restarted.id))
       if (activeId === session.id) setActiveId(restarted.id)
       if (focusedViewId === session.id) setFocusedViewId(restarted.id)
       if (zoomedId === session.id) setZoomedId(restarted.id)
@@ -6877,7 +6888,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       if (!leaf) return
       const session = leaf.kind === 'terminal' ? sessions.find(item => item.id === leaf.id) : null
       if (session) { requestKill(session); return }
-      void updateLayout(projectId, removeLeaf(activeLayout, leaf.kind, leaf.id))
+      void updateLayout(projectId, removeLeaf(activeLayout, leaf.kind, leaf.id, recentFocus(projectId)))
     } },
     // Registered here since 2026-08-30. It had a button in the pane menu and an entry
     // in the bindable-command list, and no implementation anywhere - so the button did
@@ -7822,7 +7833,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
           if(terminal){if(session&&!session.pending)requestKill(session);return}
           if(child.kind==='note'){void removeWorkspaceNote(projectId,child.id);return}
           const latest=layoutValues.current[projectId]||activeLayout
-          void updateLayout(projectId,removeLeaf(latest,child.kind,child.id))
+          void updateLayout(projectId,removeLeaf(latest,child.kind,child.id,recentFocus(projectId)))
         }}>{confirming ? '✓' : '×'}</button>
       }
       return <section data-pane-stack-id={node.id} data-tutorial="workspace-pane" class={`pane-stack ${focusedPane?'focused-pane':''} ${paneDropClass}`} onPointerDown={event=>{if(event.button!==2)setFocusedViewId(activeChild.id)}}><OverflowRail className="stack-tabs" wrapperClassName="stack-tabs-rail" activeKey={activeChild.id} focusKey={focusedPane?activeChild.id:undefined} stripProps={{'data-tutorial':'tab-strip',role:'tablist',get 'aria-label'() { return t("App.312ef4636f") }}}>
@@ -7916,7 +7927,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       const preview = previews[node.id]
       if (!preview) return <section class="workspace-leaf-placeholder"><strong>{t("App.f0c3cf6828")}</strong><span>{node.id}</span></section>
       return <PreviewPane preview={preview} onClose={() => void (async () => {
-        await updateLayout(preview.project_id, removeLeaf(layoutMap[preview.project_id] || emptyLayout(), 'preview', preview.id))
+        await updateLayout(preview.project_id, removeLeaf(layoutMap[preview.project_id] || emptyLayout(), 'preview', preview.id, recentFocus(preview.project_id)))
       })()} />
     }
     if (node.kind !== 'terminal') {
@@ -8092,7 +8103,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       await api('DELETE',`/api/previews/${encodeURIComponent(preview.id)}`)
       setPreviews(current=>{const next={...current};delete next[preview.id];return next})
       const layout=layoutMap[preview.project_id]||emptyLayout()
-      if(stackForView(layout,preview.id))await updateLayout(preview.project_id,removeLeaf(layout,'preview',preview.id))
+      if(stackForView(layout,preview.id))await updateLayout(preview.project_id,removeLeaf(layout,'preview',preview.id,recentFocus(preview.project_id)))
     }catch(cause){setError(cause instanceof Error?cause.message:String(cause))}
   }
   /** Land a registered Preview in the app: the item itself, the Project layout it was
@@ -8206,14 +8217,14 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   }
   const closeMobileTab=(leaf:PaneLeaf,session?:Session)=>{
     if(leaf.kind==='terminal'){
-      if(!session||session.pending)return
-      if(confirmKillId===leaf.id)focusAfterMobileClose(leaf)
-      requestKill(session);return
+      // `killNow` returns to the session focused before this one, as it does on desktop.
+      if(session&&!session.pending)requestKill(session)
+      return
     }
     focusAfterMobileClose(leaf)
     if(leaf.kind==='note'){void removeWorkspaceNote(projectId,leaf.id);return}
     const current=layoutValues.current[projectId]||activeLayout
-    void updateLayout(projectId,removeLeaf(current,leaf.kind,leaf.id))
+    void updateLayout(projectId,removeLeaf(current,leaf.kind,leaf.id,recentFocus(projectId)))
   }
   // Land a mobile tab-strip reorder back on the real pane tree. The strip is a depth-first
   // flattening of every stack (see mobileWorkspace.ts), so a drop within one stack reorders
@@ -9340,7 +9351,7 @@ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.pre
         // there; route it through closeMobileTab to keep neighbour focus.
         if(target.source==='mobile'){closeMobileTab(target.leaf);return}
         const current=resolveLayout(layoutMap[target.projectId],projects.find(project=>project.id===target.projectId)?.layout)
-        void updateLayout(target.projectId,removeLeaf(current,target.leaf.kind,target.leaf.id))
+        void updateLayout(target.projectId,removeLeaf(current,target.leaf.kind,target.leaf.id,recentFocus(target.projectId)))
       }}>{t("App.50a3f95231")}</button>
     </div>}
 

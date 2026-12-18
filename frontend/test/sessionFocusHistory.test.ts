@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  SESSION_FOCUS_HISTORY_LIMIT, forgetFocusedSession, recentFocusedSessions, recordFocusedSession,
-  type SessionFocusHistory,
+  SESSION_FOCUS_HISTORY_LIMIT, forgetFocusedSession, parseSessionFocusHistory,
+  recentFocusedSessions, recordFocusedSession, replaceFocusedSession, type SessionFocusHistory,
 } from '../src/sessionFocusHistory.ts'
 
 test('the newest focus is at the head and appears exactly once', () => {
@@ -61,4 +61,26 @@ test('a killed session is forgotten everywhere, and an empty project is dropped'
 test('blank ids are refused rather than stored', () => {
   assert.deepEqual(recordFocusedSession({}, '', 's1'), {})
   assert.deepEqual(recordFocusedSession({}, 'p1', ''), {})
+})
+
+test('a history survives the round trip a reload makes', () => {
+  let history: SessionFocusHistory = {}
+  for (const id of ['s1', 's2', 's3']) history = recordFocusedSession(history, 'p1', id)
+  assert.deepEqual(parseSessionFocusHistory(JSON.stringify(history)), history)
+})
+
+test('stored text that is not a history reads as an empty one', () => {
+  for (const raw of [null, '', 'nope', '[]', '7', 'null']) assert.deepEqual(parseSessionFocusHistory(raw), {})
+  assert.deepEqual(
+    parseSessionFocusHistory('{"p1":["s1",7,"","s1","s2"],"p2":"s3","p3":[]}'),
+    { p1: ['s1', 's2'] })
+})
+
+test('a restarted session keeps its place under its new id', () => {
+  const history: SessionFocusHistory = { p1: ['s3', 's2', 's1'], p2: ['other'] }
+  const next = replaceFocusedSession(history, 's2', 's2b')
+  assert.deepEqual(next, { p1: ['s3', 's2b', 's1'], p2: ['other'] })
+  // Already focused under the new id, so it keeps the newer place and appears once.
+  assert.deepEqual(replaceFocusedSession({ p1: ['new', 's2', 'old'] }, 'old', 'new'), { p1: ['new', 's2'] })
+  assert.equal(replaceFocusedSession(history, 'never', 'x'), history)
 })

@@ -567,7 +567,7 @@ def test_workspace_tabs_have_inline_close_controls_with_terminal_confirmation() 
     assert source_contains(
         app, "if(child.kind==='note'){void removeWorkspaceNote(projectId,child.id);return}"
     )
-    assert source_contains(app, "removeLeaf(latest,child.kind,child.id)")
+    assert source_contains(app, "removeLeaf(latest,child.kind,child.id,recentFocus(projectId))")
     assert source_contains(app, "{confirming?'✓':'×'}</button>")
     assert source_contains(app, "terminal&&(!session||!!session.pending)")
     # The close control floats over the tab's right edge rather than holding a

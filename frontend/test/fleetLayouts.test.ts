@@ -24,6 +24,7 @@ const plan = (over: Partial<Parameters<typeof planFleetLayouts>[0]> = {}) => pla
   pendingSpawns: {},
   joinAttempts: {},
   joinAnchor: { projectId: '', viewId: null },
+  recentFocus: () => [],
   hasPendingLayoutWrite: () => false,
   isEnded,
   ...over,
@@ -256,4 +257,38 @@ test('each Project only ever joins its own sessions', () => {
   })
   assert.deepEqual(terminalIds(result.layouts.p1), ['term-a'])
   assert.deepEqual(terminalIds(result.layouts.p2), ['daemon-2'])
+})
+
+/** One pane of tabs as the daemon still holds it, `active` showing. */
+const tabs = (active: string, ...ids: string[]) => ({
+  version: 7,
+  root: {
+    type: 'stack', id: 'pane', active_child_id: active,
+    children: ids.map(id => ({ type: 'leaf', kind: 'terminal', id })),
+  },
+})
+
+test('a refresh while a close settles shows the session focus returned to, not the first tab', () => {
+  // The reported jump (2026-12-18). s9, then s10, then close s10: focus goes to s9, but the
+  // daemon's layout still names s10 until the DELETE settles, and a refresh in that window
+  // pruned it to the leftmost tab, which the close then persisted.
+  const ids = Array.from({ length: 10 }, (_item, index) => `s${index + 1}`)
+  const result = plan({
+    sessions: ids.filter(id => id !== 's10').map(id => session(id)),
+    projects: [project('p1', tabs('s10', ...ids))],
+    recentFocus: id => id === 'p1' ? ['s9', 's4'] : [],
+  })
+  assert.equal(stackForView(result.layouts.p1, 's9')?.active_child_id, 's9')
+})
+
+test('a preview that went away leaves its pane on the last session, not the first', () => {
+  const layout = tabs('s1', 's1', 's2', 's3')
+  layout.root.active_child_id = 'gone'
+  layout.root.children.push({ type: 'leaf', kind: 'preview', id: 'gone' })
+  const result = plan({
+    sessions: ['s1', 's2', 's3'].map(id => session(id)),
+    projects: [project('p1', layout)],
+    recentFocus: () => ['s2'],
+  })
+  assert.equal(stackForView(result.layouts.p1, 's2')?.active_child_id, 's2')
 })

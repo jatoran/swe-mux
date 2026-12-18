@@ -3,10 +3,10 @@ import test from 'node:test'
 import {
   activateContainingStack, emptyLayout, groupTerminalsInStack, insertLeafInStack, leaves, moveLeafToSplit,
   moveLeafToStack, moveTerminalBeside, noteResourceId, openTab, paneNeighborIds, paneStacks, parseLayout, parseNoteResourceId,
-  reconcilePreviews, removeLeaf, reorderStack, resourceLeaf, setSplitRatio,
+  landingTerminal, reconcilePreviews, removeLeaf, reorderStack, resourceLeaf, setSplitRatio,
   openAnchorId,
   spawnAnchorId, splitTerminal, splitView, swapPanes, swapTerminals, terminalIds, terminalLeaf, visibleTerminalIds,
-  worktreeFileResourceId,
+  worktreeFileResourceId, type PaneLayout,
 } from '../src/layout.ts'
 
 const noteLeaf=(id='working-note')=>resourceLeaf('note',noteResourceId('note',id))
@@ -278,4 +278,30 @@ test('a move with nothing to move to leaves the layout identical',()=>{
   assert.equal(moveTerminalBeside(layout,'a','a','before'),layout)
   assert.equal(moveTerminalBeside(layout,'a','gone','before'),layout)
   assert.equal(moveTerminalBeside(emptyLayout(),'a','b','after').root,null)
+})
+
+const tabbed=(active:string,...ids:string[]):PaneLayout=>parseLayout({version:7,root:{
+  type:'stack',id:'tabs',active_child_id:active,children:ids.map(id=>({type:'leaf',kind:'terminal',id})),
+}})
+
+test('closing the tab a pane shows goes to the last one focused there',()=>{
+  const layout=tabbed('d','a','b','c','d')
+  // `x` lives in some other pane, so this pane skips it and takes the next it holds.
+  assert.equal(paneStacks(removeLeaf(layout,'terminal','d',['d','x','b']))[0].active_child_id,'b')
+})
+
+test('with no history, closing a tab shows its neighbour rather than the leftmost tab',()=>{
+  assert.equal(paneStacks(removeLeaf(tabbed('b','a','b','c','d'),'terminal','b'))[0].active_child_id,'c')
+  assert.equal(paneStacks(removeLeaf(tabbed('d','a','b','c','d'),'terminal','d'))[0].active_child_id,'c')
+})
+
+test('closing a tab that is not showing leaves the shown one alone',()=>{
+  assert.equal(paneStacks(removeLeaf(tabbed('a','a','b','c'),'terminal','c',['b']))[0].active_child_id,'a')
+})
+
+test('a failed launch hands focus to the last session, then to one on screen',()=>{
+  const layout=tabbed('c','a','b','c')
+  assert.equal(landingTerminal(layout,['gone','b']),'b')
+  assert.equal(landingTerminal(layout,[]),'c')
+  assert.equal(landingTerminal({version:7,root:null},['b']),null)
 })

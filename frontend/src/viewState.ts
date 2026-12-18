@@ -76,9 +76,15 @@ export function initialFocusedView(
 /** Keep an explicit terminal selection regardless of lifecycle.
  *
  * A session becoming terminal does not make its pane stale. If the selected
- * identity actually disappeared, recovery prefers a visible live terminal,
- * then any live terminal, then a retained ended terminal. This keeps ordinary
- * work primary without making post-mortem panes impossible to read.
+ * identity actually disappeared - closed by another device, by an agent, or by the
+ * daemon - recovery returns to the session focused before it, the same answer this
+ * device's own close gives (`nextActiveAfterKill`). Without one it prefers a visible
+ * live terminal, then any live terminal, then a retained ended terminal. This keeps
+ * ordinary work primary without making post-mortem panes impossible to read.
+ *
+ * `recent` is read only for a selection that vanished. One that still exists in another
+ * Project is a Project switch, where the layout says what to show and may be showing a
+ * note this must not put a terminal in front of.
  */
 export function resolveActiveSession(
   sessions: FocusSession[],
@@ -86,6 +92,7 @@ export function resolveActiveSession(
   activeId: string | null,
   visibleIds: string[],
   layoutIds: string[],
+  recent: readonly string[] = [],
 ): string | null {
   const projectSessions = sessions.filter(session => session.project_id === projectId)
   if (activeId && projectSessions.some(session => session.id === activeId)) return activeId
@@ -93,7 +100,12 @@ export function resolveActiveSession(
   const live = projectSessions.filter(session => !['exited', 'crashed'].includes(session.state))
   const liveIds = new Set(live.map(session => session.id))
   const retainedIds = new Set(projectSessions.map(session => session.id))
-  return visibleIds.find(id => liveIds.has(id))
+  const vanished = !!activeId && !sessions.some(session => session.id === activeId)
+  const previous = vanished
+    ? recent.find(id => retainedIds.has(id) && layoutIds.includes(id))
+    : undefined
+  return previous
+    ?? visibleIds.find(id => liveIds.has(id))
     ?? layoutIds.find(id => liveIds.has(id))
     ?? live[0]?.id
     ?? visibleIds.find(id => retainedIds.has(id))
@@ -122,13 +134,14 @@ export function resolveActiveSession(
  * outstanding. Pure so the ordering can be tested without a layout tree or a clock.
  */
 export function reconcileFocusView(
-  { requested, focused, hasRoot, holdsRequested, holdsFocused, firstPaneActive }: {
+  { requested, focused, hasRoot, holdsRequested, holdsFocused, fallback }: {
     requested: string | null
     focused: string | null
     hasRoot: boolean
     holdsRequested: boolean
     holdsFocused: boolean
-    firstPaneActive: string | null
+    /** Where focus goes when the view holding it left the layout. */
+    fallback: string | null
   },
 ): { focus: string | null; keepRequest: boolean } {
   if (requested) {
@@ -140,7 +153,7 @@ export function reconcileFocusView(
   }
   if (!hasRoot) return { focus: null, keepRequest: false }
   if (focused && holdsFocused) return { focus: focused, keepRequest: false }
-  return { focus: firstPaneActive, keepRequest: false }
+  return { focus: fallback, keepRequest: false }
 }
 
 export function focusMemoryWith(memory: FocusMemory, projectId: string, sessionId: string | null, viewId: string | null = null): FocusMemory {

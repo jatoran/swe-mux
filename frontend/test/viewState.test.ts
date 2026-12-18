@@ -109,6 +109,24 @@ test('a missing selection falls back to live work before retained ended panes', 
   )
 })
 
+test('a session closed elsewhere hands focus to the one focused before it', () => {
+  const fleet = ['a', 'b', 'c'].map(id => ({ id, project_id: 'work', state: 'idle' }))
+  assert.equal(resolveActiveSession(fleet, 'work', 'closed', ['a'], ['a', 'b', 'c'], ['closed', 'gone', 'c', 'b']), 'c')
+  // A session with no tab is not somewhere focus can land.
+  assert.equal(resolveActiveSession(fleet, 'work', 'closed', ['a'], ['a', 'b'], ['c', 'b']), 'b')
+})
+
+test('switching Project keeps what its layout shows, whatever was focused there last', () => {
+  // The selection still exists, in the other Project, so nothing was closed.
+  assert.equal(
+    resolveActiveSession(
+      [...sessions, { id: 'other', project_id: 'work', state: 'idle' }],
+      'work', 'first', ['wanted'], ['wanted', 'other'], ['other'],
+    ),
+    'wanted',
+  )
+})
+
 test('view URL preserves unrelated parameters and hash without navigation history noise', () => {
   assert.equal(
     viewUrl('http://localhost/?debug=1#notes', 'work', 'wanted'),
@@ -125,7 +143,7 @@ const awaiting = (overrides: Partial<Parameters<typeof reconcileFocusView>[0]> =
     hasRoot: true,
     holdsRequested: false,
     holdsFocused: false,
-    firstPaneActive: 'old-tab',
+    fallback: 'old-tab',
     ...overrides,
   })
 
@@ -177,7 +195,7 @@ test('with no request pending, focus reconciles exactly as before', () => {
       hasRoot: true,
       holdsRequested: false,
       holdsFocused: true,
-      firstPaneActive: 'terminal',
+      fallback: 'terminal',
       ...overrides,
     })
   // A focused view that still exists is left alone, even when another pane is active.
@@ -186,7 +204,7 @@ test('with no request pending, focus reconciles exactly as before', () => {
   assert.deepEqual(settled({ holdsFocused: false }), { focus: 'terminal', keepRequest: false })
   // An empty project focuses nothing at all.
   assert.deepEqual(
-    settled({ hasRoot: false, holdsFocused: false, firstPaneActive: null }),
+    settled({ hasRoot: false, holdsFocused: false, fallback: null }),
     { focus: null, keepRequest: false },
   )
 })

@@ -20,6 +20,14 @@ export type FleetLayoutInput = {
   pendingSpawns: Readonly<Record<string, PendingSpawn>>
   joinAttempts: JoinAttempts
   joinAnchor: { projectId: string; viewId: string | null }
+  /** A Project's most recently focused session ids, newest first (`sessionFocusHistory.ts`).
+   *
+   *  The server layout still shows a session being closed as its pane's active tab until
+   *  the close settles, so every refresh in that window prunes it again here and has to
+   *  land where `nextActiveAfterKill` did. Pruning to the leftmost tab instead put the
+   *  first session in front of the one focus had just returned to, and the close then
+   *  persisted that. */
+  recentFocus: (projectId: string) => readonly string[]
   /** True while a layout PATCH for that Project is in flight; its layout is left alone. */
   hasPendingLayoutWrite: (projectId: string) => boolean
   isEnded: (session: Session) => boolean
@@ -52,7 +60,8 @@ export type FleetLayoutPlan = {
  */
 export function planFleetLayouts(input: FleetLayoutInput): FleetLayoutPlan {
   const {
-    sessions, projects, previewIds, pendingSpawns, joinAnchor, hasPendingLayoutWrite, isEnded,
+    sessions, projects, previewIds, pendingSpawns, joinAnchor, recentFocus, hasPendingLayoutWrite,
+    isEnded,
   } = input
   const live = new Set(sessions.map(session => session.id))
   // Popup panes are ordinary supervised sessions, but they are owned by an overlay rather
@@ -96,8 +105,9 @@ export function planFleetLayouts(input: FleetLayoutInput): FleetLayoutPlan {
     // History graduated from a per-project pane tab to a global overlay;
     // drop any persisted history leaf so old layouts don't dangle.
     let base = parseLayout(project.layout)
-    for (const leaf of leaves(base, 'history')) base = removeLeaf(base, 'history', leaf.id)
-    let reconciled = reconcilePreviews(reconcileTerminals(base, layoutLive), previewIds)
+    const recent = recentFocus(project.id)
+    for (const leaf of leaves(base, 'history')) base = removeLeaf(base, 'history', leaf.id, recent)
+    let reconciled = reconcilePreviews(reconcileTerminals(base, layoutLive, recent), previewIds, recent)
     for (const [pendingId, pending] of Object.entries(pendingSpawns)) {
       if (pending.projectId !== project.id || !pending.placement) continue
       const id = pending.resolvedId || pendingId

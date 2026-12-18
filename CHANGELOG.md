@@ -24,6 +24,12 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Fixed
 
+- **Closing a session takes you back to the one you were on before it.**
+  Focus often landed on the first tab instead, because the list refreshing while the session shut down put that tab in front.
+  It now always returns to the previous session while its tab is open, also in another split, after a page reload, and through a whole run of closes.
+- **The Schedule tab opens quickly in a Project with many schedules.**
+  A Project with about 200 schedules took around ten seconds to list them.
+  They are now read together, paused and finished ones are read when you open their section, and reopening the tab shows the last list straight away.
 - **An agent CLI's version is read from its own version line.**
   A warning printed ahead of the version could carry a number of its own, and doctor and the agent inventory then showed that number: Codex, warning about a missing folder named `testpypi-0.4.5`, was reported as Codex 0.4.5.
 - **PyPI lists macOS.**

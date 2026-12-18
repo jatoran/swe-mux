@@ -226,25 +226,43 @@ Bulk close (`closeWorkAndHideProject`) tombstones its sessions but still awaits 
 `killNow` writes the layout and re-reads the whole fleet per session, so nine dead rows through it would be nine layout PATCHes racing each other's revision and nine refreshes, with the sidebar re-sorting between each.
 The sweep does what one kill does, once: one optimistic removal, one layout write, one `refresh`, with the DELETEs issued together underneath and one tombstone taken per session for the same reason a single kill takes one.
 `clearableEndedSessions` picks the batch, and excludes ids that already carry a tombstone rather than re-issuing them - their DELETE is still in the air, and a second tombstone for one would let the first `finally` release the id while the second request is still running, briefly showing a row the operator has twice said they are done with.
-Focus is decided by a single `nextActiveAfterKill` call for the whole batch rather than one per session: it already refuses every exited or crashed id as a landing spot, and the layout handed to it has all of the batch's leaves out, so no member of the batch can be chosen as the successor to another.
+Focus is decided by a single `nextActiveAfterKill` call for the whole batch rather than one per session: it returns only to a session whose tab is still open, and the layout handed to it has all of the batch's leaves out, so no member of the batch can be chosen as the successor to another.
 The deferred layout write keeps its rule per session - only the ones whose DELETE succeeded have their leaf removed from the written layout, so a session that failed to delete is put back where it was by the refresh rather than into a pane the layout no longer holds it in.
 Failures collapse into one toast naming the first, because a sweep of nine that loses one is still eight rows cleared and nine stacked errors would bury which one it was.
 
 ### Where focus lands, and why it is not layout order
 
-`nextActiveAfterKill` prefers **recency over position**: the most recently focused surviving session, preferring one that shared the killed session's pane.
-Layout order is only the fallback (visible in the layout, then anywhere in it, then any survivor in the Project), and it used to be the whole rule - which meant closing the pane you were working in dropped you on whatever happened to be leftmost, often a session untouched since the morning.
-A recent session that has since left the layout ranks *below* the layout fallbacks: something on screen beats something that is not, whatever was last touched.
-Focus still moves only when the killed session held it.
+Closing the focused session returns to the session focused before it, always, while its tab is still open.
+`nextActiveAfterKill` takes the first id in the Project's focus history whose session exists and whose leaf is still placed.
+There are no exceptions to that, and both candidates for one were removed on 2026-12-18 after the owner reported landings they could not predict:
 
-`sessionFocusHistory.ts` is the small most-recently-focused stack behind that, one per Project, bounded and held in a ref.
+- **Not the pane.** It used to prefer a tab in the pane just vacated over a more recent one in another split.
+- **Not the lifecycle.** It used to skip a session that had ended since, although its pane is kept open to be read.
+
+Layout order is only the fallback, for a history that names nothing still open: visible in the layout, then anywhere in it, then any survivor in the Project, live sessions only.
+A recent session with no tab ranks below those: something on screen beats something that is not.
+Focus moves only when the killed session held it.
+
+**A pane whose showing tab closes has the same rule at its own scope.**
+`layout.removeLeaf` takes the focus history as `recent`: the pane shows the most recent id it still holds, else the tab that slid into the gap, and never simply its leftmost tab.
+Every path that removes a leaf on the operator's behalf passes it, closing a note, file or preview included, and `landingTerminal` is the same answer for a launch that failed.
+
+**Every path has to agree, because a kill is decided more than once.**
+The daemon's layout names the closed tab as its pane's active one until the DELETE settles and the PATCH behind it lands, so each `refresh` in that window prunes the leaf again from that older layout (`planFleetLayouts`, `recentFocus`).
+That pass used to fall back to the pane's first tab: focus had already returned to the right session, the refresh put the first one in front of it, and the settled kill then wrote that layout back.
+A session that vanished without this device closing it, because another device, an agent or the daemon did, gets the same answer from `resolveActiveSession`, which reads the history only when the selection no longer exists anywhere; one that still exists in another Project is a Project switch, where the layout decides.
+
+`sessionFocusHistory.ts` is the most-recently-focused list behind all of it, one per Project.
 
 - **Per Project**, because focus never crosses a Project boundary on a close, so fleet-wide entries would only ever be discarded.
-- **Not keyed by pane.** A session moves between panes - dragged into a split, stacked as a tab, dissolved back out - so a pane-keyed stack would strand its entries the moment the layout changed; the pane preference is applied at read time against `stackForView` on the *pre-kill* layout, which is the only version of the pane still true.
-- **In memory, not persisted.** It answers "where was I just now", a question about this sitting at this device; surviving a reload would make it a claim about a session nobody has looked at since.
+- **Not keyed by pane.** A session moves between panes - dragged into a split, stacked as a tab, dissolved back out - so a pane-keyed list would strand its entries the moment the layout changed; a pane's own answer is the first entry it holds now.
+- **Stored on this device** (`mux.session-focus.v1` in `localStorage`, beside `mux.focus.v1`). It was in memory only, so every page reload, which a redeploy causes, left the next close with no history and the leftmost tab.
+- **As long as a layout can be** (`SESSION_FOCUS_HISTORY_LIMIT`, 64), so closing tabs one after another walks all the way back.
+- **Carried across an id swap.** A restart, a relaunch and a worktree launch finishing give a tab a new session id, and `replaceFocusedSession` moves its place to it.
 
 It is fed from the *settled* active session in an effect, the same discipline `viewHistory.ts` uses, because `setActiveId` has dozens of call sites and per-call-site recording rots the first time a new flow forgets.
-`killNow` drops the killed id from every Project's stack before handing focus on, so a dead id cannot sit at the head shadowing the live session behind it; reads additionally skip anything not in the surviving set.
+Its entries say what was focused and nothing about what still exists, so every reader checks an id against the fleet or the layout.
+`killNow` drops the killed id from every Project's list before handing focus on.
 
 ## Joining daemon-started sessions
 
@@ -393,15 +411,17 @@ handler stayed API-free.
   surface untouched and `reflowVisibleTerminalRenderer` restores it.
 - `frontend/test/previewLinks.test.ts`: loopback-only terminal link normalization; `localhost` stays a name for the daemon to resolve.
 - `frontend/test/sessionKills.test.ts`: tombstone filtering and TTL expiry, 404-means-removed, and
-  every branch of the post-kill focus choice (unfocused kill, recency over layout order, the
-  vacated pane outranking a more recent session elsewhere, a dead entry in the stack being
-  skipped, on-screen outranking a recent session that left the layout, visible sibling,
-  stacked-behind fallback, ended and cross-Project exclusions, last session in a Project);
+  every branch of the post-kill focus choice (unfocused kill, recency over layout order and
+  over the vacated pane, an ended session whose tab is open, a closed id being skipped, a
+  whole run of closes walking back, on-screen outranking a recent session that left the
+  layout, visible sibling, stacked-behind fallback, last session in a Project);
   plus the sweep's batch selection - both end states, the Project scope, the in-flight-kill
   exclusion, sidebar order, and the two focus outcomes when a sweep takes the focused row
   (a live survivor, and nothing left at all).
-- `frontend/test/sessionFocusHistory.test.ts`: the recency stack itself - head ordering without
-  duplicates, identity on an unchanged head, per-Project separation, the bound, and forgetting a
-  killed session everywhere.
+- `frontend/test/sessionFocusHistory.test.ts`: the recency list itself - head ordering without
+  duplicates, identity on an unchanged head, per-Project separation, the bound, forgetting a
+  killed session everywhere, the stored round trip, and an id swap keeping its place.
+- `frontend/test/renderer/close-focus.spec.ts`: the whole app closing a session with the DELETE
+  held open and a fleet refresh landing inside it, which is the case no pure function shows.
 - Pointer behavior tests/inspection must cover threshold, exact insertion, split edges, cross-pane
   movement, Escape, lost capture, and cleanup after responsive changes.

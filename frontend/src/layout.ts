@@ -266,19 +266,38 @@ export function openTab(layout:PaneLayout,targetId:string|null,next:PaneLeaf):Pa
   return {...layout,root:mapPanes(layout.root,item=>item.id===pane.id?{...item,children:[...item.children,next],active_child_id:next.id}:item)}
 }
 
-function removeNode(node:PaneNode,kind:PaneLeafKind,id:string):PaneNode|null{
+function removeNode(node:PaneNode,kind:PaneLeafKind,id:string,recent:readonly string[]):PaneNode|null{
   if(node.type==='stack'){
+    const at=node.children.findIndex(child=>child.kind===kind&&child.id===id)
+    if(at<0)return node
     const children=node.children.filter(child=>!(child.kind===kind&&child.id===id))
     if(!children.length)return null
-    return {...node,children,active_child_id:children.some(child=>child.id===node.active_child_id)?node.active_child_id:children[0].id}
+    const showing=(viewId:string)=>children.some(child=>child.id===viewId)
+    const active=showing(node.active_child_id)?node.active_child_id
+      :recent.find(showing)??children[Math.min(at,children.length-1)].id
+    return {...node,children,active_child_id:active}
   }
-  const first=removeNode(node.first,kind,id),second=removeNode(node.second,kind,id)
+  const first=removeNode(node.first,kind,id,recent),second=removeNode(node.second,kind,id,recent)
   if(!first)return second
   if(!second)return first
   return {...node,first,second}
 }
 
-export function removeLeaf(layout:PaneLayout,kind:PaneLeafKind,id:string):PaneLayout{return {...layout,root:layout.root?removeNode(layout.root,kind,id):null}}
+/** Take one view out of the layout.
+ *
+ *  When it was the tab its pane was showing, the pane shows the most recent of `recent`
+ *  it still holds, else the tab that slid into the gap. Never simply the leftmost one:
+ *  that is a tab nobody chose, and it is what a close used to land on. A caller acting
+ *  on the operator's close, or pruning a closed session, passes the Project's focus
+ *  history (`sessionFocusHistory.ts`). */
+export function removeLeaf(layout:PaneLayout,kind:PaneLeafKind,id:string,recent:readonly string[]=[]):PaneLayout{return {...layout,root:layout.root?removeNode(layout.root,kind,id,recent):null}}
+
+/** The terminal focus returns to when the view holding it goes away without a
+ *  successor of its own: the last one focused that is still placed, else one on screen. */
+export function landingTerminal(layout:PaneLayout,recent:readonly string[]):string|null{
+  const placed=terminalIds(layout)
+  return recent.find(id=>placed.includes(id))??visibleTerminalIds(layout)[0]??placed[0]??null
+}
 
 function replaceStack(node:PaneNode,stackId:string,replace:(pane:PaneStack)=>PaneNode):PaneNode{
   if(node.type==='stack')return node.id===stackId?replace(node):node
@@ -458,8 +477,8 @@ export function resizeTargetFor(
   return null
 }
 
-export function reconcileTerminals(layout:PaneLayout,liveIds:Set<string>):PaneLayout{let next=layout;for(const id of terminalIds(layout))if(!liveIds.has(id))next=removeLeaf(next,'terminal',id);return next}
-export function reconcilePreviews(layout:PaneLayout,liveIds:Set<string>):PaneLayout{let next=layout;for(const leaf of leaves(layout,'preview'))if(!liveIds.has(leaf.id))next=removeLeaf(next,'preview',leaf.id);return next}
+export function reconcileTerminals(layout:PaneLayout,liveIds:Set<string>,recent:readonly string[]=[]):PaneLayout{let next=layout;for(const id of terminalIds(layout))if(!liveIds.has(id))next=removeLeaf(next,'terminal',id,recent);return next}
+export function reconcilePreviews(layout:PaneLayout,liveIds:Set<string>,recent:readonly string[]=[]):PaneLayout{let next=layout;for(const leaf of leaves(layout,'preview'))if(!liveIds.has(leaf.id))next=removeLeaf(next,'preview',leaf.id,recent);return next}
 
 function updateSplit(node:PaneNode,path:string,ratio:number):PaneNode{
   if(node.type!=='split')return node
