@@ -265,9 +265,13 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     }
   }
   const project = url.searchParams.get('project_id')
-  const listed = project ? rows.filter(row => row.project_id === project) : rows
+  const inScope = project ? rows.filter(row => row.project_id === project) : rows
+  // The daemon's `counts_as_active`, which `scheduleActiveCases.json` holds to the tab.
+  const active = inScope.filter(row =>
+    row.enabled || row.approval_state === 'pending' || row.last_outcome === 'failed')
   return json({
-    schedules: listed,
+    schedules: url.searchParams.get('state') === 'active' ? active : inScope,
+    counts: { total: inScope.length, active: active.length },
     status: { enabled: true, total: rows.length, armed: rows.filter(row => row.enabled).length },
   })
 }) as typeof fetch

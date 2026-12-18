@@ -911,7 +911,7 @@ GET     /projects/{project_id}/automations
 PUT     /projects/{project_id}/automations    {automations, base?} or {automations, revision?}
 GET     /grants
 POST    /grants   {install?, project_id?, automations?, values?, revision?}
-GET     /schedules?project_id=                every schedule, or one Project's
+GET     /schedules?project_id=&state=active|all   every schedule, or one Project's
 GET     /schedules/summary                    per-Project counts, for the Schedule tab's badge
 POST    /schedules/preview                    {definition}          next fire times, unsaved
 GET     /projects/{project_id}/schedules
@@ -1002,6 +1002,8 @@ It reads only the trigger (`trigger_kind`, `timezone`, and `cron`, `interval_sec
 A trigger Save would refuse answers the same `400` and `code` here (`invalid_trigger`, `invalid_cron`, `invalid_interval`, `invalid_run_at`, `invalid_timezone`, `invalid_field` for a blank cron, `invalid_action`); a `once` already past answers an empty `next_fires`.
 `POST .../run` is subject to every fire-time guard except lateness, so it cannot walk around the Project opt-in or the overlap policy.
 The list's `status` block is `{enabled, total, armed}`; it carries no session ceiling because none exists.
+`GET /schedules` answers `{schedules, counts, status}`.
+`state=active` leaves out the paused and finished rows, `state=all` is the default, and anything else is a `400`; `counts` is `{total, active}` for the whole scope whichever was asked for.
 `GET /schedules/summary` answers `{projects: {<project_id>: {total, active}}}` for every Project that holds a schedule, and no entry for one that holds none.
 `active` counts the rows that are armed, waiting on a decision, or stopped on a failed run - what the Schedule tab leads with - and leaves out the paused and finished ones it folds (`features/scheduled-runs.md`, "The Schedule tab").
 It reads stored columns only, with no live permission answer, target or run history, because it is read for a badge on every schedule change rather than for a list somebody opened.

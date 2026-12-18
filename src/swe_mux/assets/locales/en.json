@@ -1597,6 +1597,7 @@
   "agent_authority.schedule_grant": "Schedule runs here",
   "project_files.schedule_grant_invalid": "schedule_grant must be draft or granted",
   "config.agent_schedule_budget": "must be between 0 and 1000 schedule requests per hour",
+  "schedules.list_state": "state must be all or active, not {value1}",
   "schedules.rearm_expired": "This schedule has passed its end date; move or clear the end date before arming it again.",
   "doctor.harnessWithoutCommand": "{value1} has been used on this machine, but its command was not found on PATH, so a session cannot start it."
 }

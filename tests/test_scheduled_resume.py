@@ -16,6 +16,7 @@ Three questions, and this file is organised by them:
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,12 @@ from swe_mux.schedules import (
     ScheduleError,
     parse_spec,
 )
-from swe_mux.session_resume import ResumeRefused, resolve_latest_run, resume_run
+from swe_mux.session_resume import (
+    ResumeRefused,
+    resolve_latest_run,
+    resolve_latest_runs,
+    resume_run,
+)
 
 from .support.claude_transcript import SOURCE_ID, write_source
 
@@ -227,6 +233,16 @@ class FakeHistory:
             key=lambda row: (int(row.get("agent_run_seq") or 0), float(row.get("spawned_at") or 0)),
         )
 
+    async def history_entries(self, ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        return {value: self.rows[value] for value in ids if value in self.rows}
+
+    async def agent_runs_for_sessions(
+        self, session_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        return {
+            value: await self.agent_runs_for_session(value) for value in session_ids if value
+        }
+
 
 @dataclass
 class FakeAutomationStore:
@@ -239,6 +255,15 @@ class FakeAutomationStore:
             for edge in self.edges
             if not run_id or run_id in {edge["parent_run_id"], edge["child_run_id"]}
         ]
+
+    async def lineage_children(
+        self, parent_run_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        found: dict[str, list[dict[str, Any]]] = {}
+        for edge in self.edges:
+            if edge["parent_run_id"] in parent_run_ids:
+                found.setdefault(edge["parent_run_id"], []).append(edge)
+        return found
 
     async def add_lineage(
         self, parent: str, child: str, relation: str, metadata: dict[str, Any] | None = None
@@ -308,6 +333,39 @@ async def test_a_lineage_cycle_terminates() -> None:
     )
     latest = await resolve_latest_run("r1", history=history, automation_store=store)
     assert latest is not None and latest["id"] == "r2"
+
+
+async def test_many_targets_each_resolve_to_their_own_latest_run() -> None:
+    # Conversations of different lengths walk together, and one that stops early must not
+    # stop the rest or be carried along with them.
+    history = FakeHistory(
+        {
+            "a1": run_row("a1", note_id="sa", agent_run_seq=0),
+            "a2": run_row("a2", note_id="sa", agent_run_seq=1),
+            "a3": run_row("a3"),
+            "b1": run_row("b1"),
+            "c1": run_row("c1"),
+            "c2": run_row("c2"),
+        }
+    )
+    store = FakeAutomationStore(
+        [
+            {"parent_run_id": "a2", "child_run_id": "a3", "relation": "resume", "created_at": NOW},
+            # The first resume's row was deleted, so the next one is the continuation.
+            {"parent_run_id": "c1", "child_run_id": "gone", "relation": "resume",
+             "created_at": NOW},
+            {"parent_run_id": "c1", "child_run_id": "c2", "relation": "restart",
+             "created_at": NOW + 1},
+        ]
+    )
+    latest = await resolve_latest_runs(
+        ["a1", "b1", "c1", "missing"], history=history, automation_store=store
+    )
+    assert {start: row["id"] for start, row in latest.items()} == {
+        "a1": "a3",
+        "b1": "b1",
+        "c1": "c2",
+    }
 
 
 async def test_a_deleted_target_resolves_to_nothing() -> None:

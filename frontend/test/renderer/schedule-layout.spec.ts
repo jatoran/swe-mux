@@ -93,6 +93,21 @@ test('the list leads with what needs the reader, and folds what is off', async (
   await expect(page.locator('.schedule-row.paused .schedule-when')).toHaveText('paused')
 })
 
+test('finished schedules are counted at once and read only when their section is opened', async ({ page }) => {
+  await open(page, ALL)
+  const off = page.locator('.schedule-section.off')
+
+  // The heading is right before a single finished row has been sent.
+  await expect(off.locator('> h4')).toHaveText('Paused and finished · 1')
+  expect((await calls(page)).filter(call => call.startsWith('GET /api/schedules')))
+    .toEqual(['GET /api/schedules?state=active'])
+
+  await off.locator('> h4 > button').click()
+  await expect(off.locator('.schedule-row')).toHaveCount(1)
+  expect((await calls(page)).at(-1)).toBe('GET /api/schedules')
+  await expect(off.locator('> h4')).toHaveText('Paused and finished · 1')
+})
+
 test('the scope is one Project or all of them, and "All projects" stays chosen', async ({ page }) => {
   await open(page, UNSCOPED)
   const scope = page.getByRole('group', { name: 'Filter schedules by project' })
@@ -106,7 +121,7 @@ test('the scope is one Project or all of them, and "All projects" stays chosen',
   await expect(row(page, 'Nightly health check')).toHaveCount(1)
   await expect(row(page, 'Weekly dependency')).toHaveCount(0)
   await expect(page.locator('.schedule-group')).toHaveCount(0)
-  expect((await calls(page)).at(-1)).toBe('GET /api/schedules?project_id=p1')
+  expect((await calls(page)).at(-1)).toBe('GET /api/schedules?project_id=p1&state=active')
 
   // The regression this exists for: choosing All stored the value that meant "unscoped"
   // and the list snapped straight back to the active Project.
@@ -114,7 +129,7 @@ test('the scope is one Project or all of them, and "All projects" stays chosen',
   await expect(all).toHaveAttribute('aria-pressed', 'true')
   await expect(project).toHaveAttribute('aria-pressed', 'false')
   await expect(row(page, 'Weekly dependency')).toHaveCount(1)
-  expect((await calls(page)).at(-1)).toBe('GET /api/schedules')
+  expect((await calls(page)).at(-1)).toBe('GET /api/schedules?state=active')
   // Every Project's rows are grouped under the Project they belong to, so a name is said
   // once instead of on each row.
   await expect(page.locator('.schedule-section.attention .schedule-group > h5')).toHaveText(['swe-mux', 'vaultspaces'])

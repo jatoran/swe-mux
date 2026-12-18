@@ -258,7 +258,7 @@ The single agent-conversation resume authority, shared by the History route, the
 - Whether the resumed pane inherits the run row, which is the adapter's answer and never this module's.
 - Proof that the pane survived its settle window.
 - `fork_run` for a fork-then-resume.
-- `resolve_latest_run`, which follows rollovers and the continuation edges (`resume`, `restart`) and deliberately not `branch`, `review`, or `handoff` ones.
+- `resolve_latest_runs`, the walk for many conversations at once, and `resolve_latest_run`, its one-conversation form. The walk follows rollovers and the continuation edges (`resume`, `restart`) and deliberately not `branch`, `review`, or `handoff` ones.
 
 **Not:** layout attachment and lineage, which belong to the callers because only they differ on it; HTTP; trigger arithmetic; or the fork writer's byte work (`transcript_fork.py`).
 

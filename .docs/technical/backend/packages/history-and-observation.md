@@ -17,6 +17,9 @@ Every read of `events` (`events`, `recent_events`, `workload_telemetry`) first w
 The journal's state is `event_journal` on `/api/diagnostics/background`.
 
 `history_naming_rows` is the chunked bulk read behind display names for ended sessions.
+`history_entries` and `agent_runs_for_sessions` are the bulk forms of `history_entry` and `agent_runs_for_session`.
+A caller resolving a list uses them: each single read waits its turn on the one history thread.
+A session's runs are found through `idx_history_note` (`note_id`, `agent_visible`, `external`); without it each lookup read every visible row, 113 ms on a 13,104-row table.
 It is keyed by both row id and owning session id, where an exact row id outranks the session fallback, so the first run of a rolled-over session is not redirected to its last.
 
 The History reader's reads live here too:

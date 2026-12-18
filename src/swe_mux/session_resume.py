@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -543,47 +544,91 @@ async def resolve_latest_run(
     Returns the row itself when nothing continues it, and ``None`` when the starting
     row is gone.
     """
-    current: dict[str, Any] | None = await history.history_entry(run_id)
-    if current is None:
-        return None
-    seen = {str(current["id"])}
-    for _hop in range(LATEST_RUN_MAX_HOPS):
-        following = await _next_run(current, history=history, automation_store=automation_store)
-        if following is None or str(following["id"]) in seen:
-            return current
-        seen.add(str(following["id"]))
-        current = following
-    log.warning(
-        "resolve_latest_run walked %d hops from %s and stopped", LATEST_RUN_MAX_HOPS, run_id
+    resolved = await resolve_latest_runs(
+        [run_id], history=history, automation_store=automation_store
     )
+    return resolved.get(run_id)
+
+
+async def resolve_latest_runs(
+    run_ids: Sequence[str], *, history: Any, automation_store: Any
+) -> dict[str, dict[str, Any]]:
+    """`resolve_latest_run` for many conversations, keyed by the run each started from.
+
+    The one implementation of the walk. Every conversation takes its next hop in the
+    same round, so a listing costs a few queries per hop rather than a few per
+    conversation per hop. A starting run whose row is gone has no entry.
+    """
+    current: dict[str, dict[str, Any]] = await history.history_entries(list(run_ids))
+    seen = {start: {str(row["id"])} for start, row in current.items()}
+    moving = list(current)
+    for _hop in range(LATEST_RUN_MAX_HOPS):
+        if not moving:
+            return current
+        following = await _next_runs(
+            [current[start] for start in moving],
+            history=history,
+            automation_store=automation_store,
+        )
+        advanced: list[str] = []
+        for start in moving:
+            row = following.get(str(current[start]["id"]))
+            if row is None or str(row["id"]) in seen[start]:
+                continue
+            seen[start].add(str(row["id"]))
+            current[start] = row
+            advanced.append(start)
+        moving = advanced
+    for start in moving:
+        log.warning(
+            "resolve_latest_run walked %d hops from %s and stopped", LATEST_RUN_MAX_HOPS, start
+        )
     return current
 
 
-async def _next_run(
-    row: dict[str, Any], *, history: Any, automation_store: Any
-) -> dict[str, Any] | None:
-    """The single run that continues ``row``, rollover first, then resume."""
-    note_id = str(row.get("note_id") or "")
-    if note_id:
-        siblings: list[dict[str, Any]] = await history.agent_runs_for_session(note_id)
-        ordered = [item for item in siblings if str(item["id"]) != str(row["id"])]
-        later = [
-            item
-            for item in ordered
-            if (int(item.get("agent_run_seq") or 0), float(item.get("spawned_at") or 0.0))
-            > (int(row.get("agent_run_seq") or 0), float(row.get("spawned_at") or 0.0))
+async def _next_runs(
+    rows: Sequence[dict[str, Any]], *, history: Any, automation_store: Any
+) -> dict[str, dict[str, Any]]:
+    """The single run that continues each row, rollover first, then resume.
+
+    Keyed by the id of the row it continues; a row nothing continues has no entry.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    siblings: dict[str, list[dict[str, Any]]] = await history.agent_runs_for_sessions(
+        [str(row.get("note_id") or "") for row in rows]
+    )
+    unrolled: list[str] = []
+    for row in rows:
+        row_id = str(row["id"])
+        position = (int(row.get("agent_run_seq") or 0), float(row.get("spawned_at") or 0.0))
+        later = next(
+            (
+                item
+                for item in siblings.get(str(row.get("note_id") or ""), [])
+                if str(item["id"]) != row_id
+                and (int(item.get("agent_run_seq") or 0), float(item.get("spawned_at") or 0.0))
+                > position
+            ),
+            None,
+        )
+        if later is None:
+            unrolled.append(row_id)
+        else:
+            found[row_id] = later
+    edges: dict[str, list[dict[str, Any]]] = await automation_store.lineage_children(unrolled)
+    continuations = {
+        parent: [
+            str(edge["child_run_id"])
+            for edge in sorted(children, key=lambda item: float(item.get("created_at") or 0.0))
+            if edge.get("relation") in CONTINUATION_RELATIONS
         ]
-        if later:
-            return later[0]
-    edges: list[dict[str, Any]] = await automation_store.lineage(str(row["id"]))
-    children = [
-        edge
-        for edge in edges
-        if edge.get("relation") in CONTINUATION_RELATIONS
-        and str(edge.get("parent_run_id")) == str(row["id"])
-    ]
-    for edge in sorted(children, key=lambda item: float(item.get("created_at") or 0.0)):
-        child: dict[str, Any] | None = await history.history_entry(str(edge["child_run_id"]))
+        for parent, children in edges.items()
+    }
+    entries: dict[str, dict[str, Any]] = await history.history_entries(
+        [child for children in continuations.values() for child in children]
+    )
+    for parent, children in continuations.items():
+        child = next((entries[item] for item in children if item in entries), None)
         if child is not None:
-            return child
-    return None
+            found[parent] = child
+    return found

@@ -403,6 +403,13 @@ async def test_lineage_is_idempotent_and_batch_records_have_public_shape(tmp_pat
 
     assert second == first
     assert (await store.lineage("run-a"))[0] == first
+    onward = await store.add_lineage("run-b", "run-c", "resume", {})
+    # Keyed by the run each edge leaves; being only a child is not having one.
+    assert await store.lineage_children(["run-a", "run-b", "run-c"]) == {
+        "run-a": [first],
+        "run-b": [onward],
+    }
+    assert await store.lineage_children([]) == {}
 
     batch_id = await store.create_batch("experience", ["run-a", "run-b"])
     await store.finish_batch(

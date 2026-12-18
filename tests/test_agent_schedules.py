@@ -15,6 +15,7 @@ Organised by the three places the rules are enforced:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -258,11 +259,26 @@ class FakeHistory:
     async def agent_runs_for_session(self, note_id: str) -> list[dict[str, Any]]:
         return []
 
+    async def history_entries(self, ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        return {value: self.rows[value] for value in ids if value in self.rows}
+
+    async def agent_runs_for_sessions(
+        self, session_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        return {
+            value: await self.agent_runs_for_session(value) for value in session_ids if value
+        }
+
 
 @dataclass
 class FakeAutomationStore:
     async def lineage(self, run_id: str | None = None) -> list[dict[str, Any]]:
         return []
+
+    async def lineage_children(
+        self, parent_run_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        return {}
 
     async def add_lineage(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return {}

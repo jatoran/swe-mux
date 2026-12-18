@@ -1597,6 +1597,7 @@
   "agent_authority.schedule_grant": "在此安排计划运行",
   "project_files.schedule_grant_invalid": "schedule_grant 必须为 draft 或 granted",
   "config.agent_schedule_budget": "每小时计划请求次数必须介于 0 和 1000 之间",
+  "schedules.list_state": "state 必须是 all 或 active，而不是 {value1}",
   "schedules.rearm_expired": "此计划已过结束日期；请先修改或清除结束日期，再重新启用。",
   "doctor.harnessWithoutCommand": "此计算机上使用过 {value1}，但在 PATH 中找不到它的命令，因此无法为它启动会话。"
 }

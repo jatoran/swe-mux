@@ -139,6 +139,7 @@ export function clipboardPayload(): unknown {
 export function schedulesPayload(): unknown {
   return {
     schedules: [],
+    counts: { total: 0, active: 0 },
     status: { enabled: false, total: 0, armed: 0 },
   }
 }

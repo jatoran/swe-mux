@@ -781,17 +781,21 @@ async def test_the_latest_run_follows_a_restart_like_a_resume() -> None:
         async def history_entry(self, identity: str) -> dict[str, Any] | None:
             return rows.get(identity)
 
+        async def history_entries(self, ids: list[str]) -> dict[str, dict[str, Any]]:
+            return {value: rows[value] for value in ids if value in rows}
+
+        async def agent_runs_for_sessions(self, _ids: list[str]) -> dict[str, Any]:
+            return {}
+
     class Store:
-        async def lineage(self, run_id: str) -> list[dict[str, Any]]:
+        async def lineage_children(
+            self, parent_run_ids: list[str]
+        ) -> dict[str, list[dict[str, Any]]]:
             edges = [
                 {"parent_run_id": "run-1", "child_run_id": "run-2", "relation": "restart"},
                 {"parent_run_id": "run-1", "child_run_id": "run-9", "relation": "branch"},
             ]
-            return [
-                edge
-                for edge in edges
-                if run_id in (edge["parent_run_id"], edge["child_run_id"])
-            ]
+            return {"run-1": edges} if "run-1" in parent_run_ids else {}
 
     latest = await resolve_latest_run("run-1", history=History(), automation_store=Store())
     assert latest == {"id": "run-2"}

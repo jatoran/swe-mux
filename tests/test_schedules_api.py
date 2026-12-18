@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -50,10 +51,11 @@ class EventsStub:
 
 
 class HistoryStub:
-    """The two reads a resume schedule needs from History, and nothing else."""
+    """The reads a resume schedule needs from History, and nothing else."""
 
     def __init__(self, rows: dict[str, dict[str, Any]]) -> None:
         self.rows = rows
+        self.reads = 0
 
     async def history_entry(self, run_id: str) -> dict[str, Any] | None:
         return self.rows.get(run_id)
@@ -61,10 +63,27 @@ class HistoryStub:
     async def agent_runs_for_session(self, note_id: str) -> list[dict[str, Any]]:
         return [row for row in self.rows.values() if str(row.get("note_id") or "") == note_id]
 
+    async def history_entries(self, ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        self.reads += 1
+        return {value: self.rows[value] for value in ids if value in self.rows}
+
+    async def agent_runs_for_sessions(
+        self, session_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        self.reads += 1
+        return {
+            value: await self.agent_runs_for_session(value) for value in session_ids if value
+        }
+
 
 class AutomationStoreStub:
     async def lineage(self, run_id: str | None = None) -> list[dict[str, Any]]:
         return []
+
+    async def lineage_children(
+        self, parent_run_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        return {}
 
     async def annotations(self, **_kwargs: Any) -> list[dict[str, Any]]:
         return []
@@ -520,6 +539,91 @@ async def test_a_resume_whose_conversation_is_gone_says_so(app_and_spawns) -> No
         listed = await (await client.get("/api/schedules")).json()
         target = next(item for item in listed["schedules"] if item["id"] == row["id"])["target"]
         assert target == {"run_id": "run_a", "missing": True}
+
+
+async def test_the_active_listing_leaves_out_what_the_tab_folds_and_still_counts_it(  # type: ignore[no-untyped-def]
+    app_and_spawns,
+) -> None:
+    app, _spawned = app_and_spawns
+    async with TestClient(TestServer(app)) as client:
+        armed = await (await client.post("/api/projects/p1/schedules", json=definition())).json()
+        paused = await (await client.post("/api/projects/p1/schedules", json=definition())).json()
+        await client.patch(f"/api/schedules/{paused['id']}", json={"enabled": False})
+
+        active = await (await client.get("/api/schedules?project_id=p1&state=active")).json()
+        everything = await (await client.get("/api/schedules?project_id=p1")).json()
+        refused = await client.get("/api/schedules?state=paused")
+
+    assert [row["id"] for row in active["schedules"]] == [armed["id"]]
+    assert {row["id"] for row in everything["schedules"]} == {armed["id"], paused["id"]}
+    # The folded section's heading is drawn from this without its rows.
+    assert active["counts"] == everything["counts"] == {"total": 2, "active": 1}
+    assert refused.status == 400
+
+
+async def test_a_listing_does_not_read_more_often_as_it_grows(app_and_spawns) -> None:  # type: ignore[no-untyped-def]
+    """The regression behind an 8 to 14 second tab: one set of reads per schedule."""
+    app, _spawned = app_and_spawns
+    store: ScheduleStore = app[keys.SCHEDULE_STORE]
+    history = app[keys.HISTORY]
+    run = store._run
+    reads = 0
+
+    async def counted(fn: Any) -> Any:
+        nonlocal reads
+        reads += 1
+        return await run(fn)
+
+    async with TestClient(TestServer(app)) as client:
+
+        async def cost() -> tuple[int, int]:
+            nonlocal reads
+            reads = history.reads = 0
+            store._run = counted  # type: ignore[method-assign]
+            response = await client.get("/api/schedules")
+            store._run = run  # type: ignore[method-assign]
+            assert response.status == 200
+            return reads, history.reads
+
+        for kind in ("run", "latest_of_session"):
+            body = resume_definition(target_kind=kind)
+            assert (await client.post("/api/projects/p1/schedules", json=body)).status == 201
+        few = await cost()
+        for _ in range(12):
+            body = resume_definition(target_kind="latest_of_session")
+            assert (await client.post("/api/projects/p1/schedules", json=body)).status == 201
+        assert await cost() == few
+
+
+async def test_recent_runs_are_bounded_per_schedule_and_newest_first(tmp_path: Path) -> None:
+    store = ScheduleStore(tmp_path / "mux.db")
+    try:
+        ids = []
+        for count in (3, 1, 0):
+            spec = parse_spec(definition())
+            created = await store.create(
+                project_id="p1",
+                project_root=str(tmp_path),
+                spec=spec,
+                next_fire_at=None,
+                now=1.0,
+            )
+            ids.append(str(created["id"]))
+            for index in range(count):
+                await store.claim_run(
+                    schedule_id=str(created["id"]),
+                    project_id="p1",
+                    fire_key=f"fire-{index}",
+                    due_at=None,
+                    now=100.0 + index,
+                )
+        recent = await store.recent_runs(ids, limit=2)
+        assert [run["started_at"] for run in recent[ids[0]]] == [102.0, 101.0]
+        assert recent[ids[1]] == await store.runs(ids[1], limit=2)
+        assert ids[2] not in recent
+        assert await store.recent_runs([]) == {}
+    finally:
+        store.close()
 
 
 async def test_a_resume_may_not_name_a_harness(app_and_spawns) -> None:  # type: ignore[no-untyped-def]

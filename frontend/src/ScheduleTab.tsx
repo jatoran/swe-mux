@@ -10,11 +10,14 @@ import {
 } from './branchPoints'
 import type { ProjectScope } from './processFleet'
 import {
+  rememberScheduleListing, rememberedScheduleListing, scheduleListingPath, type ScheduleListing,
+} from './scheduleListing'
+import {
   BLOCKED_LABELS, CRON_PRESETS, OUTCOME_LABELS, TARGET_KIND_COPY, absoluteLabel, actionLabel,
   advancedOptionsSet, attentionReason, authorLabel, cadenceLabel, draftFromSchedule, draftToBody,
   emptyDraft, frequencyLabel, groupByProject, inactiveLabel, isAgentAuthored, isAwaitingApproval,
   presetForCron, scheduleSections, targetIsMissing, untilLabel,
-  type Schedule, type ScheduleDraft, type ScheduleStatus, type ScheduleTargetKind,
+  type Schedule, type ScheduleDraft, type ScheduleTargetKind,
   type ScheduleWhenLive,
 } from './schedules'
 import { transcriptSpeaker } from './transcriptView'
@@ -74,19 +77,25 @@ type Props = {
   onDone: () => void
 }
 
-type ListResponse = { schedules: Schedule[]; status: ScheduleStatus }
+const NO_SCHEDULES: Schedule[] = []
 
 const REFRESH_MS = 30_000
 
 export function ScheduleTab({
   project, projects, profiles, scope, onScope, onOpenSession, seed, onSeedConsumed, onDone,
 }: Props) {
-  const [schedules, setSchedules] = useState<Schedule[]>([])
-  const [status, setStatus] = useState<ScheduleStatus | null>(null)
+  // Held with the scope it answers, so a scope change never draws the last scope's rows
+  // under the new one's name: it draws what that scope last answered, or nothing yet.
+  const [held, setHeld] = useState<{ scope: string; listing: ScheduleListing } | null>(null)
+  const listing = held && held.scope === scope ? held.listing : rememberedScheduleListing(scope)
+  const schedules = listing?.schedules || NO_SCHEDULES
+  const status = listing?.status || null
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
-  const [editing, setEditing] = useState<string | null>(null)
+  // The schedule itself rather than its id: a one-time schedule can fire while it is being
+  // edited and leave the list, and Save must still change it instead of writing a second.
+  const [editing, setEditing] = useState<Schedule | 'new' | null>(null)
   const [draft, setDraft] = useState<ScheduleDraft>(emptyDraft)
   const [expanded, setExpanded] = useState<string | null>(null)
   // A delete takes the run history with it and cannot be undone, so it is two presses
@@ -95,17 +104,17 @@ export function ScheduleTab({
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null)
   // Paused and finished schedules are a record rather than something to act on, so
   // they start folded. Per mount on purpose: reopening the tab leads with what is live.
+  // They are also not read until they are opened (`scheduleListing.ts`).
   const [showOff, setShowOff] = useState(false)
   const generation = useRef(0)
 
   const load = async () => {
     const ticket = ++generation.current
     try {
-      const query = scope ? `?project_id=${encodeURIComponent(scope)}` : ''
-      const payload = await api<ListResponse>('GET', `/api/schedules${query}`, undefined, { timeoutMs: 15_000 })
+      const payload = await api<ScheduleListing>('GET', scheduleListingPath(scope, showOff), undefined, { timeoutMs: 15_000 })
       if (ticket !== generation.current) return
-      setSchedules(payload.schedules)
-      setStatus(payload.status)
+      rememberScheduleListing(scope, payload)
+      setHeld({ scope, listing: payload })
       setError('')
     } catch (cause) {
       if (ticket !== generation.current) return
@@ -130,7 +139,7 @@ export function ScheduleTab({
       clearInterval(timer)
       window.removeEventListener('mux:schedules-changed', onChanged)
     }
-  }, [scope])
+  }, [scope, showOff])
 
   // A seed is a request to author one schedule, so it opens the editor once and is
   // handed back immediately. Keeping it would reopen the form every time the tab
@@ -169,7 +178,7 @@ export function ScheduleTab({
 
   const startEdit = (schedule: Schedule) => {
     setDraft(draftFromSchedule(schedule))
-    setEditing(schedule.id)
+    setEditing(schedule)
   }
 
   const save = async (schedule: Schedule | null) => {
@@ -186,7 +195,7 @@ export function ScheduleTab({
   }
 
   if (editing !== null) {
-    const schedule = schedules.find(item => item.id === editing) || null
+    const schedule = editing === 'new' ? null : schedules.find(item => item.id === editing.id) || editing
     return <ScheduleEditor
       draft={draft}
       onDraft={setDraft}
@@ -390,7 +399,10 @@ export function ScheduleTab({
         {group.rows.map(row)}
       </div>)
 
-  const empty = !schedules.length
+  // What is off is counted by the daemon and only its rows wait to be asked for, so the
+  // heading is right before the section is ever opened.
+  const offCount = listing ? Math.max(listing.counts.total - listing.counts.active, sections.off.length) : 0
+  const empty = !schedules.length && !offCount
 
   return <div class="schedule-tab">
     <div class="schedule-filters">
@@ -417,9 +429,9 @@ export function ScheduleTab({
       consequence={t("ScheduleTab.5463ec94b3")}
       onGranted={load}/>}
     <div class="schedule-body">
-      {loading && empty && <p class="schedule-empty">{t("ScheduleTab.10646fb3fb")}</p>}
+      {loading && !listing && <p class="schedule-empty">{t("ScheduleTab.10646fb3fb")}</p>}
       {error && <p class="schedule-error" role="alert">{error}</p>}
-      {!loading && empty && <p class="schedule-empty">
+      {listing && empty && <p class="schedule-empty">
         {scope ? t("ScheduleTab.2f5f825f0d") : t("ScheduleTab.beb4d49009")}
       </p>}
       {sections.attention.length > 0 && <section class="schedule-section attention">
@@ -430,10 +442,11 @@ export function ScheduleTab({
         <h4>{t("ScheduleTab.sectionArmed", { count: sections.armed.length })}</h4>
         {rows(sections.armed)}
       </section>}
-      {sections.off.length > 0 && <section class="schedule-section off">
+      {offCount > 0 && <section class="schedule-section off">
         <h4><button type="button" aria-expanded={showOff} onClick={() => setShowOff(value => !value)}>
-          {t("ScheduleTab.sectionOff", { count: sections.off.length })}
+          {t("ScheduleTab.sectionOff", { count: offCount })}
         </button></h4>
+        {showOff && !sections.off.length && loading && <p class="schedule-empty">{t("ScheduleTab.10646fb3fb")}</p>}
         {showOff && rows(sections.off)}
       </section>}
     </div>

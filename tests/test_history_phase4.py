@@ -105,6 +105,34 @@ async def test_nested_agent_history_keeps_the_owning_terminal_note_id(tmp_path: 
     history.close()
 
 
+async def test_batched_run_reads_answer_what_the_single_ones_do(tmp_path: Path) -> None:
+    history = HistoryIndex(tmp_path / "mux.db")
+    for name in ("one", "two"):
+        session = agent(name, "claude", tmp_path)
+        session.agent_run_id = f"{name}-run"
+        await history.session_promoted(session, str(tmp_path / f"{name}.jsonl"))
+
+    entries = await history.history_entries(["two-run", "one-run", "two-run", "", "gone"])
+    assert set(entries) == {"one-run", "two-run"}
+    assert entries["one-run"] == await history.history_entry("one-run")
+    runs = await history.agent_runs_for_sessions(["one", "two", "gone"])
+    assert {key: [row["id"] for row in rows] for key, rows in runs.items()} == {
+        "one": ["one-run"],
+        "two": ["two-run"],
+    }
+    assert runs["one"] == await history.agent_runs_for_session("one")
+    assert await history.agent_runs_for_session("gone") == []
+
+    # A session's runs are a seek, not a pass over every visible conversation.
+    plan = history._db.execute(
+        "EXPLAIN QUERY PLAN SELECT * FROM history "
+        "WHERE note_id IN (?) AND agent_visible=1 AND external=0",
+        ("one",),
+    ).fetchall()
+    assert any("idx_history_note" in str(tuple(row)) for row in plan)
+    history.close()
+
+
 async def test_identity_repair_quarantines_false_run_and_reopens_root(
     tmp_path: Path,
 ) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from aiohttp import web
@@ -18,7 +19,7 @@ from ..config import Config
 from ..errors import NotFound
 from ..http_support import json_response
 from ..schedule_authoring import ScheduleAuthoringService
-from ..schedule_store import APPROVAL_PENDING, ScheduleStore
+from ..schedule_store import APPROVAL_PENDING, ScheduleStore, counts_as_active
 from ..scheduler import ScheduleService, spec_from_row
 from ..schedules import (
     fires_per_day,
@@ -28,7 +29,7 @@ from ..schedules import (
     parse_spec,
     parse_trigger,
 )
-from ..session_resume import resolve_latest_run
+from ..session_resume import resolve_latest_runs
 from ..ui_messages import ui_message
 from .support import _human_sender_kind, _observations_project
 
@@ -49,45 +50,74 @@ def _authoring(request: web.Request) -> ScheduleAuthoringService:
     return service
 
 
-async def _schedule_view(
-    request: web.Request, schedule: dict[str, Any], *, runs: int = 5
-) -> dict[str, Any]:
-    """One schedule, plus the two things a reader cannot derive from the row.
+async def _schedule_view(request: web.Request, schedule: dict[str, Any]) -> dict[str, Any]:
+    """One schedule, described exactly as the listing describes it."""
+    return (await _schedule_views(request, [schedule]))[0]
+
+
+async def _schedule_views(
+    request: web.Request, schedules: Sequence[dict[str, Any]], *, runs: int = 5
+) -> list[dict[str, Any]]:
+    """Schedules, each with what a reader cannot derive from its row.
 
     `blocked` is the live permission answer rather than a stored flag: a Project
     can be opted out after a schedule was written, and a row that still reads
     `enabled` while nothing will ever fire is the exact lie this surface exists
     to avoid. `runs` is the recent history the tab shows under the row.
+
+    Everything is read for the whole list at once. Read per row, 206 schedules were
+    some five hundred waits on the store threads and took 8 to 14 seconds on a busy
+    daemon (2026-12-18); the number of reads here does not grow with the list.
     """
+    started = time.monotonic()
     store: ScheduleStore = request.app[keys.SCHEDULE_STORE]
-    project = request.app[keys.PROJECTS].projects.get(str(schedule["project_id"]))
-    blocked = ""
-    if project is None:
-        blocked = "project_missing"
-    else:
-        gate = request.app.get(keys.AUTOMATION_GATE)
-        if gate is not None and "scheduled_runs" not in await gate(str(project.root)):
-            blocked = "automation_disabled"
+    projects = request.app[keys.PROJECTS].projects
+    gate = request.app.get(keys.AUTOMATION_GATE)
     config: Config = request.app[keys.CONFIG]
-    if not config.scheduled_runs_enabled:
-        blocked = blocked or "install_disabled"
-    return {
-        **schedule,
-        "project_name": project.name if project else "",
-        "blocked": blocked,
-        # Read live for the same reason `blocked` is: the session a fire started is
-        # closed by a person whenever they like, and this is what the overlap guard
-        # will read at the next fire.
-        "run_in_progress": _schedule_service(request).run_in_progress(schedule),
-        "target": await _schedule_target_view(request, schedule),
-        "runs": await store.runs(str(schedule["id"]), limit=runs),
-    }
+    service = _schedule_service(request)
+    blocked: dict[str, str] = {}
+    for project_id in dict.fromkeys(str(schedule["project_id"]) for schedule in schedules):
+        project = projects.get(project_id)
+        if project is None:
+            reason = "project_missing"
+        elif gate is not None and "scheduled_runs" not in await gate(str(project.root)):
+            reason = "automation_disabled"
+        else:
+            reason = "" if config.scheduled_runs_enabled else "install_disabled"
+        blocked[project_id] = reason
+    targets = await _schedule_target_views(request, schedules)
+    recent = await store.recent_runs([str(schedule["id"]) for schedule in schedules], limit=runs)
+    views = []
+    for schedule in schedules:
+        project = projects.get(str(schedule["project_id"]))
+        views.append(
+            {
+                **schedule,
+                "project_name": project.name if project else "",
+                "blocked": blocked[str(schedule["project_id"])],
+                # Read live for the same reason `blocked` is: the session a fire started
+                # is closed by a person whenever they like, and this is what the overlap
+                # guard will read at the next fire.
+                "run_in_progress": service.run_in_progress(schedule),
+                "target": targets.get(str(schedule["id"])),
+                "runs": recent.get(str(schedule["id"]), []),
+            }
+        )
+    log.debug(
+        "schedule_views schedules=%d targets=%d ms=%.0f",
+        len(views),
+        len(targets),
+        (time.monotonic() - started) * 1000,
+    )
+    return views
 
 
-async def _schedule_target_view(
-    request: web.Request, schedule: dict[str, Any]
-) -> dict[str, Any] | None:
-    """What a resume schedule points at, named the way the operator would name it.
+async def _schedule_target_views(
+    request: web.Request, schedules: Sequence[dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    """What each resume schedule points at, named the way the operator would name it.
+
+    Keyed by schedule id; a schedule that starts a new session has no entry.
 
     Resolved on read rather than stored beside the id, for the same reason `blocked`
     is: a stored label would keep claiming a conversation that has since been deleted
@@ -99,41 +129,63 @@ async def _schedule_target_view(
     got to, which is the one thing about that kind a reader cannot work out for
     themselves.
     """
-    if str(schedule.get("action") or "spawn") != "resume":
-        return None
-    run_id = str(schedule.get("target_run_id") or "")
+    pointing = {
+        str(schedule["id"]): schedule
+        for schedule in schedules
+        if str(schedule.get("action") or "spawn") == "resume"
+    }
+    if not pointing:
+        return {}
+    run_ids = {key: str(item.get("target_run_id") or "") for key, item in pointing.items()}
     history = request.app.get(keys.HISTORY)
-    if not run_id or history is None:
-        return {"run_id": run_id, "missing": True}
-    row = await history.history_entry(run_id)
-    if row is None:
-        return {"run_id": run_id, "missing": True}
-    resolved = row
-    if str(schedule.get("target_kind")) == "latest_of_session":
-        resolved = (
-            await resolve_latest_run(
-                run_id,
-                history=history,
-                automation_store=request.app[keys.AUTOMATION_STORE],
+    rows: dict[str, dict[str, Any]] = {}
+    latest: dict[str, dict[str, Any]] = {}
+    if history is not None:
+        rows = await history.history_entries([value for value in run_ids.values() if value])
+        rolling = [
+            run_ids[key]
+            for key, item in pointing.items()
+            if run_ids[key] in rows and str(item.get("target_kind")) == "latest_of_session"
+        ]
+        if rolling:
+            latest = await resolve_latest_runs(
+                rolling, history=history, automation_store=request.app[keys.AUTOMATION_STORE]
             )
-            or row
-        )
     # The two-name rule is `session_titles.py`'s, and asking it is what keeps this row in
     # step with the History browser, the sidebar, and every other surface that names a run.
     titles = await session_titles.generated_titles(
         request.app.get(keys.AUTOMATION_STORE),
-        {session_titles.row_run_id(row), session_titles.row_run_id(resolved)},
+        {session_titles.row_run_id(row) for row in (*rows.values(), *latest.values())},
     )
-    return {
-        "run_id": run_id,
-        "missing": False,
-        "backend": str(row.get("backend") or ""),
-        "name": session_titles.row_display_name(row, titles),
-        "resolved_run_id": str(resolved["id"]),
-        "resolved_name": session_titles.row_display_name(resolved, titles),
-        "resolved_at": resolved.get("last_message_at") or resolved.get("spawned_at"),
-        "context_pct": resolved.get("final_context_pct"),
-    }
+    views: dict[str, dict[str, Any]] = {}
+    for key, item in pointing.items():
+        run_id = run_ids[key]
+        row = rows.get(run_id)
+        if row is None:
+            views[key] = {"run_id": run_id, "missing": True}
+            continue
+        resolved = row
+        if str(item.get("target_kind")) == "latest_of_session":
+            resolved = latest.get(run_id) or row
+        views[key] = {
+            "run_id": run_id,
+            "missing": False,
+            "backend": str(row.get("backend") or ""),
+            "name": session_titles.row_display_name(row, titles),
+            "resolved_run_id": str(resolved["id"]),
+            "resolved_name": session_titles.row_display_name(resolved, titles),
+            "resolved_at": resolved.get("last_message_at") or resolved.get("spawned_at"),
+            "context_pct": resolved.get("final_context_pct"),
+        }
+    return views
+
+
+def _is_active(schedule: dict[str, Any]) -> bool:
+    return counts_as_active(
+        enabled=schedule["enabled"],
+        approval_state=schedule["approval_state"],
+        last_outcome=schedule["last_outcome"],
+    )
 
 
 async def list_schedules(request: web.Request) -> web.Response:
@@ -142,16 +194,26 @@ async def list_schedules(request: web.Request) -> web.Response:
     The unscoped form is what makes the tab's fleet toggle possible: "what fires
     tonight" is not a per-Project question, even though every schedule belongs to
     exactly one Project.
+
+    `state=active` leaves out what the tab folds away. Finished schedules are kept as a
+    record and only accumulate - 175 of one Project's 206, and 88% of its answer - so a
+    reader who has not opened that section should not wait for it. `counts` says how
+    many there are either way, which is what the folded section's heading shows.
     """
+    state = request.query.get("state") or "all"
+    if state not in {"all", "active"}:
+        raise ValueError(ui_message("schedules.list_state", value1=state))
     store: ScheduleStore = request.app[keys.SCHEDULE_STORE]
     project_id = request.query.get("project_id") or None
     if project_id and project_id not in request.app[keys.PROJECTS].projects:
         raise ValueError(ui_message("schedules.5b235e325f", value1=project_id))
     rows = await store.list_schedules(project_id)
+    active = [row for row in rows if _is_active(row)]
     service = _schedule_service(request)
     return json_response(
         {
-            "schedules": [await _schedule_view(request, row) for row in rows],
+            "schedules": await _schedule_views(request, active if state == "active" else rows),
+            "counts": {"total": len(rows), "active": len(active)},
             "status": await service.status(),
         }
     )
@@ -178,7 +240,7 @@ async def list_project_schedules(request: web.Request) -> web.Response:
     return json_response(
         {
             "project_id": project.id,
-            "schedules": [await _schedule_view(request, row) for row in rows],
+            "schedules": await _schedule_views(request, rows),
             "status": await service.status(),
         }
     )

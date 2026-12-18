@@ -70,6 +70,9 @@ _PRUNE_BATCH_ROWS = 500
 #: exactly like a table that had nothing left to remove.
 _PRUNE_MAX_BATCHES = 400
 
+#: Ids bound per `lineage_children` statement, under SQLite's default 999-variable ceiling.
+_LINEAGE_ID_CHUNK = 400
+
 AUTOMATION_SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS automation_annotations (
@@ -2408,6 +2411,35 @@ class AutomationStore:
                 item["metadata"] = json.loads(item.pop("metadata_json"))
                 result.append(item)
             return result
+
+        return await self._run(op)
+
+    async def lineage_children(
+        self, parent_run_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Edges leaving each of these runs, oldest first, keyed by parent run id.
+
+        The batch half of `lineage`, for a caller walking many conversations at once.
+        A run nothing continues has no entry.
+        """
+        wanted = [value for value in dict.fromkeys(parent_run_ids) if value]
+        if not wanted:
+            return {}
+
+        def op() -> dict[str, list[dict[str, Any]]]:
+            found: dict[str, list[dict[str, Any]]] = {}
+            for start in range(0, len(wanted), _LINEAGE_ID_CHUNK):
+                chunk = wanted[start : start + _LINEAGE_ID_CHUNK]
+                placeholders = ",".join("?" for _ in chunk)
+                for row in self._db.execute(
+                    f"SELECT * FROM session_lineage WHERE parent_run_id IN ({placeholders}) "
+                    "ORDER BY created_at",
+                    chunk,
+                ):
+                    item = dict(row)
+                    item["metadata"] = json.loads(item.pop("metadata_json"))
+                    found.setdefault(str(item["parent_run_id"]), []).append(item)
+            return found
 
         return await self._run(op)
 

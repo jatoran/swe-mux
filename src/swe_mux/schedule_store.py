@@ -35,7 +35,7 @@ import json
 import sqlite3
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -170,6 +170,9 @@ _ADDED_INDEXES = (
 # conversation was already open, so its prompt was queued into that pane instead of
 # opening a second one (`when_live = 'deliver'`).
 OUTCOMES = ("started", "spawned", "delivered", "skipped", "failed", "missed")
+
+#: Ids bound per `recent_runs` statement, under SQLite's default 999-variable ceiling.
+_SCHEDULE_ID_CHUNK = 400
 
 AUTHOR_USER = "user"
 AUTHOR_AGENT = "agent"
@@ -915,6 +918,35 @@ class ScheduleStore:
                     (bounded,),
                 ).fetchall()
             return [_row_to_run(row) for row in rows]
+
+        return await self._run(op)
+
+    async def recent_runs(
+        self, schedule_ids: Sequence[str], *, limit: int = 5
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Each schedule's newest runs, newest first, keyed by schedule id.
+
+        `runs` for a whole listing in one query. A schedule that never ran has no entry.
+        """
+        wanted = [value for value in dict.fromkeys(schedule_ids) if value]
+        bounded = max(1, min(int(limit), 200))
+        if not wanted:
+            return {}
+
+        def op() -> dict[str, list[dict[str, Any]]]:
+            found: dict[str, list[dict[str, Any]]] = {}
+            for start in range(0, len(wanted), _SCHEDULE_ID_CHUNK):
+                chunk = wanted[start : start + _SCHEDULE_ID_CHUNK]
+                placeholders = ",".join("?" for _ in chunk)
+                for row in self._db.execute(
+                    "SELECT * FROM (SELECT *, ROW_NUMBER() OVER ("
+                    "PARTITION BY schedule_id ORDER BY started_at DESC) AS recency "
+                    f"FROM schedule_runs WHERE schedule_id IN ({placeholders})) "
+                    "WHERE recency<=? ORDER BY schedule_id, recency",
+                    (*chunk, bounded),
+                ):
+                    found.setdefault(str(row["schedule_id"]), []).append(_row_to_run(row))
+            return found
 
         return await self._run(op)
 

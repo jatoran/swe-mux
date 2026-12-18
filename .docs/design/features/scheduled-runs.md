@@ -42,6 +42,8 @@ The tab is the narrowest column in the app, so a folded row is two lines and eve
   *Needs you* holds an agent's pending request, an armed row that cannot fire, and a row whose last run failed.
   *Armed* holds what will fire on its own, soonest first.
   *Paused and finished* holds everything that will not fire, and starts folded because it is a record rather than something to act on.
+  Its rows are read only when it is opened: the list asks for `state=active` and draws the folded heading's number from the answer's `counts`.
+  That record only accumulates, and on 2026-12-18 it was 175 of one Project's 206 schedules and 88% of every answer.
 - **In the every-Project view** rows are grouped under the Project they belong to, in the order the list arrived in, so the Project whose schedule fires soonest leads.
 - **A folded row** is an arm/pause switch, the name, when it next fires, then the cadence and what it does.
   The switch is beside the row's fold and never inside it, because arming and opening are different acts.
@@ -60,6 +62,10 @@ The tab is the narrowest column in the app, so a folded row is two lines and eve
   An error in any other field is Save's to report.
 - **There is no refresh button.**
   The tab re-reads every 30 seconds and whenever a `schedule_changed` or `schedule_fired` event arrives.
+- **Reopening the tab draws the scope's last answer at once** and re-reads underneath (`frontend/src/scheduleListing.ts`), so a moment-old list stands in for a blank one.
+- **The listing reads in batches.**
+  Permission, targets, titles and run history are each resolved once for the whole list (`routes/schedules.py::_schedule_views`), so the number of store reads does not grow with the number of schedules.
+  Resolved per row, the 206-schedule Project took 8 to 14 seconds to open on a busy daemon, nearly all of it waiting on the store threads.
 - **The tab's rail button badges how many schedules the active Project has active** (`drawerTabBadge`, `frontend/src/drawerTabs.ts`), on the drawer's tab strips and the collapsed desktop launcher alike.
   Active means armed, waiting on a decision, or stopped on a failed run: the rows of *Needs you* and *Armed*, and none of *Paused and finished*.
   It is what says, without opening the tab, whether a Project runs anything on its own; a count that included paused and finished rows would badge a Project that has not started a session by itself in months.
@@ -386,6 +392,7 @@ The per-schedule settings (`overlap`, `daily_run_cap`, `catch_up`, `expires_at`)
 - `src/swe_mux/server.py` - the routes, the live `blocked` answer, the resolved `target`, and `GET /api/history/{id}/branch-points`.
 - `src/swe_mux/routes/schedules.py` - the routes, including `POST /api/schedules/{id}/decide` and `GET /api/schedules/summary`; `src/swe_mux/routes/queue.py` adds `schedule_requests` to the Fleet Queue view.
 - `src/swe_mux/mcp.py`, `src/swe_mux/mcp_contract.py` - `request_schedule`, `cancel_schedule`, `list_schedules`.
+- `frontend/src/scheduleListing.ts` - what the tab asks for, and the last answer it keeps per scope.
 - `frontend/src/ScheduleTab.tsx`, `frontend/src/schedules.ts` - the drawer tab and its pure helpers: the three sections, the one reason a row gives, Project grouping, and the editor's fold count.
 - `frontend/src/processFleet.ts` - `resolveProjectScope`, the scope resolver the Schedule and Processes tabs share.
 - `frontend/src/drawerTabs.ts`, `frontend/src/App.tsx` - the tab's rail badge and the per-Project summary it is read from.

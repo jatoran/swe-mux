@@ -1046,6 +1046,15 @@ class HistoryIndex:
         self._db.execute(
             "CREATE INDEX IF NOT EXISTS idx_artifacts_scope ON artifacts(project_scope_id)"
         )
+        # Every run of one terminal session, which is how a rollover chain is walked.
+        # Without it each walk read every visible row: 113 ms per session on a
+        # 13,104-row table (2026-12-18). The two flags are in the key so the planner
+        # prefers it over `idx_history_agent_filters`, which also matches
+        # `agent_visible=1` and is the index it was wrongly choosing.
+        self._db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_history_note "
+            "ON history(note_id,agent_visible,external)"
+        )
 
     def _drop_message_search_triggers(self) -> None:
         for trigger in _MESSAGE_SEARCH_TRIGGERS:
@@ -4360,6 +4369,30 @@ class HistoryIndex:
 
         return await self._run(op)
 
+    async def history_entries(self, ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+        """Many whole rows at once, keyed by run id; an unknown id is simply absent.
+
+        `history_entry` for a caller resolving a list. Each single read is a round
+        trip through the one history executor thread, so a hundred of them cost a
+        hundred waits behind whatever else that thread is doing.
+        """
+        wanted = [value for value in dict.fromkeys(ids) if value]
+        if not wanted:
+            return {}
+
+        def op() -> dict[str, dict[str, Any]]:
+            found: dict[str, dict[str, Any]] = {}
+            for start in range(0, len(wanted), _NAMING_ROW_CHUNK):
+                chunk = wanted[start : start + _NAMING_ROW_CHUNK]
+                placeholders = ",".join("?" for _ in chunk)
+                for row in self._db.execute(
+                    f"SELECT * FROM history WHERE id IN ({placeholders})", chunk
+                ):
+                    found[str(row["id"])] = _public_history_row(row)
+            return found
+
+        return await self._run(op)
+
     async def history_naming_rows(self, ids: Sequence[str]) -> dict[str, dict[str, Any]]:
         """Naming fields of many rows at once, keyed by both row id and session id.
 
@@ -4408,14 +4441,32 @@ class HistoryIndex:
 
     async def agent_runs_for_session(self, session_id: str) -> list[dict[str, Any]]:
         """Visible mux-owned runs belonging to one persistent terminal session."""
+        return (await self.agent_runs_for_sessions([session_id])).get(session_id, [])
 
-        def op() -> list[dict[str, Any]]:
-            rows = self._db.execute(
-                "SELECT * FROM history WHERE note_id=? AND agent_visible=1 AND external=0 "
-                "ORDER BY COALESCE(agent_run_seq,0),spawned_at,id",
-                (session_id,),
-            ).fetchall()
-            return [_public_history_row(row) for row in rows]
+    async def agent_runs_for_sessions(
+        self, session_ids: Sequence[str]
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Each session's visible mux-owned runs, oldest first, keyed by session id.
+
+        A session with no such run has no entry.
+        """
+        wanted = [value for value in dict.fromkeys(session_ids) if value]
+        if not wanted:
+            return {}
+
+        def op() -> dict[str, list[dict[str, Any]]]:
+            found: dict[str, list[dict[str, Any]]] = {}
+            for start in range(0, len(wanted), _NAMING_ROW_CHUNK):
+                chunk = wanted[start : start + _NAMING_ROW_CHUNK]
+                placeholders = ",".join("?" for _ in chunk)
+                for row in self._db.execute(
+                    f"SELECT * FROM history WHERE note_id IN ({placeholders}) "
+                    "AND agent_visible=1 AND external=0 "
+                    "ORDER BY COALESCE(agent_run_seq,0),spawned_at,id",
+                    chunk,
+                ):
+                    found.setdefault(str(row["note_id"]), []).append(_public_history_row(row))
+            return found
 
         return await self._run(op)
 

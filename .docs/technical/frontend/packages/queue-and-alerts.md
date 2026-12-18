@@ -84,7 +84,7 @@ The badge itself is `drawerTabBadge` in `drawerTabs.ts` - one JSX-free rule for 
 
 ## Scheduled runs
 
-`ScheduleTab.tsx`, `schedules.ts`
+`ScheduleTab.tsx`, `schedules.ts`, `scheduleListing.ts`
 
 The drawer's Project-scoped Schedule tab, with its own Project/all-Projects scope owned by `App.tsx` like the Processes one and resolved by the same `processFleet.resolveProjectScope`, so an unset scope (follow the active Project) and `''` (every Project) stay distinct.
 It draws the inventory in three sections - what needs the reader, what is armed, and what is off and folded - with each row folded to an arm/pause switch, name, countdown, cadence and action.
@@ -95,6 +95,8 @@ The tab's rail badge is the active Project's count of active schedules, which is
 `App.tsx` reads it for every Project at once from `GET /api/schedules/summary`, keyed by Project id so a Project switch re-reads nothing, and refreshes it off `mux:schedules-changed`, the event the tab itself re-reads on.
 It is not derived from the listing, which resolves each row's live permission answer, target and runs.
 The daemon's rule (`schedule_store.counts_as_active`) and `scheduleSections` are held to one table, `frontend/test/fixtures/scheduleActiveCases.json`, read by both test suites; change the table first.
+
+`scheduleListing.ts` owns what the tab asks for - the active rows, and the rest only once the folded section is open - and the last answer per scope, painted on the next mount while the read runs again.
 
 `schedules.ts` owns the types and the pure presentation: cadence and duration wording, the countdown, ordering (armed and soonest first), and draft/body conversion.
 It also owns `attentionReason`, the one reason a row needs the reader, most urgent first; it is never the install-wide stop, which is stated once above the list, and never a deliberate pause.
