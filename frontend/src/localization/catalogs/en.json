@@ -6263,6 +6263,7 @@
   "branchPoints.d5e7a4485e": "This reply asked for a tool whose result had not arrived yet. A conversation cut here would not load.",
   "branchPoints.ec9c2942e3": "The conversation could not be read just now. Try again.",
   "branchPoints.ed3ef76ac8": "{backend} branches from where the conversation stands now, not from a chosen point.",
+  "branchPoints.turnUnfinished": "The agent had not finished its turn here. A branch can start only where a turn has ended.",
   "changeMap.028cdc72b3": "this session",
   "changeMap.0aa623b775": "What the edited files themselves import, one hop out.",
   "changeMap.0eb1179f06": "This session has no registered Project, and the map is built per Project.",

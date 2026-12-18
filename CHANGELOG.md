@@ -25,6 +25,12 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   Only the session that wrote a schedule could cancel it, and no agent could edit one, so every correction came back to you.
   An agent can now edit, pause, re-arm or cancel any schedule an agent wrote, through a new `update_schedule` tool and `cancel_schedule`.
   It follows the setting that already lets agents schedule directly, which is on by default; a Project set to approve each agent schedule still does, and schedules you wrote stay yours.
+- **Branch an Antigravity conversation.**
+  Branch now works in Antigravity sessions and, as with Claude, you pick the message to branch from; the new session opens beside the old one with the conversation so far.
+  The original is left alone, so you can branch while its agent is still working.
+  Antigravity copies whole turns, so a branch can start after a finished reply or before one of your messages, but not partway through a turn.
+  A schedule can start from a fixed message in an Antigravity conversation too.
+  Needs Antigravity CLI 1.5.29 or newer.
 - **Schedules show the model they will run with.**
   A schedule that names no model shows the default that applies, and opening it says where that came from.
 

@@ -1357,12 +1357,13 @@ on a pane that has not spoken yet is an ordinary thing to do:
 `default_mode` follows the role, because the two cuts are opposite acts on opposite kinds of
 message: a prompt is a thing to redo (`before`), an agent reply a thing to continue from
 (`after`). Eligibility is per point, not per harness — the same conversation offers a legal cut
-after one reply and an `unanswered_tool_calls` refusal after the next. `truncated` bounds only
+after one reply and an `unanswered_tool_calls` refusal after the next. An `acp_fork` harness
+forks whole turns, so its refusal is `turn_unfinished`. `truncated` bounds only
 which cuts can be *named*: a fork always carries the conversation from its first byte.
 
 `POST /sessions/{id}/branch` forks the conversation and returns
 `201 {session, source, strategy, fork, seed_text}` with the new pane already attached to the
-Project layout. `from_message_id`/`mode` are accepted only by a `transcript_fork` harness and
+Project layout. `from_message_id`/`mode` are accepted only where `from_message` is true and
 default to the newest point; `name` overrides the derived `B<n>-<source subject>`
 (`sessions.md`); `fork` reports `{conversation_id, from_message_id, mode, cut_offset,
 records_written, records_dropped, attachments_copied, bytes_written}`; `seed_text` is the prompt a
@@ -1372,7 +1373,7 @@ records_written, records_dropped, attachments_copied, bytes_written}`; `seed_tex
 carrying the cut and a bounded excerpt of the message it was made at. The
 refusals are all distinguishable, and none of them leaves a half-made pane behind:
 
-`strategy` is `transcript_fork` or `cli_fork`.
+`strategy` is `transcript_fork`, `acp_fork` or `cli_fork`.
 A CLI fork may return before its native id is discovered: event `branch_id` and lineage `branch_conversation_id` are then null, never the parent's id.
 A failed CLI fork reports `branch_sibling_failed` with null `conversation_id`, because no new conversation has been confirmed.
 
@@ -1389,8 +1390,12 @@ A failed CLI fork reports `branch_sibling_failed` with null `conversation_id`, b
 | `no_transcript` / `unreadable` / `dialect_unsupported` / `no_messages` | 409 | Nothing forkable to read |
 | `branch_point_unknown` | 409 | The named message is not in the conversation's current window |
 | `unanswered_tool_calls` | 409 | A cut there would leave a tool call unanswered, and the provider rejects such a conversation |
+| `turn_unfinished` | 409 | `acp_fork` only: the agent's turn had not ended there, and the CLI forks whole turns |
 | `outside_window` | 409 | Nothing precedes that message to cut after |
 | `empty_prefix` / `source_too_large` / `fork_id_taken` / `source_unreadable` | 409 | The writer refused the source (`transcript_fork.ForkRefused`) |
+| `cli_missing` / `cli_too_old` / `fork_unavailable` | 409 | `acp_fork` only: the CLI is not installed, is below the version that forks safely, or does not offer a fork |
+| `fork_failed` / `fork_timed_out` | 409 | `acp_fork` only: the CLI refused, stopped, or did not answer in time |
+| `fork_point_ignored` / `fork_unverified` | 409 | `acp_fork` only: the CLI's copy was cut elsewhere, or could not be read back; it is not opened |
 | `fork_write_failed` | 500 | The fork could not be written |
 | `branch_sibling_failed` | 503 | The branch exists but its pane would not stay up; carries `conversation_id` so it can be reopened from History |
 

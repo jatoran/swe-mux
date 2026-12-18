@@ -77,6 +77,7 @@ test('an ineligible point says what is wrong with it, not that it is unavailable
   // The reader can see the message; hiding the reason leaves them wondering why a
   // point in front of them is not offered.
   assert.match(branchIneligibilityMessage('unanswered_tool_calls'), /would not load/)
+  assert.match(branchIneligibilityMessage('turn_unfinished'), /had not finished its turn/)
   assert.match(branchIneligibilityMessage('outside_window'), /Nothing loaded before/)
   assert.equal(branchIneligibilityMessage(null), '')
   // An unknown code still reaches the reader rather than rendering blank.

@@ -252,10 +252,11 @@ and reattachable browser viewports.
   mode) is deliberately excluded: it changes how keys are *encoded* rather than what the
   terminal reports back, and nothing observed points at its loss causing harm.
 - **Branch** forks a conversation into a new pane and leaves the source pane exactly as it was.
-  Two strategies exist, declared per harness (`branch_strategy`), and they differ in who does the
-  forking.
-- **`transcript_fork`** (Claude) is mux's own, and it is the only one that can branch from a
-  chosen *point*. The daemon reads the source conversation, writes a **new** conversation file
+  Three strategies exist, declared per harness (`branch_strategy`), and they differ in who does the
+  forking. `transcript_fork` and `acp_fork` can branch from a chosen *point*
+  (`POINT_BRANCH_STRATEGIES`); both are made by `conversation_fork.fork_at`, which a scheduled
+  fork uses too.
+- **`transcript_fork`** (Claude) is mux's own. The daemon reads the source conversation, writes a **new** conversation file
   holding its records up to that point (`transcript_fork.py`), and resumes that file in a sibling
   pane. Nothing is typed into anybody's terminal, the source file is opened read-only, and the
   source pane keeps its conversation, its identity and its run. Everything a CLI-mediated fork
@@ -270,6 +271,24 @@ and reattachable browser viewports.
   The parent's id is only a command input; it must never seed the sibling's native id or inherited history row.
   It can only fork from where the conversation currently stands, so a request naming a point is refused (`branch_point_unsupported`).
   The readiness gate (`_branch_block_reason`: mid-turn, awaiting approval, ended, or unsent composer text) avoids branching an incomplete turn or leaving pending input behind.
+- **`acp_fork`** (Antigravity) has the CLI copy its own conversation, because agy keeps one in a
+  private database and a transcript prefix is not something it can open. mux starts `agy acp`,
+  the CLI's Agent Client Protocol server, for that one request (`acp_fork.py`, `agy_fork.py`).
+  Everything else is as for `transcript_fork`: nothing is typed, the source pane is not involved
+  and may be mid-turn or ended, and the new conversation's id is known before its pane opens.
+  - **agy forks whole turns**, so a cut is offered only where a turn has ended; elsewhere the
+    point is refused as `turn_unfinished`. The turn that is running can still be branched
+    before its prompt.
+  - **The copy is checked before it is opened.** agy answers a point it does not understand by
+    copying everything and reporting success, so mux reads the new conversation's last step and
+    refuses one that does not end in the chosen turn (`fork_point_ignored`). The refused copy
+    stays in agy's own conversation list, named in the log.
+  - **mux writes the inherited messages into the fork's transcript**, because agy logs only what
+    happens after a fork. agy appends to that file. It is the one file mux writes in agy's data
+    home, always inside the conversation mux has just had made.
+  - agy below 1.5.29 is refused before it is started (`cli_too_old`): per-turn forks arrived in
+    1.5.28, and until 1.5.29 starting the server could resume unrelated interrupted
+    conversations.
 - **Where a fork may be cut is a per-point answer, not a per-harness one**
   (`transcript_view.conversation_cut_points`). Every cut lands on a message's own end offset, so
   a fork's last record is always a real conversational record rather than whichever housekeeping

@@ -18,10 +18,12 @@ from .. import (
     conversation_index,
     session_titles,
 )
+from ..conversation_fork import PointFork, fork_at
 from ..errors import NotFound
 from ..harness import (
     assigns_conversation_id,
     branch_strategy,
+    branches_from_message,
     has_observable_transcript,
 )
 from ..http_support import json_response
@@ -30,13 +32,7 @@ from ..session import (
     SessionManager,
 )
 from ..spawn_probe import SpawnFailure, spawn_settled
-from ..transcript_fork import (
-    ForkPlan,
-    ForkRefused,
-    ForkUnsupported,
-    mint_conversation_id,
-    write_fork,
-)
+from ..transcript_fork import ForkRefused, ForkUnsupported
 from ..transcript_repair import resolve_row_transcript
 from ..transcript_view import (
     CONVERSATION_DEFAULT_LIMIT,
@@ -84,11 +80,6 @@ BRANCH_SIBLING_SETTLE_SECONDS = 3.0
 BRANCH_POINTS_TIMEOUT_SECONDS = 20.0
 
 
-# Writing the fork copies the prefix and its sidecar files. Generous, because the cost
-# is the conversation's size and a long one is the case worth being patient for.
-BRANCH_WRITE_TIMEOUT_SECONDS = 60.0
-
-
 # How much of the cut message is kept on the branch's lineage edge. Enough to
 # recognise which turn it was, and short enough that a lineage row never becomes a
 # second copy of a conversation in a table that is not a transcript store.
@@ -109,9 +100,9 @@ def _branch_block_reason(session: Any) -> tuple[str, str] | None:
     `cli_fork` has no chosen cut point, so keep the readiness gate to avoid
     branching an incomplete turn or leaving a pending prompt out of the branch.
 
-    A `transcript_fork` branch answers this question with the file system and is
-    therefore not gated: nothing is typed, the source file is opened read-only, and a
-    pane that is mid-turn or has already exited forks exactly as well as an idle one.
+    A branch cut at a point answers this question from the saved conversation and is
+    therefore not gated: nothing is typed, the source is only read, and a pane that
+    is mid-turn or has already exited forks exactly as well as an idle one.
 
     Permissive where it cannot see: a record with no state is not evidence of a bad
     state, and this gate exists to catch the known-bad ones rather than to demand
@@ -234,8 +225,8 @@ def _branch_mode_state(cut_at: CutPoint | None) -> dict[str, Any]:
     """Whether a cut landing on ``cut_at``'s end offset is available, and why not."""
     if cut_at is None:
         return {"eligible": False, "reason": "outside_window"}
-    if cut_at.open_tool_calls:
-        return {"eligible": False, "reason": "unanswered_tool_calls"}
+    if cut_at.refusal:
+        return {"eligible": False, "reason": cut_at.refusal}
     return {"eligible": True, "reason": None}
 
 
@@ -329,12 +320,12 @@ async def session_branch_points(request: web.Request) -> web.Response:
         "backend": record.backend,
         "conversation_id": conversation,
         "strategy": strategy,
-        "from_message": strategy == "transcript_fork",
+        "from_message": branches_from_message(record.backend),
         "points": [],
         "truncated": False,
         "reason": None,
     }
-    if strategy != "transcript_fork":
+    if not branches_from_message(record.backend):
         return json_response({**empty, "reason": "strategy_has_no_points"})
     outcome = await _read_branch_points(
         session.transcript_path, record.backend, record.native_session_id, limit
@@ -384,14 +375,14 @@ async def history_branch_points(request: web.Request) -> web.Response:
         "backend": backend,
         "conversation_id": str(row.get("native_id") or ""),
         "strategy": strategy,
-        "from_message": strategy == "transcript_fork",
+        "from_message": branches_from_message(backend),
         "points": [],
         "truncated": False,
         "reason": None,
     }
     if not row.get("agent_visible") or not has_observable_transcript(backend):
         return json_response({**empty, "reason": "not_agent"})
-    if strategy != "transcript_fork":
+    if not branches_from_message(backend):
         return json_response({**empty, "reason": "strategy_has_no_points"})
     # A row's recorded path can name a file the CLI has since moved, which reads here as
     # a conversation with no branch points rather than as a lookup that missed
@@ -425,10 +416,10 @@ async def history_branch_points(request: web.Request) -> web.Response:
     return json_response({**empty, "points": payload, "truncated": truncated})
 
 
-async def _branch_by_transcript_fork(
+async def _branch_at_point(
     request: web.Request, session: Any, conversation: str, body: dict[str, Any]
 ) -> tuple[dict[str, Any], str | None] | web.Response:
-    """Write the forked conversation, or the refusal explaining why there is none.
+    """Make the forked conversation, or the refusal explaining why there is none.
 
     Returns ``(fork_details, seed_text)``. ``seed_text`` is the message the cut
     excluded, and only for a ``before`` cut on something the operator typed: the
@@ -479,13 +470,8 @@ async def _branch_by_transcript_fork(
         )
     assert isinstance(detail, CutPoint)
     branch_cwd = record.run_cwd or record.cwd
-    fork_id = mint_conversation_id(record.backend)
-    # Derived from the cwd the new pane will run in, not from where the source file
-    # happens to sit. Claude resolves a conversation from its working directory, so a
-    # fork written beside a relocated source file is a fork the CLI cannot open.
-    target_path = adapter.transcript_path(fork_id, Path(branch_cwd))
     source_path = session.transcript_path
-    if target_path is None or source_path is None:
+    if source_path is None:
         return json_response(
             {
                 "error": ui_message("branch.acdf09e792", value1=record.backend),
@@ -493,28 +479,25 @@ async def _branch_by_transcript_fork(
             },
             409,
         )
-    plan = ForkPlan(
-        backend=record.backend,
-        source_path=source_path,
-        source_conversation_id=conversation,
-        fork_conversation_id=fork_id,
-        target_path=target_path,
-        cut_offset=cut,
-        title_marker=f"[branch {fork_id[:8]}]",
-    )
     log.info(
-        "branch fork writing session=%s conversation=%s fork=%s at %s/%s cut=%d cwd=%s",
+        "branch fork starting session=%s conversation=%s at %s/%s cut=%d cwd=%s",
         record.id,
         conversation,
-        fork_id,
         message_id,
         mode,
         cut,
         branch_cwd,
     )
     try:
-        written = await asyncio.wait_for(
-            asyncio.to_thread(write_fork, plan), timeout=BRANCH_WRITE_TIMEOUT_SECONDS
+        written = await fork_at(
+            PointFork(
+                backend=record.backend,
+                source_path=source_path,
+                conversation_id=conversation,
+                cut_offset=cut,
+                cwd=Path(branch_cwd),
+            ),
+            adapter,
         )
     except ForkRefused as exc:
         log.warning("branch fork of %s refused: %s (%s)", conversation, exc, exc.code)
@@ -550,10 +533,10 @@ async def _branch_by_transcript_fork(
 async def branch_session(request: web.Request) -> web.Response:
     """Fork a conversation into a new pane, leaving the source pane exactly as it was.
 
-    Two strategies, and they differ in who does the forking.
+    Three strategies, and they differ in who does the forking.
 
-    ``transcript_fork`` (Claude) is mux's own, and it is the one that can branch from
-    a *point*. The daemon reads the source conversation, writes a **new** conversation
+    ``transcript_fork`` (Claude) is mux's own, and it can branch from a *point*. The
+    daemon reads the source conversation, writes a **new** conversation
     file holding its records up to the chosen message, and resumes that in a sibling
     pane. Nothing is typed into anybody's terminal, the source file is opened
     read-only, and the source pane keeps its conversation, its identity and its run
@@ -565,7 +548,11 @@ async def branch_session(request: web.Request) -> web.Response:
     ``cli_fork`` (Codex) uses ``codex fork`` to create a new conversation with its
     own rollout. It can only fork from now and retains the readiness gate.
 
-    Both prove the sibling survived before handing it back (`spawn_probe.py`). A CLI
+    ``acp_fork`` (Antigravity) has the CLI's own protocol server copy the conversation
+    up to a chosen turn (`agy_fork.py`). From here it is a ``transcript_fork``: the new
+    conversation exists before the pane does, and the source pane is not involved.
+
+    All of them prove the sibling survived before handing it back (`spawn_probe.py`). A CLI
     that refuses the conversation it was given exits *after* the response announcing
     success, so an unverified branch reaches the operator as a grey pane and no
     message.
@@ -589,7 +576,7 @@ async def branch_session(request: web.Request) -> web.Response:
             422,
         )
     body = await request.json() if request.can_read_body else {}
-    if strategy != "transcript_fork" and body.get("from_message_id"):
+    if not branches_from_message(record.backend) and body.get("from_message_id"):
         return json_response(
             {
                 "error": ui_message("branch.88a4b393f2", value1=record.backend),
@@ -608,8 +595,8 @@ async def branch_session(request: web.Request) -> web.Response:
     events = request.app.get(keys.EVENTS)
     fork: dict[str, Any] | None = None
     seed_text: str | None = None
-    if strategy == "transcript_fork":
-        outcome = await _branch_by_transcript_fork(request, session, conversation, body)
+    if branches_from_message(record.backend):
+        outcome = await _branch_at_point(request, session, conversation, body)
         if isinstance(outcome, web.Response):
             return outcome
         fork, seed_text = outcome

@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from ..transcript_fork import ForkOutcome
+
 
 @dataclass(frozen=True, slots=True)
 class SpawnSpec:
@@ -106,6 +108,18 @@ class BackendAdapter(Protocol):
     def fork_spec(self, native_id: str, opts: SpawnOptions) -> SpawnSpec:
         """Create a new conversation from a parent without resuming its writer."""
         raise ValueError(f"{self.name} does not support CLI forks")
+
+    def fork_conversation(
+        self, native_id: str, source_path: Path, cut_offset: int, cwd: Path
+    ) -> ForkOutcome:
+        """Have the CLI copy a conversation up to ``cut_offset`` into a new one.
+
+        Only for a harness declaring the ``acp_fork`` strategy. Blocking: it starts a
+        process and reads files, so it is called on a worker thread. Raises
+        ``ForkRefused`` with the reason when no such fork exists afterwards.
+        """
+        del native_id, source_path, cut_offset, cwd
+        raise ValueError(f"{self.name} does not fork conversations over ACP")
 
     def resume_continues_conversation(self, recorded_cwd: str, target_cwd: str) -> bool:
         """Whether resuming at ``target_cwd`` continues the recorded conversation.

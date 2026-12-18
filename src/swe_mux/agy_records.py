@@ -157,7 +157,8 @@ def error_outcome(record: Mapping[str, Any]) -> str:
     return "interrupted" if "interrupted" in text else "error"
 
 
-def _step(record: Mapping[str, Any]) -> int | None:
+def step_index(record: Mapping[str, Any]) -> int | None:
+    """A record's step, or None where the CLI wrote none. Not unique: see the module."""
     step = record.get("step_index")
     return step if isinstance(step, int) and not isinstance(step, bool) else None
 
@@ -173,7 +174,7 @@ def superseded_positions(records: Sequence[Mapping[str, Any]]) -> set[int]:
     superseded: set[int] = set()
     live: list[tuple[int, int]] = []  # (step, position) of live stepped records
     for position, record in enumerate(records):
-        step = _step(record)
+        step = step_index(record)
         if step is None:
             continue
         while live and live[-1][0] >= step:

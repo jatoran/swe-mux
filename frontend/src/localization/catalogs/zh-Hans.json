@@ -6180,6 +6180,7 @@
   "branchPoints.cf8f920374": "在此之前分支",
   "branchPoints.d5e7a4485e": "此回复请求了工具调用，但结果尚未返回。在此截断的对话将无法加载。",
   "branchPoints.ec9c2942e3": "暂时无法读取对话，请重试。",
+  "branchPoints.turnUnfinished": "智能体在此处尚未完成该轮次。只能从已结束的轮次处创建分支。",
   "branchPoints.ed3ef76ac8": "{backend} 从对话当前状态创建分支，不能选择特定位置。",
   "changeMap.028cdc72b3": "此会话",
   "changeMap.0aa623b775": "已编辑文件直接导入的内容，仅向外一层。",

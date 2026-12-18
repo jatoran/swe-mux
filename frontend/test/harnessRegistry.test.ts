@@ -133,7 +133,13 @@ test('the generated seed carries the daemon capabilities the browser gates on', 
   assert.deepEqual(applicationTouchScrollProfile('codex'), { rowsPerReport: 1 })
   assert.deepEqual(
     HARNESS_REGISTRY_SEED.harnesses.filter(item => item.capabilities.branch).map(item => item.name),
-    ['claude', 'codex'],
+    ['claude', 'codex', 'agy'],
+  )
+  // Only these are offered a message to branch from; codex forks from now.
+  assert.deepEqual(
+    HARNESS_REGISTRY_SEED.harnesses
+      .filter(item => item.capabilities.branch_from_message).map(item => item.name),
+    ['claude', 'agy'],
   )
 })
 

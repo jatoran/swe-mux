@@ -47,15 +47,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .conversation_fork import PointFork, fork_at
 from .harness import has_observable_transcript
 from .spawn_probe import spawn_settled
-from .transcript_fork import (
-    ForkPlan,
-    ForkRefused,
-    ForkUnsupported,
-    mint_conversation_id,
-    write_fork,
-)
+from .transcript_fork import ForkRefused, ForkUnsupported
 from .transcript_repair import resolve_row_transcript
 from .transcript_view import (
     CONVERSATION_MAX_LIMIT,
@@ -81,7 +76,6 @@ FORK_RESUME_ATTEMPTS = 1
 # Reading a whole conversation to find its cut points must not be able to hold a
 # request - or a scheduler tick - open.
 FORK_POINTS_TIMEOUT_SECONDS = 20.0
-FORK_WRITE_TIMEOUT_SECONDS = 60.0
 
 # How far the "wherever this conversation has got to" resolver will walk. Each hop is
 # a real continuation (a rollover within one pane, or a resume into a new one), so the
@@ -463,29 +457,16 @@ async def fork_run(
     if cut is None:
         assert isinstance(detail, str)
         raise ResumeRefused(detail, f"that point cannot be branched from: {detail}", status=409)
-    fork_id = mint_conversation_id(str(row["backend"]))
-    # Derived from the cwd the new pane will run in, not from where the source file
-    # happens to sit: Claude resolves a conversation from its working directory, so a
-    # fork written beside a relocated source file is a fork the CLI cannot open.
-    target_path = adapter.transcript_path(fork_id, Path(str(project.root)))
-    if target_path is None:
-        raise ResumeRefused(
-            "no_transcript",
-            f"{row['backend']} does not keep this conversation in a file mux can fork",
-            status=409,
-        )
-    plan = ForkPlan(
-        backend=str(row["backend"]),
-        source_path=source_path,
-        source_conversation_id=str(row["native_id"]),
-        fork_conversation_id=fork_id,
-        target_path=target_path,
-        cut_offset=cut,
-        title_marker=f"[branch {fork_id[:8]}]",
-    )
     try:
-        written = await asyncio.wait_for(
-            asyncio.to_thread(write_fork, plan), timeout=FORK_WRITE_TIMEOUT_SECONDS
+        written = await fork_at(
+            PointFork(
+                backend=str(row["backend"]),
+                source_path=source_path,
+                conversation_id=str(row["native_id"]),
+                cut_offset=cut,
+                cwd=Path(str(project.root)),
+            ),
+            adapter,
         )
     except ForkRefused as exc:
         raise ResumeRefused(exc.code, str(exc), status=409) from exc
@@ -499,7 +480,7 @@ async def fork_run(
     log.info(
         "scheduled fork of run %s wrote %s at %s/%s (cut %d, %d records)",
         row["id"],
-        fork_id,
+        written.conversation_id,
         message_id,
         mode,
         cut,

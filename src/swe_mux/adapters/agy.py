@@ -39,10 +39,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from .. import agy_records
+from .. import agy_fork, agy_records
 from ..agy_hooks import INSTALLED_EVENTS
 from ..bundle_swap import hook_delivery_executable
 from ..harness import descriptor
+from ..transcript_fork import ForkOutcome
 from .base import BackendAdapter, SpawnOptions, SpawnSpec
 from .claude import _UNQUOTED_SAFE, _shell_agnostic_executable_path
 
@@ -332,6 +333,18 @@ class AgyAdapter(BackendAdapter):
             tuple(self._args(["--conversation", native_id], opts.session_id or native_id, opts)),
         )
 
+    def fork_conversation(
+        self, native_id: str, source_path: Path, cut_offset: int, cwd: Path
+    ) -> ForkOutcome:
+        return agy_fork.fork_conversation(
+            executable=self.default_exe,
+            data_home=self.data_home,
+            source_path=source_path,
+            conversation_id=native_id,
+            cut_offset=cut_offset,
+            cwd=cwd,
+        )
+
     def worktree_spawn_args(self, project_root: Path) -> tuple[str, ...]:
         # The primary checkout as a second workspace, which is what lets an agent in
         # a worktree read the files it was branched from.
@@ -405,14 +418,7 @@ class AgyAdapter(BackendAdapter):
     # --- transcripts -------------------------------------------------------------
 
     def _transcript_for(self, native_id: str) -> Path:
-        return (
-            self.data_home
-            / "brain"
-            / native_id
-            / ".system_generated"
-            / "logs"
-            / agy_records.TRANSCRIPT_FILE_NAME
-        )
+        return agy_fork.transcript_file(self.data_home, native_id)
 
     def transcript_path(self, native_id: str, cwd: Path) -> Path | None:
         del cwd

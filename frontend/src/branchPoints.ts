@@ -10,7 +10,7 @@ import { t } from './localization/index.ts'
 export type BranchMode = 'before' | 'after'
 
 /** Why a cut is unavailable. `null` on an eligible one. */
-export type BranchIneligibility = 'unanswered_tool_calls' | 'outside_window' | string
+export type BranchIneligibility = 'unanswered_tool_calls' | 'turn_unfinished' | 'outside_window' | string
 
 export type BranchModeState = Readonly<{
   eligible: boolean
@@ -110,6 +110,7 @@ export function branchIneligibilityMessage(reason: BranchIneligibility | null): 
   if (reason === 'unanswered_tool_calls') {
     return t("branchPoints.d5e7a4485e")
   }
+  if (reason === 'turn_unfinished') return t("branchPoints.turnUnfinished")
   if (reason === 'outside_window') return t("branchPoints.46b93be6a0")
   return reason ? t("branchPoints.277465567a", { value1: reason }) : ''
 }

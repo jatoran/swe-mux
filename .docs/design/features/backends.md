@@ -245,6 +245,7 @@ The descriptor is the source of truth for all generic surfaces.
 - Every harness declares `publishes_cli_state`, `branch_strategy` (or `None`), `requires_direct_entrypoint`, `native_telemetry` (or `None`, measured against a real run before it is declared, including its `provides` capability set and whether it `exports_metrics`), `code_mode_tool` (or `None`), and `hook_reports_runtime_layer`.
   `transcript_fork` is the strategy where mux writes the forked conversation itself; declaring it obliges two dialect-keyed entries, both keyed on `transcript_dialect` rather than the harness name so two harnesses sharing a record format share one implementation: a cut-point scanner (`transcript_view._OPEN_TOOL_SCANNERS`, which answers what a cut at each record boundary would leave unanswered) and a fork writer (`transcript_fork._FORK_WRITERS`).
   A dialect present in neither is a dialect mux refuses to fork rather than one it forks blindly; adding both is the whole cost of making a new harness branchable from a point, and nothing in the server, the API, or the browser changes.
+  `acp_fork` is for a CLI whose conversation mux cannot write but whose Agent Client Protocol server offers `session/fork`; declaring it obliges the same cut-point scanner and an adapter `fork_conversation`, which must prove where the copy was cut before returning it.
   `cli_fork` requires an adapter `fork_spec` that invokes the CLI's explicit fork command and creates a new conversation.
   A normal resume must never substitute for a fork: it may reject an active writer or reopen the parent's transcript.
 - Every observed harness declares non-empty `normalized_events`, a record classifier, and replay fixtures meeting its derived-level corpus floor.
@@ -641,6 +642,7 @@ The guarded assertions themselves did not move: a real turn still has to produce
   Measured 2026-11-20 against 1.5.13.
   The adapter writes `<data_dir>/agy-sessions/<mux id>/workspace/.agents/` and passes it as `--add-dir`: agy runs the hooks in that `hooks.json` although the directory is not a trusted workspace, connects the MCP server in its `mcp_config.json`, and loads skills from it.
   The checkout, `~/.gemini/config/` and agy's `settings.json` are never written, and the directory goes to `<data_dir>/.trash/agy-sessions/` when the pane ends.
+  Branching is the one write into agy's data home: the inherited transcript of a conversation agy has just forked for mux.
   `${VAR}` is not expanded in `mcp_config.json` (the header arrived as the literal `Bearer ${MUX_PROBE_TOKEN}`), so the per-session token is written into the file, owner-only, as for omp and opencode.
   The hook credentials sit in `hook-identity.json` one level above the workspace, outside what the model is pointed at; the cost of the route is that an added directory is a workspace the model is told about.
   The shell shim takes the same route (`MUX_AGY_SESSIONS_ROOT`), with its credentials inherited from the shell's `MUX_HOOK_*`.
@@ -660,6 +662,10 @@ The guarded assertions themselves did not move: a real turn still has to produce
   Tool calls carry no id, so a result answers the oldest unanswered call of the latest planner response, and a newer planner response retires calls left unanswered.
   A planner response ends the turn only when it has content and no call: one holding only reasoning is saved before a reply streams, and is followed by more of the turn or by an `ERROR_MESSAGE`.
   A tool result never opens a turn, because a refused call's result is written as the turn stops and is read after the in-band `idle` that closed it.
+- **agy is branched through `session/fork` on `agy acp`, never by resuming or by writing a conversation.**
+  `--conversation` reopens the same conversation, so a second pane on it would be a second writer, and `/fork` exists only inside the TUI.
+  Measured 2026-12-18 on 1.6.0: the point travels in `_meta.jetbrains.air.fork.messageId` as `step-<n>`, any step of a turn keeps the whole turn, a misspelled field copies everything without an error, and a source that is open or mid-turn is undisturbed.
+  The field is JetBrains' extension rather than part of the protocol, which is why the result is read back instead of trusted (`sessions.md`, `acp_fork`).
 - **agy's directory and history come from its own index.**
   The transcript names no directory, but `conversation_summaries.db` lists each conversation's workspaces with the working directory last, behind any `--add-dir`, and marks a subagent's with `parent_conversation_id`; discovery reads it read-only and skips mux's own workspaces.
   Context windows are measured from what agy reports per model (every `gemini-` model 1,048,576, `claude-` 1,000,000, `gpt-oss-` 131,072), and `input_tokens` excludes the cached prefix, so context is input plus cache read.
@@ -1002,6 +1008,7 @@ this boundary is additionally scrubbed by `text_safety.utf8_safe`; see
 - Parity enforcement: `tests/test_harness_registry.py`, `tests/test_harness_name_literals.py`, `tests/test_detection_replay.py`, `tests/test_live_agent_conformance.py`
 - Adapters: `src/swe_mux/adapters/` (pi: `adapters/pi.py`; opencode: `adapters/opencode.py`; agy: `adapters/agy.py`)
 - agy hook translation, transcript records, and in-band run state: `src/swe_mux/agy_hooks.py`, `src/swe_mux/agy_records.py`, `src/swe_mux/terminal_status.py`
+- Forking at a point: `src/swe_mux/conversation_fork.py`, `src/swe_mux/transcript_fork.py`, `src/swe_mux/agy_fork.py`, `src/swe_mux/acp_fork.py`
 - Injected lifecycle reporters: `src/swe_mux/assets/omp_mux_hook.ts`, `src/swe_mux/assets/pi_mux_hook.ts`, `src/swe_mux/assets/opencode_mux_plugin.js`
 - Tailer/parsers: `src/swe_mux/observation.py`
 - Hook command: `src/swe_mux/hook_client.py`

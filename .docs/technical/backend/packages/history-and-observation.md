@@ -112,6 +112,14 @@ And a repair is **written down**, or the surface that noticed heals only itself 
 
 **Not:** deciding *when* to look (every caller asks only after the recorded path has already missed, because a search is a directory probe per project slug), the search itself (`adapters/*.locate_transcript`), or following a file while its pane is alive - that is the observer's rebind (`session.py`), and this is what covers the window after it is gone.
 
+### `conversation_fork.py`
+
+`fork_at(PointFork, adapter)`: the one place a fork at a chosen point is made, for the Branch route and for a scheduled fork.
+It dispatches on `branch_strategy`: `transcript_fork` mints an id and writes the file, `acp_fork` calls the adapter's `fork_conversation`.
+Both run on a worker thread and return the same `ForkOutcome`.
+
+**Not:** deciding where a cut is legal (`transcript_view.py`), forking from now (`cli_fork` is a spawn, `adapters/codex.py`), or opening the pane.
+
 ### `transcript_fork.py`
 
 Writing a forked conversation: given a byte offset, a new native transcript holding the source's records up to it, with conversation ids rewritten, sidecar tool outputs repointed and copied, titles marked so the CLI has no name collision to break, and a queued prompt dropped rather than inherited.

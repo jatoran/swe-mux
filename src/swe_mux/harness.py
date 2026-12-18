@@ -72,15 +72,24 @@ AdapterFamily = Literal["claude", "codex", "omp", "pi", "opencode", "agy"]
 # file is opened read-only, no process is asked to participate, and the cut can land
 # anywhere in the conversation rather than only at its end - so a session that is
 # mid-turn, waiting on an approval, or already exited forks exactly as well as an
-# idle one. It is the only strategy that can branch from a *point*.
+# idle one. It can branch from a *point*.
 #
 # `cli_fork` uses the CLI's explicit fork command to create a new conversation.
 # It can only fork from now, because the CLI decides what the child inherits.
 #
+# `acp_fork` asks the CLI's own Agent Client Protocol server to copy the conversation
+# up to a chosen turn (`acp_fork.py`). It is for a CLI whose conversation is a private
+# database mux cannot write, and it needs no cooperation from the running pane, so it
+# branches from a point and from a busy or ended session as `transcript_fork` does.
+#
 # `None` means mux has no implemented strategy and the server refuses the request
 # rather than reaching for a generic one: resuming a live conversation whose writer
 # is still attached would interleave two writers into one session file.
-BranchStrategy = Literal["transcript_fork", "cli_fork"]
+BranchStrategy = Literal["transcript_fork", "cli_fork", "acp_fork"]
+# The strategies that honour a chosen message rather than forking from now.
+POINT_BRANCH_STRATEGIES: frozenset[BranchStrategy] = frozenset(
+    {"transcript_fork", "acp_fork"}
+)
 MemoryInventoryKind = Literal["claude_project_markdown", "codex_feature_flag"]
 # What puts a TUI's *own* scroll viewport back on its newest output, for a pane that
 # can only track that viewport by dead reckoning (`trackAppTailDistance`).
@@ -1974,9 +1983,10 @@ HARNESSES: dict[str, HarnessDescriptor] = {
             vocabulary="pattern",
             catalog=ModelCatalog(argv=("models",), format="id_tab_label"),
         ),
-        # `/fork` is a TUI command with no CLI form, and `--conversation` reopens
-        # the same conversation, so a fork would put two writers on one.
-        branch_strategy=None,
+        # `/fork` is a TUI command with no CLI form, and `--conversation` reopens the
+        # same conversation, so resuming one twice would put two writers on it. The
+        # fork a program can ask for is `session/fork` on `agy acp` (`agy_fork.py`).
+        branch_strategy="acp_fork",
         instruction_file_name="AGENTS.md",
         global_instruction_parts=_AGY_GLOBAL_INSTRUCTIONS,
         memory_inventory=None,
@@ -2492,12 +2502,12 @@ def branchable_harnesses() -> tuple[str, ...]:
 def branches_from_message(name: object) -> bool:
     """Whether a branch of this harness can be cut at a chosen message.
 
-    The distinction the browser needs: a `transcript_fork` harness is offered a
-    point to branch from, while every other branchable harness can only fork from
-    where the conversation currently stands, so offering it a picker would present a
-    choice the daemon would then ignore.
+    The distinction the browser needs: a harness with a `POINT_BRANCH_STRATEGIES`
+    strategy is offered a point to branch from, while every other branchable harness
+    can only fork from where the conversation currently stands, so offering it a
+    picker would present a choice the daemon would then ignore.
     """
-    return branch_strategy(name) == "transcript_fork"
+    return branch_strategy(name) in POINT_BRANCH_STRATEGIES
 
 
 def live_canary_harnesses() -> tuple[str, ...]:
@@ -3023,7 +3033,7 @@ def public_harness_registry(
                     # Branching from a chosen message, as distinct from branching at
                     # all. The rail offers a picker only where the daemon can honour
                     # one.
-                    "branch_from_message": harness.branch_strategy == "transcript_fork",
+                    "branch_from_message": harness.branch_strategy in POINT_BRANCH_STRATEGIES,
                     "webgl_unsafe": harness.webgl_unsafe,
                     "owns_scroll_viewport": harness.owns_scroll_viewport,
                     "width_envelope": harness.applies_width_envelope,

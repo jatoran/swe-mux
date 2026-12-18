@@ -70,6 +70,7 @@ from datetime import datetime
 from typing import Any
 
 from .background_tasks import background
+from .harness import branch_strategy
 from .schedule_model import ScheduleDefaultModels
 from .schedule_store import (
     APPROVAL_APPROVED,
@@ -809,7 +810,7 @@ class ScheduleService:
         if outcome.fork:
             metadata.update(
                 {
-                    "strategy": "transcript_fork",
+                    "strategy": branch_strategy(row.get("backend")),
                     "source_conversation_id": row.get("native_id"),
                     "branch_conversation_id": outcome.conversation_id,
                     "from_message_id": outcome.fork.get("from_message_id"),

@@ -1628,6 +1628,10 @@ class CutPoint:
     conversation whose last assistant turn asked for a tool and never received the
     result is rejected by the provider outright, so a fork made there would not
     load at all.
+
+    Not every CLI cuts where it is told. One that only forks whole turns would add the
+    rest of the turn to a cut made inside it, so for such a dialect the count is 1
+    wherever the turn is unfinished, and ``open_reason`` says which rule applied.
     """
 
     message_id: str
@@ -1637,6 +1641,12 @@ class CutPoint:
     source_start: int
     source_end: int
     open_tool_calls: int
+    open_reason: str = "unanswered_tool_calls"
+
+    @property
+    def refusal(self) -> str | None:
+        """Why a fork may not be cut after this message, or None when it may."""
+        return self.open_reason if self.open_tool_calls else None
 
 
 def conversation_cut_points(
@@ -1685,6 +1695,9 @@ def cut_points_from(reading: Any, *, limit: int) -> list[CutPoint] | None:
     if reading.open_calls is None or reading.live_messages is None:
         return None
     open_calls = reading.open_calls
+    open_reason = _OPEN_REASONS.get(
+        transcript_dialect(reading.backend) or "", "unanswered_tool_calls"
+    )
     messages = list(reading.live_messages)[-limit:]
     points: list[CutPoint] = []
     for ordinal, message in enumerate(messages):
@@ -1701,6 +1714,7 @@ def cut_points_from(reading: Any, *, limit: int) -> list[CutPoint] | None:
                 source_start=int(start),
                 source_end=int(end),
                 open_tool_calls=open_calls.get(int(end), 0),
+                open_reason=open_reason,
             )
         )
     return points
@@ -1729,14 +1743,14 @@ def resolve_cut_offset(
         return None, "branch_point_unknown"
     if mode == "after":
         point = points[index]
-        if point.open_tool_calls:
-            return None, "unanswered_tool_calls"
+        if point.refusal:
+            return None, point.refusal
         return point.source_end, point
     if index == 0:
         return None, "outside_window"
     previous = points[index - 1]
-    if previous.open_tool_calls:
-        return None, "unanswered_tool_calls"
+    if previous.refusal:
+        return None, previous.refusal
     return previous.source_end, points[index]
 
 
@@ -1777,13 +1791,56 @@ def _claude_open_tool_calls(events: list[dict[str, Any]]) -> dict[int, int]:
     return by_offset
 
 
+def _agy_open_turns(events: list[dict[str, Any]]) -> dict[int, int]:
+    """Where an agy turn is still unfinished: 1 inside it, 0 once it is over.
+
+    agy forks whole turns: naming any step keeps everything up to the next prompt
+    (measured, `agy_fork.py`). A cut is therefore offered only after the last thing
+    the agent said in a turn that has ended. A turn followed by another prompt is
+    over however it stopped, since a call the operator refused is never answered in
+    the file; the newest turn is over when the records say so.
+
+    A rewound record is marked unfinished: agy no longer has that step to fork at.
+    """
+    by_offset: dict[int, int] = {}
+    live: list[dict[str, Any]] = []
+    newest: list[dict[str, Any]] = []
+    for event in events:
+        if event.get(_ABANDONED_KEY):
+            end = event.get(_SOURCE_END_KEY)
+            if end is not None:
+                by_offset[int(end)] = 1
+            continue
+        if agy_records.is_user_prompt(event):
+            newest = []
+        live.append(event)
+        newest.append(event)
+    over = agy_records.tail_turn_state(newest) == "ended"
+    more_to_say = False
+    for event in reversed(live):
+        end = event.get(_SOURCE_END_KEY)
+        if end is not None:
+            by_offset[int(end)] = int(more_to_say or not over)
+        if agy_records.is_user_prompt(event):
+            over, more_to_say = True, False
+        elif agy_records.record_type(event) == agy_records.PLANNER_RESPONSE:
+            # Only what was said: an interrupted turn can end on a response that is bare
+            # reasoning, and that must not hide the cut after its last visible message.
+            more_to_say = more_to_say or bool(str(event.get("content") or "").strip())
+    return by_offset
+
+
 # Per dialect, because "what leaves a tool call unanswered" is the provider's rule
 # and not a shape shared across harnesses. A dialect absent here is a dialect mux
 # cannot yet fork: `conversation_cut_points` returns `None` rather than assuming
 # every boundary is clean.
 _OPEN_TOOL_SCANNERS: dict[str, Callable[[list[dict[str, Any]]], dict[int, int]]] = {
     "claude": _claude_open_tool_calls,
+    "agy": _agy_open_turns,
 }
+
+# What a non-zero count means, for a dialect where it is not an unanswered call.
+_OPEN_REASONS: dict[str, str] = {"agy": "turn_unfinished"}
 
 
 def conversation_view_cached(

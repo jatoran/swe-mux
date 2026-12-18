@@ -145,8 +145,8 @@
   the owning session): resuming it would put two live sessions on one conversation — the
   cross-attribution the identity invariant forbids. Branch is the flow for opening a second
   conversation from a live one; rows whose pane has since rolled onward resume fine.
-- **A branch is a new conversation, so it opens a new row.** A `transcript_fork` branch resumes a
-  conversation file mux has just written and nothing has ever held, so it inherits no run and
+- **A branch is a new conversation, so it opens a new row.** A branch cut at a point resumes a
+  conversation that was made for it a moment earlier and nothing has ever held, so it inherits no run and
   claims no existing entry - the opposite of a resume, which continues its conversation's row.
   The two are related by a `branch` lineage edge naming the message the fork was cut at
   (`sessions.md`), which is the only record that they share a prefix at all.
@@ -499,7 +499,7 @@
 - `src/swe_mux/history_scan.py`
 - `src/swe_mux/transcript_view.py` (branch linearization: `transcript-branches.md`)
 - `src/swe_mux/conversation_index.py` (the shared incremental reader behind `read_history_conversation`: `conversation-index.md`)
-- `src/swe_mux/transcript_fork.py`
+- `src/swe_mux/conversation_fork.py`, `src/swe_mux/transcript_fork.py`, `src/swe_mux/agy_fork.py`
 - `src/swe_mux/transcript_repair.py` (finding a conversation the CLI moved, and repairing its row)
 - `frontend/src/TranscriptTab.tsx`, `frontend/src/transcriptView.ts`
 - `src/swe_mux/operational_telemetry.py`

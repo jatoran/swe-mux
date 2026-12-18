@@ -64,7 +64,19 @@ The Antigravity CLI, split by who imports each half.
 - `terminal_status.py`: OSC 7501 parsing and the translation of a live transition into the hook events it stands for (`design/features/status-detection.md`).
   Applied by `session.apply_terminal_status` from the live output loop and by the detection replay harness, never from a reseed.
 
-**Not:** installing a `PreToolUse` hook (agy denies the call on the `{}` every hook prints), deciding an approval (`hook_approval_decisions` is false), or writing anything into the checkout or `~/.gemini`.
+**Not:** installing a `PreToolUse` hook (agy denies the call on the `{}` every hook prints), deciding an approval (`hook_approval_decisions` is false), or writing anything into the checkout or `~/.gemini`, except the transcript of a fork (`agy_fork.py`).
+
+## `acp_fork.py` and `agy_fork.py`
+
+Branching a CLI that has to make the copy itself.
+
+- `acp_fork.py`: one short-lived Agent Client Protocol server, `initialize` then `session/fork`, under one deadline, ended with the request.
+  It knows the protocol and no CLI, and refuses an answer naming the source's own id.
+- `agy_fork.py`: agy's side of it - the minimum version, the step that names a turn, the read-back that proves where the copy was cut, and the inherited transcript agy does not write.
+
+Both are synchronous and run on a worker thread (`conversation_fork.py`), so a wait is bounded inside them rather than by cancelling them.
+
+**Not:** prompting a model, driving a pane over ACP, or deleting a copy it refused, which is a complete conversation in agy's own store.
 
 ## `shim_paths.py`
 

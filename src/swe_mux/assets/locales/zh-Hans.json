@@ -1599,5 +1599,17 @@
   "config.agent_schedule_budget": "每小时计划请求次数必须介于 0 和 1000 之间",
   "schedules.list_state": "state 必须是 all 或 active，而不是 {value1}",
   "schedules.rearm_expired": "此计划已过结束日期；请先修改或清除结束日期，再重新启用。",
-  "doctor.harnessWithoutCommand": "此计算机上使用过 {value1}，但在 PATH 中找不到它的命令，因此无法为它启动会话。"
+  "doctor.harnessWithoutCommand": "此计算机上使用过 {value1}，但在 PATH 中找不到它的命令，因此无法为它启动会话。",
+  "acp_fork.unavailable": "此版本的智能体 CLI 无法分叉对话；请更新后重试",
+  "acp_fork.no_conversation": "智能体 CLI 未返回新对话",
+  "acp_fork.timed_out": "智能体 CLI 分叉对话超时",
+  "acp_fork.refused": "智能体 CLI 拒绝分叉对话：{detail}",
+  "acp_fork.closed": "智能体 CLI 在分叉对话前已停止：{detail}",
+  "agy_fork.missing": "在此计算机上未找到 Antigravity CLI (agy)",
+  "agy_fork.too_old": "创建分支需要 Antigravity CLI {minimum} 或更高版本，当前为 {version}；请运行 agy update",
+  "agy_fork.too_large": "对话过大，无法分叉",
+  "agy_fork.unreadable": "无法读取对话文件：{detail}",
+  "agy_fork.empty": "该位置之前没有可分叉的内容",
+  "agy_fork.unverified": "Antigravity 创建的副本无法核验，因此未打开",
+  "agy_fork.point_ignored": "Antigravity 未在所选位置分叉，因此未打开该副本"
 }

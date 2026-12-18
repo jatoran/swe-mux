@@ -1599,5 +1599,17 @@
   "config.agent_schedule_budget": "must be between 0 and 1000 schedule requests per hour",
   "schedules.list_state": "state must be all or active, not {value1}",
   "schedules.rearm_expired": "This schedule has passed its end date; move or clear the end date before arming it again.",
-  "doctor.harnessWithoutCommand": "{value1} has been used on this machine, but its command was not found on PATH, so a session cannot start it."
+  "doctor.harnessWithoutCommand": "{value1} has been used on this machine, but its command was not found on PATH, so a session cannot start it.",
+  "acp_fork.unavailable": "this version of the agent CLI cannot fork a conversation; update it and try again",
+  "acp_fork.no_conversation": "the agent CLI did not return a new conversation",
+  "acp_fork.timed_out": "the agent CLI took too long to fork the conversation",
+  "acp_fork.refused": "the agent CLI refused to fork the conversation: {detail}",
+  "acp_fork.closed": "the agent CLI stopped before it forked the conversation: {detail}",
+  "agy_fork.missing": "the Antigravity CLI (agy) was not found on this computer",
+  "agy_fork.too_old": "branching needs Antigravity CLI {minimum} or newer, and this is {version}; run agy update",
+  "agy_fork.too_large": "the conversation is too large to fork",
+  "agy_fork.unreadable": "the conversation file is unreadable: {detail}",
+  "agy_fork.empty": "there is nothing before that point to fork",
+  "agy_fork.unverified": "Antigravity made a copy that could not be checked, so it was not opened",
+  "agy_fork.point_ignored": "Antigravity forked at a different point than the one you picked, so the copy was not opened"
 }

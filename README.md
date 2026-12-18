@@ -58,7 +58,7 @@ https://github.com/user-attachments/assets/87d1c12c-8cfc-4632-a3bf-8d8c11f364a5
 
 All of it is optional, and you can leave any of it alone.
 
-- **Start, resume and branch sessions.** Type `claude` or `codex` in any pane and it becomes a tracked session in place. Resume any recognized agent's conversation, branch a Claude conversation from any message, and restart an agent onto the same conversation.
+- **Start, resume and branch sessions.** Type `claude` or `codex` in any pane and it becomes a tracked session in place. Resume any recognized agent's conversation, branch a Claude or Antigravity conversation from the message you pick, and restart an agent onto the same conversation.
 - **Run your projects by voice.** A wake word and a command phrase send what you dictated, interrupt an agent, read its last reply aloud, or start a new agent in a project. Those commands never wait on a model call. Anything else goes to an assistant that can tell you what needs you, and it asks before anything consequential. Speech-to-text runs on your own machine; the assistant uses a model endpoint you configure.
 - **Keep notes per project.** Each project has its own notes in a Markdown editor that renders as you type, on the desktop and the phone, and a selection can go to an agent as a prompt.
 - **Know where your quota went, and switch accounts.** Each saved Claude and Codex account shows its 5-hour and weekly windows, split into what swe-mux sessions used and what was used elsewhere. Antigravity's quota shows beside them once `agy` is signed in. Switching the system-wide login between accounts you own is one click.
