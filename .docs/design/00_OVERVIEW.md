@@ -48,6 +48,7 @@
 - Device presence (which device the human is at): `features/device-presence.md`
 - Browser device mode, wide mobile layouts, and local overrides: `features/device-mode.md`
 - Project registry and Groups: `features/projects.md`
+- Session groups, the named sets of one Project's sessions: `features/session-groups.md`
 - Project-owned notes, files, ignores, and watches: `features/project-resources.md`
 - Read-only Project/global agent instructions, memory, and manual Project-root sync: `features/agent-context.md`
 - Passive session CLI tools, extensions, policies, and configuration inventory: `features/agent-environment.md`

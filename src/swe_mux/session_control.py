@@ -34,6 +34,7 @@ from .project_scope import (
 )
 from .prompt_queue import QueueError
 from .session_continuation import BRANCH, RESUME, Asker, Opened
+from .session_groups import GroupRefused, clean_name
 from .spawn_contract import field_refusal, requested_spawn_model
 
 log = logging.getLogger(__name__)
@@ -125,6 +126,7 @@ class SessionControlService:
         draft_spawn: Any = None,
         continuations: Any = None,
         message_op: Callable[..., Awaitable[dict[str, Any]]] | None = None,
+        groups: Any = None,
         append_observation: Any = None,
         read_observations: Any = None,
         clock: Callable[[], float] = time.time,
@@ -153,6 +155,8 @@ class SessionControlService:
         # and the ordinary agent message, for one that turns out to be open already.
         self._continuations = continuations
         self._message_op = message_op
+        # Where a session an agent starts is filed in the sidebar (`session_groups.py`).
+        self._groups = groups
         self._append_observation = append_observation
         self._read_observations = read_observations
         self._clock = clock
@@ -217,6 +221,7 @@ class SessionControlService:
         branch_from: str = "",
         from_message_id: str = "",
         mode: str = "",
+        group: str = "",
     ) -> dict[str, Any]:
         """Create a session, or draft the request, per the target Project's grant.
 
@@ -233,6 +238,7 @@ class SessionControlService:
         granted it.
         """
         text = self._spawn_prompt(prompt)
+        group = self._group_name(group)
         if backend and not is_agent_harness(backend):
             raise QueueError(
                 "invalid_backend", "backend must be a registered agent", status=400
@@ -253,7 +259,7 @@ class SessionControlService:
             result = await self._continue(
                 caller, BRANCH, found, prompt=text, name=name, reason=reason, pane=pane,
                 watch=watch, watch_timeout_minutes=watch_timeout_minutes,
-                from_message_id=from_message_id, mode=mode,
+                from_message_id=from_message_id, mode=mode, group=group,
             )
             return self._remember(correlation, result)
         scope = resolve_project_scope(project, caller.record, self.projects)
@@ -277,12 +283,12 @@ class SessionControlService:
             result = await self._draft_spawn_request(
                 caller, prompt=text, backend=backend, name=name, reason=reason,
                 project=project, model=model, pane=pane, watch=watch,
-                watch_timeout_minutes=watch_timeout_minutes,
+                watch_timeout_minutes=watch_timeout_minutes, group=group,
             )
         else:
             result = await self._spawn_now(
                 caller, target_project, prompt=text, backend=backend, name=name,
-                reason=reason, model=model, pane=pane,
+                reason=reason, model=model, pane=pane, group=group,
             )
         return self._remember(correlation, result)
 
@@ -420,6 +426,7 @@ class SessionControlService:
         watch_timeout_minutes: Any,
         from_message_id: str = "",
         mode: str = "",
+        group: str = "",
     ) -> dict[str, Any]:
         """Branch or resume ``found`` now, or draft it, per its own Project's grant."""
         backend = str(found.row.get("backend") or "")
@@ -431,7 +438,7 @@ class SessionControlService:
             return await self._draft_spawn_request(
                 caller, prompt=prompt, backend=backend, name=label, reason=reason,
                 project=str(found.project.id), pane=pane, watch=watch,
-                watch_timeout_minutes=watch_timeout_minutes,
+                watch_timeout_minutes=watch_timeout_minutes, group=group,
                 source={
                     "action": kind,
                     "source_run_id": found.run_id,
@@ -459,8 +466,10 @@ class SessionControlService:
             await self._report_continued(caller, kind, found, reason, outcome=exc.code)
             raise
         record = opened.session.record
+        filed = ""
         if opened.opened:
             self._count_spawn(caller, str(record.id))
+            filed = await self._file_in_group(caller, record, group)
         if pane:
             record.pane_hint = pane
         await self._report_continued(
@@ -476,6 +485,7 @@ class SessionControlService:
             "project_id": str(found.project.id),
             "project_name": str(found.project.name),
             "cross_project": str(found.project.id) != str(caller.record.project_id or ""),
+            **({"group": filed} if filed else {}),
             "continues": {"kind": kind, "run_id": found.run_id},
             **(
                 {
@@ -500,6 +510,22 @@ class SessionControlService:
             ),
             "note": _QUEUED_NOTE if opened.message else _CONTINUED_NOTES[kind],
         }
+
+    @staticmethod
+    def _group_name(group: str) -> str:
+        """The group asked for, refused before anything is started in it."""
+        if not str(group or "").strip():
+            return ""
+        try:
+            return clean_name(group)
+        except GroupRefused as refusal:
+            raise QueueError(refusal.code, str(refusal), status=400) from refusal
+
+    async def _file_in_group(self, caller: Any, record: Any, group: str) -> str:
+        """File a session this caller started, and name the group it went into."""
+        if self._groups is None:
+            return ""
+        return str(await self._groups.spawned(caller.record, record, group=group))
 
     def _count_spawn(self, caller: Any, session_id: str) -> None:
         self._recent.append(
@@ -557,6 +583,7 @@ class SessionControlService:
         reason: str,
         model: str = "",
         pane: str = "",
+        group: str = "",
     ) -> dict[str, Any]:
         if self._spawn_op is None:
             raise QueueError(
@@ -598,8 +625,13 @@ class SessionControlService:
         # as one that lives, and a request that fails identically every time is
         # exactly what an hourly ceiling is for.
         self._count_spawn(caller, str(session.record.id))
+        # Before the pane is proven, so its row appears in its group rather than moving
+        # there a few seconds later.
+        filed = await self._file_in_group(caller, session.record, group)
         failure = await self._settle_spawn(session)
         if failure is not None:
+            if self._groups is not None:
+                await self._groups.removed(session.record)
             await self.events.emit(
                 "agent_session_control",
                 session_id=str(caller.record.id),
@@ -645,6 +677,7 @@ class SessionControlService:
             "project_id": str(target_project.id),
             "project_name": str(target_project.name),
             "cross_project": cross_project,
+            **({"group": filed} if filed else {}),
             **({"model_requested": resolved_model} if resolved_model else {}),
             "note": (
                 "A live session was created and seeded with your prompt, and its "

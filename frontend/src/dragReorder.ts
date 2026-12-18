@@ -68,6 +68,10 @@ export function reorderTargetForPoint(items:ReorderRect[],draggedId:string,point
  *  *between* two rows reorders and landing *on* one joins them into a single tabbed pane. */
 export type ListDropTarget={kind:'insert';id:string;side:DropSide}|{kind:'group';id:string}
 
+/** Where a dragged sidebar session would land. `group` merges it into that row's tabbed pane;
+ *  `join` and `leave` are about session groups, which hold rows and not panes. */
+export type SessionDropTarget=ListDropTarget|{kind:'join';groupId:string}|{kind:'leave'}
+
 /** How far outside a list's own box the pointer may stray and still be dropping into it. Past
  *  it the drag has left, and a list nowhere near the pointer must not commit anything on
  *  release. Wide enough to forgive the overshoot of aiming at the first or last gap. */

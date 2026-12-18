@@ -952,6 +952,9 @@ async def delete_session(request: web.Request) -> web.Response:
         # looking at this session" are different statements, and only the second
         # one is a reason to throw away what it printed.
         await recovery.discard(session.record.id)
+    groups = request.app.get(keys.SESSION_GROUPS)
+    if groups is not None:
+        await groups.removed(session.record)
     request.app[keys.EVENTS].emit_background(
         "session_removed",
         session_id=session.record.id,
@@ -1037,6 +1040,10 @@ async def _install_replacement(
     for key in tuple(attachment_locks):
         if key[1] == old.record.id:
             attachment_locks.pop(key, None)
+    groups = app.get(keys.SESSION_GROUPS)
+    if groups is not None:
+        # Logs and swallows its own failures, so it may sit past the commit point.
+        await groups.replaced(old.record.id, session.record.id)
     try:
         await _retire_replaced_session(
             app,
@@ -1267,6 +1274,9 @@ async def relaunch_session(request: web.Request) -> web.Response:
     if recovery is not None:
         # The replacement supersedes it, which is the operator being done with it.
         await recovery.discard(old_id)
+    groups = request.app.get(keys.SESSION_GROUPS)
+    if groups is not None:
+        await groups.replaced(old_id, session.record.id)
     return json_response({"session": session.record.snapshot(), "replaced": old_id}, 201)
 
 

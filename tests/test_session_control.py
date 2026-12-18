@@ -81,6 +81,7 @@ def _build(
     settle_op: Any = None,
     draft_spawn: Any = None,
     projects: Any = None,
+    groups: Any = None,
 ) -> SessionControlService:
     async def gate(_root: str) -> frozenset[str]:
         return frozenset({"session_control"}) if automation_on else frozenset()
@@ -108,6 +109,7 @@ def _build(
         interrupt_op=interrupt_op or _noop_interrupt,
         graceful_end_op=graceful_op or _noop_graceful,
         is_daemon_owner=is_daemon_owner,
+        groups=groups,
         spawn_grant_field=spawn_grant_field,
         spawn_op=spawn_op,
         settle_op=settle_op,

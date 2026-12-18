@@ -6733,17 +6733,28 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
    under the dots and the label under the names, at any indicator size. It is also the only
    thing here that expands the row, so it fills the row's height; on touch it reaches left
    over the list's indent to a full fingertip without moving the label off that line. */
-.ended-rollup-row{display:grid;grid-template-columns:calc(var(--session-row-inset-x) + var(--session-dot) + var(--session-row-gap)) minmax(0,1fr) auto;align-items:center;min-height:calc(25px*var(--ui-scale));padding-right:var(--session-row-inset-x);color:var(--muted);cursor:default;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.ended-rollup-row:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
-.ended-rollup-row.active{color:var(--text);background:color-mix(in srgb,var(--text) 8%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 22%,transparent)}
-.ended-rollup-toggle{align-self:stretch;display:grid;place-items:center;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font-size:8px;line-height:1}
-button.ended-rollup-toggle{cursor:pointer}
-button.ended-rollup-toggle:hover{color:var(--green)}
-.ended-rollup-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.ended-rollup-row,.session-group-header{display:grid;grid-template-columns:calc(var(--session-row-inset-x) + var(--session-dot) + var(--session-row-gap)) minmax(0,1fr) auto;align-items:center;min-height:calc(25px*var(--ui-scale));padding-right:var(--session-row-inset-x);color:var(--muted);cursor:default;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ended-rollup-row:hover,.session-group-header:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
+.ended-rollup-row.active,.session-group-header.active{color:var(--text);background:color-mix(in srgb,var(--text) 8%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 22%,transparent)}
+.ended-rollup-toggle,.session-group-toggle{align-self:stretch;display:grid;place-items:center;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font-size:8px;line-height:1}
+button.ended-rollup-toggle,button.session-group-toggle{cursor:pointer}
+button.ended-rollup-toggle:hover,button.session-group-toggle:hover{color:var(--green)}
+.ended-rollup-label,.session-group-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
 .ended-rollup-crashed{width:6px;height:6px;background:var(--red)}
 .ended-rollup-list{box-shadow:inset 1px 0 color-mix(in srgb,var(--muted) 34%,transparent)}
-:where(:root[data-workspace-layout="mobile"]) .ended-rollup-row{min-height:44px}
-:where(:root[data-workspace-layout="mobile"]) .ended-rollup-toggle{margin-left:-11px;padding-left:11px;font-size:11px}
+/* A session group is set apart by space and a rule down its edge rather than by an indent, so
+   its rows keep the width, and the column, every other session row has. The heading is the
+   drag handle for the whole block. */
+.session-group{position:relative;margin-top:7px}
+.session-group-header{cursor:grab}
+.session-group-name{color:color-mix(in srgb,var(--text) 78%,var(--muted));font-weight:600}
+.session-group-header.unread .session-group-name{color:var(--text)}
+.session-group-rows{box-shadow:inset 1px 0 color-mix(in srgb,var(--accent) 55%,transparent)}
+.session-groups+.ended-rollup{margin-top:7px}
+.session-group[data-pointer-drop-indicator="join-session-group"]{outline:1px solid var(--blue);outline-offset:-1px;background:color-mix(in srgb,var(--blue) 10%,transparent)}
+.session-list[data-pointer-drop-indicator="leave-session-group"]{outline:1px dashed var(--blue);outline-offset:-2px}
+:where(:root[data-workspace-layout="mobile"]) :is(.ended-rollup-row,.session-group-header){min-height:44px}
+:where(:root[data-workspace-layout="mobile"]) :is(.ended-rollup-toggle,.session-group-toggle){margin-left:-11px;padding-left:11px;font-size:11px}
 .cold-pane-banner{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;padding:5px 9px;border-bottom:1px solid var(--line);background:#191410;color:var(--amber);font-size:10px;line-height:1.5}
 .cold-pane-banner strong{font-weight:600;letter-spacing:.04em;text-transform:uppercase;font-size:9px}
 .cold-pane-banner span{color:var(--muted)}

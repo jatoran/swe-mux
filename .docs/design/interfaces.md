@@ -774,6 +774,12 @@ PUT    /projects/order              {project_ids, expected_order}
 POST   /projects/{project_id}/used  {reason: prompt_submitted | session_started}
 DELETE /projects/{project_id}
 
+POST   /projects/{project_id}/session-groups             {name, session_ids}
+PATCH  /projects/{project_id}/session-groups/{group_id}  {name}
+DELETE /projects/{project_id}/session-groups/{group_id}
+PUT    /projects/{project_id}/session-groups/members     {session_ids, group_id}
+PUT    /projects/{project_id}/session-groups/order       {group_ids, expected_order}
+
 GET    /project-groups
 POST   /project-groups              {name}
 PUT    /project-groups/order        {group_ids, expected_order}
@@ -783,6 +789,9 @@ DELETE /project-groups/{group_id}
 
 `DELETE /project-groups/{group_id}` ungroups the Group's Projects in the same transaction that removes the row, so nothing survives pointing at a Group that no longer exists.
 It and `PATCH /project-groups/{group_id}` answer an unknown id with `400 unknown group` rather than a server fault, because either request can come from a menu drawn before another device deleted the Group.
+
+The `session-groups` routes answer `{project_id, session_groups}`, refuse an agent's own pane, and are specified with their refusals in `features/session-groups.md`.
+Project payloads carry the same `session_groups` document.
 
 Project payloads add `created_at` (registration), daemon-persisted `last_used_at` (registration, user use, or one of its sessions coming to life), derived `last_activity` (latest session activity from history), `history_count`, and `root_available`.
 Time fields use epoch seconds with `0` when unknown.
@@ -3272,7 +3281,8 @@ Daily responses merge retained rollups with unpruned samples and keep different 
 `POST /mcp` is the streamable-HTTP MCP endpoint for spawned agent sessions (JSON-RPC 2.0, protocol 2025-06-18; loopback-only; 256 KiB body cap; 120 calls/min per session).
 Authentication is `Authorization: Bearer <MUX_MCP_TOKEN>`; the token is per-session, minted at spawn, injected into the session environment beside `MUX_MCP_URL`, and survives daemon restarts via supervisor meta.
 The read tools are `list_sessions`, `get_session`, `read_transcript`, `search_history`, `memory_sources`, `read_memory`, `project_notes`, `read_project_note`, `project_actions`, `message_status`, `spawn_requests`, `list_models`, `provenance`, `verified_status`, `prior_resolutions`, `dead_ends`, `doc_debt`, `scan_timeline`, `scan_search`, `blast_radius`, `find_definition`, `find_callers`, `find_references`, `code_context`, `test_gap`, `watch_session`, and `worktree_context`.
-The write tools are `notify`, `revoke_message`, `request_spawn`, `request_resume`, `run_action`, `interrupt`, `end_session`, `use_worktree`, `request_land`, and `request_verify`.
+The write tools are `notify`, `revoke_message`, `request_spawn`, `request_resume`, `run_action`, `interrupt`, `end_session`, `set_session_group`, `use_worktree`, `request_land`, and `request_verify`.
+`set_session_group(group, session_id?)` files the caller, or a session the caller started, under a named sidebar group and answers `{session_id, group, groups}`; `group` on `request_spawn` files the new session the same way (`features/session-groups.md`).
 `worktree_context` reports the checkout the targetless land tools would resolve.
 `use_worktree(worktree_root?)` selects an exact linked worktree for the current agent run, or clears the selection when the argument is omitted; live linked-worktree cwd remains authoritative, so native Claude worktrees need no selection while trunk-hosted Codex sessions can bind one without moving their process cwd.
 Every selection and later use revalidates Git registration, branch identity, trunk and detached exclusions, current run, and exclusive live-session occupancy (`features/mux-mcp.md`, `features/land-queue.md`).

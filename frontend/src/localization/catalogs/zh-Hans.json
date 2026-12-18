@@ -8247,5 +8247,22 @@
   "ProviderAccounts.resetManual": "手动重置",
   "ProviderAccounts.resetsManual": "全部为手动重置",
   "QuotaAnalytics.resetManual": "手动重置",
-  "scheduleCadence.datesAt": "{days} {time}"
+  "scheduleCadence.datesAt": "{days} {time}",
+  "App.sessionGroupLabel": "会话组",
+  "App.sessionGroupNew": "新建会话组",
+  "App.sessionGroupRename": "重命名会话组",
+  "App.sessionGroupCreate": "创建",
+  "App.sessionGroupMenu": "会话组 · {name}",
+  "App.sessionGroupNoneShort": "无",
+  "App.sessionGroupNone": "此会话不在任何会话组中",
+  "App.sessionGroupNewCommand": "将会话放入新的会话组",
+  "App.sessionGroupLeaveCommand": "将会话移出会话组",
+  "App.sessionGroupFold": "折叠 {name}",
+  "App.sessionGroupUnfold": "显示 {name} 中的 {count, plural, one {# 个会话} other {# 个会话}}",
+  "App.sessionGroupFoldAction": "折叠会话组",
+  "App.sessionGroupUnfoldAction": "展开会话组",
+  "App.sessionGroupBreakUp": "解散会话组",
+  "App.sessionGroupStartedBy": "由 {name} 启动",
+  "Settings.sessionGroupWorkers": "将智能体启动的会话分组",
+  "Settings.sessionGroupWorkersHint": "当一个智能体启动的会话中有两个仍在运行时，它们会在侧边栏中列在该智能体名下。关闭此项不会影响现有会话组。"
 }

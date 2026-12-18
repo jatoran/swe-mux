@@ -432,6 +432,15 @@ export const BroadcastIcon = () => <svg {...stroke}>
 </svg>
 
 /** One card behind another: a Group, which is Projects held together rather than a Project. */
+/** A bracket down the side of a list: session rows held together under one heading. Not
+ *  `GroupIcon`, which is a stack of Projects. */
+export const SessionGroupIcon = () => <svg {...stroke}>
+  <path d="M8 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h3" />
+  <line x1="11" y1="7" x2="20" y2="7" />
+  <line x1="11" y1="12" x2="20" y2="12" />
+  <line x1="11" y1="17" x2="17" y2="17" />
+</svg>
+
 export const GroupIcon = () => <svg {...stroke}>
   <rect x="3" y="8" width="13" height="12" rx="2" />
   <path d="M8 8V6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />

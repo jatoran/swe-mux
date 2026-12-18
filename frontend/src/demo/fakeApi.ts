@@ -43,6 +43,7 @@ import { KEYMAP_FIXTURE } from './keymapFixture.ts'
 import { DETERMINISTIC, fixtureSeconds } from './determinism.ts'
 import { apply, demoId, nowSeconds, project, session, state } from './store.ts'
 import { composerInfo, spawnScrollback } from './terminalSim.ts'
+import { sessionGroupRoutes } from './sessionGroupRoutes.ts'
 
 /**
  * The page's own `fetch`, captured at install time rather than at module load.
@@ -409,6 +410,7 @@ let demoOnboarding:Record<string,unknown>={version:1,revision:0,step:'complete',
 const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/api\/sessions$/, handler: () => state.sessions },
   { method: 'GET', pattern: /^\/api\/projects$/, handler: () => state.projects },
+  ...sessionGroupRoutes,
   { method: 'GET', pattern: /^\/api\/previews$/, handler: () => ({ items: state.previews }) },
   { method: 'GET', pattern: /^\/api\/project-groups$/, handler: () => state.groups },
   { method: 'GET', pattern: /^\/api\/harnesses$/, handler: () => harnessPayload() },

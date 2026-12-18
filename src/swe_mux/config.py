@@ -1304,6 +1304,9 @@ class Config:
     # `mux.requestSpawn` creates an inert Fleet Queue approval draft and nothing
     # else; approval is a human act.
     request_spawn_enabled: bool = True
+    # Once a session has started two live workers, gather its workers into a session group
+    # under its name (`session_groups.py`). Off stops new groups and leaves existing ones.
+    session_group_workers: bool = True
     # Phase 7.6 agent session control (`mux.interrupt`, `mux.end_session`). This is
     # the install-wide master switch. Per-Project the `session_control` automation
     # is on by default (`automation_registry.DEFAULT_ON_AUTOMATIONS`, flipped

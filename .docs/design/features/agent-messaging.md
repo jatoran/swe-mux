@@ -383,7 +383,7 @@ POST /api/projects/{pid}/observations/{oid}/decide  {decision: approve|dismiss, 
 MCP  notify(target, body, delivery?, reason?, correlation_id?, project?, envelope?, dry_run?)
 MCP  revoke_message(message_id, reason?)
 MCP  request_spawn(prompt, backend?, model?, name?, reason?, project?,
-                   watch?, watch_timeout_minutes?, pane?, correlation_id?)
+                   watch?, watch_timeout_minutes?, pane?, group?, correlation_id?)
 MCP  message_status(message_id)
 MCP  spawn_requests(project?)
 ```
@@ -422,6 +422,7 @@ mid-turn switch under Auto-delivery, `auto-delivery.md`), `request_spawn_enabled
 All of them are edited in Settings → Prompt queue: the message bounds under **Agent messaging**,
 and `request_spawn_enabled` with its hourly budget under **Agent actuation**, because a spawn
 acts on the fleet where a message is text a human still reads.
+`session_group_workers`, beside them, decides whether the sessions an agent starts are grouped in the sidebar (`session-groups.md`).
 Per-session `accept_agent_messages` is runtime state
 in `queue_auto_policy`, defaulted on per run by the conversation-default grant rather than by
 a config key - it is a per-conversation decision, and the config file is the wrong place for

@@ -90,6 +90,7 @@ if TYPE_CHECKING:
     from .session import SessionManager
     from .session_continuation import SessionContinuations
     from .session_control import SessionControlService
+    from .session_groups import SessionGroups
     from .session_recovery import SessionRecoveryStore
     from .session_watch import SessionWatchService
     from .settings_store import SettingsStore
@@ -222,6 +223,7 @@ SCHEDULE_STORE: web.AppKey[ScheduleStore] = web.AppKey("schedule_store")
 SCHEDULES: web.AppKey[ScheduleService] = web.AppKey("schedules")
 SECRET_STORE: web.AppKey[PlatformSecretStore] = web.AppKey("secret_store")
 SESSION_CONTROL: web.AppKey[SessionControlService] = web.AppKey("session_control")
+SESSION_GROUPS: web.AppKey[SessionGroups] = web.AppKey("session_groups")
 CONTINUATIONS: web.AppKey[SessionContinuations] = web.AppKey("continuations")
 SESSION_RECOVERY: web.AppKey[SessionRecoveryStore] = web.AppKey("session_recovery")
 SESSION_WATCH: web.AppKey[SessionWatchService] = web.AppKey("session_watch")

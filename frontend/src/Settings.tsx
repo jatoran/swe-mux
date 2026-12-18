@@ -170,7 +170,7 @@ type Config = {
   agent_interject_enabled:boolean;agent_interject_hourly_budget:number
   agent_interject_min_interval_seconds:number
   agent_message_default_delivery:'now'|'when_idle'
-  request_spawn_enabled:boolean;agent_spawn_hourly_budget:number
+  request_spawn_enabled:boolean;agent_spawn_hourly_budget:number;session_group_workers:boolean
   agent_schedule_hourly_budget:number
   session_control_enabled:boolean;session_control_hourly_budget:number
   session_control_graceful_timeout_s:number
@@ -2287,6 +2287,7 @@ export function Settings({ activeUiScale, onUiScalePreview, onClose, onOpenUsage
           <p>{t("Settings.c4e467b4a3")}</p>
           <label class="check" data-setting="request_spawn_enabled"><span>{t("Settings.dc57c727ca")}</span><input type="checkbox" checked={draft.request_spawn_enabled} onChange={e=>change('request_spawn_enabled',e.currentTarget.checked)} /><small>{t("Settings.370087f10d")}</small></label>
           <label data-setting="agent_spawn_hourly_budget">{rich("Settings.7d318e36e3", { value1: <input type="number" min="0" max="1000" value={draft.agent_spawn_hourly_budget} onInput={e=>change('agent_spawn_hourly_budget',Number(e.currentTarget.value))} />, value2: <small>{t("Settings.5e52f0eb53")}</small> })}</label>
+          <label class="check" data-setting="session_group_workers"><span>{t("Settings.sessionGroupWorkers")}</span><input type="checkbox" checked={draft.session_group_workers} onChange={e=>change('session_group_workers',e.currentTarget.checked)} /><small>{t("Settings.sessionGroupWorkersHint")}</small></label>
           {/* Agent-authored schedules. A Project's `schedule_grant` says whether an agent's
               schedule is armed directly or waits for a person; this is the one install
               bound beside it, and it stops a looping author rather than a busy one. */}

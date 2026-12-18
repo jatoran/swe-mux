@@ -97,12 +97,14 @@ export type SidebarSearchCandidate = {
  * leaf for; the ones it does are ordered by the pane tree instead, and that
  * distinction is not worth threading a layout through a pure module for, because
  * it only ever decides which of two identically scored rows is drawn first.
- * Ended sessions come after the live ones, in the order their rolled-up row lists them,
- * because the arrow keys walk this order over the rows on screen.
+ * Session groups come after the loose sessions and ended ones last, as the sidebar draws
+ * them, because the arrow keys walk this order over the rows on screen. A group's name is
+ * match text for its sessions: the heading cannot be opened, and they are what it names.
  */
 export function buildSidebarSearchIndex(
   projects: SearchableProject[],
   sessions: SearchableSession[],
+  groupOf: ReadonlyMap<string, { name: string; order: number }> = new Map(),
 ): SidebarSearchCandidate[] {
   const byProject = new Map<string, SearchableSession[]>()
   for (const session of sessions) {
@@ -124,7 +126,8 @@ export function buildSidebarSearchIndex(
       ended: false,
     })
     const children = endedLast([...(byProject.get(project.id) || [])].sort(
-      (left, right) => (left.created_at || 0) - (right.created_at || 0) || left.id.localeCompare(right.id),
+      (left, right) => (groupOf.get(left.id)?.order ?? -1) - (groupOf.get(right.id)?.order ?? -1)
+        || (left.created_at || 0) - (right.created_at || 0) || left.id.localeCompare(right.id),
     ))
     for (const session of children) {
       // The same rule the row draws by, so what you read is what you match against.
@@ -137,7 +140,7 @@ export function buildSidebarSearchIndex(
         projectName: project.name,
         label,
         key: normalizeSearchText(label),
-        keywords: normalizeSearchText(`${project.name} ${session.backend || ''} ${checkout}`),
+        keywords: normalizeSearchText(`${project.name} ${session.backend || ''} ${checkout} ${groupOf.get(session.id)?.name || ''}`),
         order: candidates.length,
         ended: isEnded(session),
       })

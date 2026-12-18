@@ -226,7 +226,7 @@ CREATE TABLE IF NOT EXISTS projects (
   sidebar_visible INTEGER NOT NULL DEFAULT 1,
   created_at REAL NOT NULL DEFAULT 0,
   last_used_at REAL NOT NULL DEFAULT 0,
-  deleted_at REAL
+  deleted_at REAL, session_groups_json TEXT
 );
 CREATE TABLE IF NOT EXISTS history (
   id TEXT PRIMARY KEY, native_id TEXT NOT NULL, backend TEXT NOT NULL,
@@ -602,6 +602,15 @@ def _message_timestamp(value: Any) -> float | None:
                 return None
         return stamp / 1000 if stamp > 10_000_000_000 else stamp
     return None
+
+
+def _json_object(value: Any) -> dict[str, Any]:
+    """A stored JSON object, or empty on anything else, for the reason `_string_map` is."""
+    try:
+        parsed = json.loads(value) if isinstance(value, str) and value.strip() else {}
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
 def _string_map(value: Any) -> dict[str, str]:
@@ -1026,6 +1035,8 @@ class HistoryIndex:
             # registry, and a schema that had to change whenever a harness was added
             # would make adding one a database migration.
             self._db.execute("ALTER TABLE projects ADD COLUMN default_agent_profiles_json TEXT")
+        if "session_groups_json" not in project_columns:
+            self._db.execute("ALTER TABLE projects ADD COLUMN session_groups_json TEXT")
         self._db.execute(
             "CREATE INDEX IF NOT EXISTS idx_history_agent_project "
             "ON history(agent_visible,project_id,spawned_at DESC)"
@@ -1346,6 +1357,7 @@ class HistoryIndex:
                     sidebar_visible=bool(row["sidebar_visible"]),
                     created_at=float(row["created_at"] or 0.0),
                     last_used_at=float(row["last_used_at"] or 0.0),
+                    session_groups=_json_object(row["session_groups_json"]),
                 )
                 for row in rows
             ]
@@ -1379,6 +1391,7 @@ class HistoryIndex:
                 sidebar_visible=bool(row["sidebar_visible"]),
                 created_at=float(row["created_at"] or 0.0),
                 last_used_at=float(row["last_used_at"] or 0.0),
+                session_groups=_json_object(row["session_groups_json"]),
             )
 
         return await self._run(op)
@@ -1441,6 +1454,22 @@ class HistoryIndex:
                     else None,
                 ),
             )
+            self._db.commit()
+
+        await self._run(op)
+
+    async def set_project_session_groups(
+        self, project_id: str, document: dict[str, Any]
+    ) -> None:
+        """Store one Project's session groups without touching its other fields."""
+
+        def op() -> None:
+            cursor = self._db.execute(
+                "UPDATE projects SET session_groups_json=? WHERE id=?",
+                (json.dumps(document), project_id),
+            )
+            if cursor.rowcount != 1:
+                raise NotFound(project_id, kind="project")
             self._db.commit()
 
         await self._run(op)

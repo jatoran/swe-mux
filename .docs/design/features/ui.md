@@ -131,6 +131,9 @@ See [UI localization](localization.md) for the rendering and identity boundaries
   - **A folded row answers for what it hides.** It takes the selection highlight while the pane on screen is one of its sessions, and it carries a red mark while one of them crashed, because an ending nobody asked for is the one that has to be noticed.
   - **The sidebar is all it changes.** The pane tree keeps every leaf, so the tab and the readable pane stay, and a resumed session returns to the place it had.
   - Right-click, or a hold on touch, opens its menu: the two sweeps described under "Menus and overlays".
+- **Session groups sit between the two.**
+  A named group of sessions is drawn under the Project's loose sessions and above its `Ended (N)` row, with the same arrow-only fold and, folded, the same count, state and unread ring a folded Group of Projects carries.
+  What puts a session in one, and who may take it out, is `session-groups.md`.
 - No sidebar row is indented for pane geometry. Sessions sharing a tabbed pane are marked by a
   vertical thread drawn through their status dots instead of by a bracket in a left gutter, so
   they sit at exactly the depth a session alone in its pane does.
@@ -3821,6 +3824,7 @@ Colour still arrives through the existing `.state-dot` state classes, so themes 
 - `frontend/src/modalFocus.ts`
 - `frontend/src/sidebarSearch.ts`
 - `frontend/src/endedSessions.ts`
+- `frontend/src/sessionGroups.ts`
 - `frontend/src/fuzzyText.ts`
 - `frontend/src/sessionRowConfig.ts`
 - `frontend/src/sessionRowFields.ts`

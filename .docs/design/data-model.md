@@ -143,6 +143,7 @@ Fields and invariants: `features/daemon-resilience.md`.
   General `last_activity` remains derived per request from `history` and is not a recency-sort input.
   `projects.git_compare_ref` is a nullable exact ref override for Git review display, migrated additively for existing databases and preserved by unrelated Project patches.
   It is intentionally outside `.swe-mux/config.toml`, so changing the display comparison does not dirty the repository.
+  `projects.session_groups_json` holds the Project's session groups as one document, `{}` until it has any (`features/session-groups.md`); unrelated Project writes leave it alone.
   `projects.deleted_at` is nullable.
   Active registry reads exclude rows with a deletion timestamp, while History joins retain them as stable ownership tombstones.
   Re-registering the same canonical root clears `deleted_at` instead of allocating a new Project ID.

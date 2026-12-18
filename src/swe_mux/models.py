@@ -839,6 +839,9 @@ class ProjectRecord:
     #: Latest explicit user use, epoch seconds. Shared by every client for the
     #: sidebar's Recently used ordering; 0 means no recorded use.
     last_used_at: float = 0.0
+    #: This Project's session groups and where each of its sessions sits in them
+    #: (`session_groups.GroupBook`). Written only through `SessionGroups`.
+    session_groups: dict[str, Any] = field(default_factory=dict)
 
     def snapshot(self) -> dict[str, Any]:
         return asdict(self)

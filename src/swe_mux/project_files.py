@@ -2007,6 +2007,7 @@ _REQUEST_STRING_FIELDS = (
     # spawned session, and a settle watch armed for the requesting session.
     # Strings like everything else on this allowlist ("true", a decimal count).
     "pane",
+    "group",
     "watch",
     "watch_timeout_minutes",
     # A spawn request that continues a conversation (`action` is "branch" or "resume"):

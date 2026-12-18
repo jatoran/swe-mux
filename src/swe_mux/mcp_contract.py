@@ -109,6 +109,10 @@ WRITE_TOOL_NAMES = (
     # inert approval request a human acts on.
     "interrupt",
     "end_session",
+    # File a session under a named, foldable heading in the sidebar. The narrowest write
+    # here after `revoke_message`: it moves a row, only the caller's own or one it started,
+    # and never one a person placed (`session_groups.py`), so it takes no Project grant.
+    "set_session_group",
     # Select an exact Git-listed linked worktree for a Codex-style session whose
     # host process remains on trunk. This is deliberately separate from the
     # dangerous land call: the selection is validated, run-bound and auditable,

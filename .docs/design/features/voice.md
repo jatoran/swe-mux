@@ -1121,9 +1121,9 @@ executed action — so that number is measured rather than estimated.
   `pending sessions` is an input alias for sessions needing a human answer or approval; spoken output uses `needing you` so it cannot be confused with pending Queue messages.
   Numbered navigation is always available and never depends on a prior spoken list.
   `Project N` follows rendered visible-sidebar order, including the active Project and Group sort.
-  Bare `Session N` follows the selected Project's rendered session order: pane traversal first, then unattached sessions by creation order, then ended sessions newest first, as the rolled-up `Ended (N)` row lists them.
+  Bare `Session N` follows the selected Project's rendered session order: pane traversal first, then unattached sessions by creation order, then each session group's sessions in that same order, then ended sessions newest first, as the rolled-up `Ended (N)` row lists them.
   `go to next session` and `go to previous session` move through that same selected-Project order from the focused session and stop at the first or last live session without wrapping.
-  They step over ended sessions, whose rows are normally folded away, and from an ended session `previous` leads back to the last live one.
+  They step over a folded session group unless the focused session is in it, and over ended sessions, whose rows are normally folded away, and from an ended session `previous` leads back to the last live one.
   `Project N Session N` resolves both coordinates against one live index before running the existing session-focus command, so a missing session cannot partially change Projects.
   Pending optimistic session rows have no voice address because their identifiers and placement are not final.
   Result lists speak at most five entries, announce item boundaries and the end of the list, support `next page`, `repeat`, and `more detail`, and retain canonical addresses instead of renumbering filtered results.

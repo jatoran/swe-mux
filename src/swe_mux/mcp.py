@@ -101,6 +101,7 @@ from .scan_consumers import (
     search_scan_records,
 )
 from .scan_timeline import APPROACH_STATUS, HEARTBEAT_TRIGGERS, WORK_PHASES
+from .session_groups import GroupRefused
 from .transcript_view import (
     conversation_is_readable,
     transcript_message_page,
@@ -894,6 +895,15 @@ TOOLS: list[dict[str, Any]] = [
                         "original was doing. Both work in the same directory. It opens "
                         "on the same CLI and model, in the conversation's own Project. "
                         "Works for claude, codex and agy."
+                    ),
+                },
+                "group": {
+                    "type": "string",
+                    "description": (
+                        "Session group to file the new session under in the sidebar, by "
+                        "name; made if there is none. Omit it unless the work has a name "
+                        "of its own: your workers are grouped under your session's name "
+                        "once you have two."
                     ),
                 },
                 "from_message_id": {
@@ -2094,6 +2104,33 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "set_session_group",
+        "description": (
+            "File a session under a session group: a named heading a person can fold "
+            "away in the sidebar. Only your own session or one you started, and never "
+            "one a person has placed themselves. Workers you spawn are grouped without "
+            "this; use it to give a piece of work its own heading or to move a session "
+            "between them. It changes nothing but where the row is listed."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "group": {
+                    "type": "string",
+                    "description": (
+                        "Group name, made if there is none. Leave empty to take the "
+                        "session out of its group. The result lists the groups there are"
+                    ),
+                },
+                "session_id": {
+                    "type": "string",
+                    "description": "Session id or exact name (default: yours)",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "worktree_context",
         "description": (
             "Report which checkout request_land and request_verify would use for "
@@ -2680,6 +2717,7 @@ class McpService:
         tier0: Any = None,
         automation_gate: Any = None,
         session_control: Any = None,
+        session_groups: Any = None,
         code_graph: Any = None,
         land_queue: Any = None,
         scan_timeline_service: Any = None,
@@ -2717,6 +2755,9 @@ class McpService:
         # Phase 7.6 session control. Absent (tests, minimal wiring) the tools list
         # but answer unavailable - never a partial actuation.
         self.session_control = session_control
+        # The sidebar's session groups. Absent them, lists carry no group and the tool
+        # answers unavailable.
+        self.session_groups = session_groups
         # Phase 7.9 code-structure graph store. Absent it, the structural reads
         # answer `unsupported` (the substrate is not running), never a fake empty.
         self.code_graph = code_graph
@@ -2889,6 +2930,12 @@ class McpService:
             for session in sessions
         }
 
+    async def _group_names(self, sessions: list[Any]) -> dict[str, str]:
+        if self.session_groups is None:
+            return {}
+        names: dict[str, str] = await self.session_groups.names(sessions)
+        return names
+
     async def _resolve_live(
         self, caller: Any, identity: str, scope: ProjectScope
     ) -> tuple[Any, str]:
@@ -3025,6 +3072,7 @@ class McpService:
                 # caller's own siblings back to it.
                 hidden += 1
         display_names = await self._live_display_names(scoped)
+        groups = await self._group_names(scoped)
         candidates: list[tuple[tuple[int, str, str], str, dict[str, Any]]] = []
         for session in scoped:
             item = _session_list_summary(
@@ -3033,6 +3081,8 @@ class McpService:
             )
             if item["session_id"] == caller.record.id:
                 item["you"] = True
+            if item["session_id"] in groups:
+                item["group"] = groups[item["session_id"]]
             searchable = "\n".join(
                 str(item.get(field) or "")
                 for field in (
@@ -3042,6 +3092,7 @@ class McpService:
                     "backend",
                     "model",
                     "agent_run_id",
+                    "group",
                 )
             ).casefold()
             if query and query not in searchable:
@@ -3181,8 +3232,10 @@ class McpService:
         except KeyError:
             session = None
         if session is not None:
+            group = (await self._group_names([session])).get(session.record.id)
             result = {
                 **session_summary(session.record, display_name=display_name),
+                **({"group": group} if group else {}),
                 "ended": False,
                 **self._scope_envelope(scope),
             }
@@ -5631,6 +5684,7 @@ class McpService:
                 branch_from=branch_from,
                 from_message_id=str(args.get("from_message_id") or "").strip(),
                 mode=mode,
+                group=str(args.get("group") or ""),
             )
         elif branch_from:
             raise RuntimeError("transient: branching is not available on this daemon")
@@ -5646,8 +5700,29 @@ class McpService:
                 pane=pane,
                 watch=watch,
                 watch_timeout_minutes=watch_timeout,
+                group=str(args.get("group") or ""),
             )
         return await self._watched(caller, dict(result), watch, watch_timeout)
+
+    async def set_session_group(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        """`mux.set_session_group`: file the caller, or a session it started, in a group."""
+        self.writes += 1
+        if self.session_groups is None:
+            raise RuntimeError("transient: session groups are not available on this daemon")
+        target, name = await self._resolve_live(
+            caller,
+            str(args.get("session_id") or "self"),
+            # Every Project: what it may touch is decided by who started it, and a worker
+            # may well be in another one.
+            self._requested_scope(caller, {"project": "fleet"}),
+        )
+        try:
+            placed = await self.session_groups.agent_place(
+                caller.record, target.record, str(args.get("group") or "")
+            )
+        except GroupRefused as refusal:
+            raise QueueError(refusal.code, str(refusal), status=409) from refusal
+        return {**placed, "name": name}
 
     async def request_resume(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         """`mux.request_resume`: reopen a past conversation now, under the spawn grant."""
@@ -6200,6 +6275,7 @@ class McpService:
             "run_action": self.run_action,
             "interrupt": self.interrupt,
             "end_session": self.end_session,
+            "set_session_group": self.set_session_group,
             "worktree_context": self.worktree_context,
             "use_worktree": self.use_worktree,
             "request_land": self.request_land,

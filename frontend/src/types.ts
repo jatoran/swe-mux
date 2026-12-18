@@ -453,6 +453,8 @@ export interface VoiceStatus {
 export type ProjectBackend=string
 export type PromptLibraryScope='off'|'global'|'project'|'both'
 export interface Project {
+  /** Session groups and who is in them (`sessionGroups.ts`). Absent from an older daemon. */
+  session_groups?:import('./sessionGroups.ts').SessionGroupsDocument
   id:string;name:string;root:string;position:number;group_id?:string|null;layout:PaneLayout|unknown;layout_revision:number
   sidebar_visible?:boolean
   /** Registration time, epoch seconds; 0 for Projects registered before the daemon

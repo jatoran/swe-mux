@@ -1301,6 +1301,7 @@ async def test_initialize_negotiates_and_lists_closed_tool_allowlist() -> None:
         "run_action",
         "interrupt",
         "end_session",
+        "set_session_group",
         "worktree_context",
         "use_worktree",
         "request_land",

@@ -14292,6 +14292,16 @@ export const KEYMAP_FIXTURE = {
    "category": "session"
   },
   {
+   "id": "session.newGroup",
+   "label": "Put this session in a new session group",
+   "category": "session"
+  },
+  {
+   "id": "session.leaveGroup",
+   "label": "Take this session out of its session group",
+   "category": "session"
+  },
+  {
    "id": "session.pinAttention",
    "label": "Toggle focused agent attention pin",
    "category": "session"

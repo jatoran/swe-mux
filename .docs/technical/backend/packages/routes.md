@@ -138,6 +138,13 @@ Also builds the Project snapshot every listing is drawn from.
 
 **Not:** Project files (`routes/project_files.py`) or Project Actions (`routes/project_actions.py`).
 
+### `routes/session_groups.py`
+
+A person's edits to a Project's session groups: create, rename, break up, move sessions, reorder.
+Every route refuses an agent's own pane, because what it writes is recorded as the person's placement and no agent may undo that.
+
+**Not:** the rules or the document (`session_groups.py`), or an agent's own placement (`set_session_group` in `mcp.py`).
+
 ### `routes/project_files.py`
 
 Files, trees, recent files, search, resources, reveal, ignore, and Project file watches.

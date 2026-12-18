@@ -88,10 +88,21 @@ That module is pure and, like `branchPoints.ts`, recomputes no eligibility: it m
 `endedSessions.ts`, `App.tsx` (`endedRollup`, `endedSweepRows`, `clearEndedSessions`)
 
 `endedSessions.ts` is the pure half: `endedSessionsFor` is what a Project's `Ended (N)` row holds, `compareEnded` its order, `endedSweep` the batches its two removals take, and `pruneExpandedEnded` when an expansion is forgotten.
-`endedLast` is the one definition of "live rows, then ended ones", shared by `sidebarSearch.ts` and `voiceNavigation.ts`, so arrow keys and spoken numbers follow the rows on screen.
+`endedLast` is the one definition of "live rows, then ended ones", used by `sidebarSearch.ts` and, through `sidebarSessionOrder`, by `voiceNavigation.ts`, so arrow keys and spoken numbers follow the rows on screen.
 
 `App.tsx` removes these sessions from the pane-tree walk (`drawnInTree`), not from the layout.
 Every other reader of the layout still sees their leaves, which is what keeps their tabs open.
+
+## Session groups
+
+`sessionGroups.ts`, `App.tsx` (`sessionGroupBlock`, `beginSessionGroupDrag`, `editSessionGroups`)
+
+`sessionGroups.ts` is the pure half: `sessionGroupsFor` is which groups a Project draws and what is in each, `sidebarSessionOrder` the one top-to-bottom order of its sessions, `foldedAwaySessions` what next and previous step over, and `pruneFoldedSessionGroups` when a device forgets a fold.
+The daemon owns the document and every rule about who may change it (`design/features/session-groups.md`).
+
+`App.tsx` draws a group by walking the same pane tree with a different `include` predicate, so grouped rows keep their tab threads and the loose walk (`drawnInTree`) simply leaves them out.
+`sessionSetRailStatus` (`sessionAttention.ts`) is the folded heading's badge, shared with a folded Group of Projects.
+A session drag has two targets of its own, `join` and `leave` (`SessionDropTarget`, `dragReorder.ts`), because a group holds rows and not panes.
 
 ## Sidebar filter
 

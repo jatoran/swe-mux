@@ -51,6 +51,12 @@
   advertised and then refused teaches an agent that the surface lies to it.
 - Changing Project/Group registration, ownership, ordering, or sidebar visibility:
   `design/features/projects.md`, `design/data-model.md`, `design/interfaces.md`
+- Changing session groups - how a session gets into one, the automatic grouping of an agent's
+  workers, the `set_session_group` tool, or the sidebar heading: `design/features/session-groups.md`,
+  `design/features/ui.md`, `design/features/mux-mcp.md`, `design/interfaces.md`,
+  `design/data-model.md`, `technical/frontend/packages/sidebar-and-projects.md`.
+  The rule it turns on: a person's placement is final, so every membership records who made it
+  and nothing an agent or the daemon does moves one a person made.
 - Changing Project notes, the global Scratchpad, files, ignores, or watches:
   `design/features/project-resources.md`, `design/data-model.md`, `design/interfaces.md`
 - Changing Agent Context discovery, root instruction sync/restore, or its drawer surface:

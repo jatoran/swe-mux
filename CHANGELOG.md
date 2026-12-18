@@ -17,6 +17,13 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Added
 
+- **Session groups.**
+  Sessions in a Project can now be gathered under a named heading in the sidebar that folds to one line.
+  Folded, it still shows how many sessions are running, whether one of them needs you, and whether there is something you have not read.
+  Drag a session onto a group or out of it, or use Session group in its menu; drag a heading to reorder groups, and right-click it, or hold it on a phone, to rename it or break it up.
+  When an agent has two sessions it started still running, they are grouped under its name by themselves, and the agent stays outside the group.
+  An agent can also name a group and move itself or the sessions it started, but never one you placed yourself.
+  Grouping changes only the sidebar, not your tabs, and "Group the sessions an agent starts" in Settings → Prompt queue turns the automatic part off.
 - **Send a whole queue at once.**
   With two or more messages waiting, the Queue tab has a Send all button.
   It joins them in order, with a line between each, and sends them as one message, so the agent reads everything before it starts.

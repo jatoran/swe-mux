@@ -372,6 +372,17 @@ class ProjectManager:
         await self.history.upsert_project(project)
         return project
 
+    async def set_session_groups(self, project_id: str, document: dict[str, Any]) -> None:
+        """Replace a Project's session groups. `SessionGroups` is the only caller.
+
+        Its own write and not an `update` key, because the Project PATCH route forwards its
+        body to `update` and would let a client replace the whole document.
+        """
+        async with self._project_write_lock:
+            project = self.projects[project_id]
+            await self.history.set_project_session_groups(project_id, document)
+            project.session_groups = document
+
     async def remove(self, project_id: str) -> None:
         project = self.projects[project_id]
         history_count = len(await self.history.project_session_ids(project_id))

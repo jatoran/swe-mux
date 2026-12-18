@@ -257,6 +257,9 @@ async def branch_session(request: web.Request) -> web.Response:
         await manager.stop(sibling.id)
         manager.sessions.pop(sibling.id, None)
         raise
+    groups = request.app.get(keys.SESSION_GROUPS)
+    if groups is not None:
+        await groups.follow(source_id, sibling)
     return json_response(
         {
             "session": sibling.snapshot(),

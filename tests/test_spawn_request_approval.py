@@ -264,3 +264,37 @@ async def test_approving_applies_the_deferred_pane_hint(
         cast(Any, _request(root, observation_id, project))
     )
     assert spawned[0].record.pane_hint == "split_vertical"
+
+
+@pytest.mark.asyncio
+async def test_approving_files_the_session_under_the_agent_that_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An approved worker is that agent's as much as one it started directly, named group
+    included; a requester that is gone by then costs the filing and not the spawn."""
+    root = tmp_path / "work"
+    root.mkdir()
+    project = ProjectRecord(id="p1", name="Work", root=str(root), position=0)
+    filed: list[tuple[str, str, str]] = []
+
+    class Groups:
+        async def spawned(self, parent: Any, child: Any, *, group: str = "") -> str:
+            filed.append((parent.id, child.id, group))
+            return group
+
+    async def fake_spawn(_app: Any, body: dict[str, Any]) -> Any:
+        return SimpleNamespace(
+            record=SimpleNamespace(id="new-1", snapshot=lambda: {"id": "new-1"})
+        )
+
+    monkeypatch.setattr(session_routes, "_spawn_from_body", fake_spawn)
+    for sessions in ({"s1": SimpleNamespace(record=SimpleNamespace(id="s1"))}, {}):
+        observation_id = await _draft(
+            root, project, prompt="run it", backend="claude", group="Docs"
+        )
+        request = _request(root, observation_id, project)
+        request.app[keys.SESSIONS] = SimpleNamespace(sessions=sessions)
+        request.app[keys.SESSION_GROUPS] = Groups()
+        response = await observation_routes.decide_observation_request(cast(Any, request))
+        assert response.status == 201
+    assert filed == [("s1", "new-1", "Docs")]

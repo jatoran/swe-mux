@@ -351,6 +351,15 @@ async def _spawn_approved(
         # human has approved the spawn. One-shot: the first browser viewing
         # the Project claims and clears it.
         session.record.pane_hint = pane_hint
+    groups = request.app.get(keys.SESSION_GROUPS)
+    if groups is not None:
+        requester_id = str(spawn_request.get("from_session") or "")
+        requester = request.app[keys.SESSIONS].sessions.get(requester_id)
+        # A requester that has been removed since it asked has nobody's workers to join.
+        if requester is not None:
+            await groups.spawned(
+                requester.record, session.record, group=str(spawn_request.get("group") or "")
+            )
     watch_outcome = await _arm_requested_watch(request, spawn_request, session)
     result = await update_observation_request(
         project.root,

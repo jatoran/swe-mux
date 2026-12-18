@@ -1618,5 +1618,18 @@
   "codex_fork.empty": "该位置之前没有可分叉的内容",
   "codex_fork.turn_unfinished": "智能体在该处尚未完成其轮次，而 Codex 只能按完整轮次分叉",
   "codex_fork.unverified": "Codex 创建的副本无法核验，因此未打开",
-  "codex_fork.point_ignored": "Codex 未在所选位置分叉，因此未打开该副本"
+  "codex_fork.point_ignored": "Codex 未在所选位置分叉，因此未打开该副本",
+  "session_groups.name_required": "会话组需要一个名称",
+  "session_groups.name_invalid": "会话组名称必须是一行，且不超过 {limit} 个字符",
+  "session_groups.unknown_group": "该会话组已不存在",
+  "session_groups.unknown_session": "该会话不在此项目中",
+  "session_groups.unknown_project": "该项目未注册",
+  "session_groups.sessions_required": "会话组至少需要一个会话",
+  "session_groups.order_conflict": "会话组已在其他设备上更改；请刷新后重试",
+  "session_groups.order_incomplete": "新顺序必须包含每个会话组且各一次",
+  "session_groups.ids_required": "必须是 ID 列表",
+  "session_groups.not_your_session": "智能体只能对自己和自己启动的会话进行分组",
+  "session_groups.placed_by_user": "该会话的位置由用户设定，智能体不能移动它",
+  "keybinding.command.session.newGroup": "将此会话放入新的会话组",
+  "keybinding.command.session.leaveGroup": "将此会话移出会话组"
 }

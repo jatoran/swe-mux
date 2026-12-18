@@ -1618,5 +1618,18 @@
   "codex_fork.empty": "there is nothing before that point to fork",
   "codex_fork.turn_unfinished": "the agent had not finished its turn there, and Codex forks whole turns",
   "codex_fork.unverified": "Codex made a copy that could not be checked, so it was not opened",
-  "codex_fork.point_ignored": "Codex forked at a different point than the one you picked, so the copy was not opened"
+  "codex_fork.point_ignored": "Codex forked at a different point than the one you picked, so the copy was not opened",
+  "session_groups.name_required": "a session group needs a name",
+  "session_groups.name_invalid": "a session group's name is one line of at most {limit} characters",
+  "session_groups.unknown_group": "that session group no longer exists",
+  "session_groups.unknown_session": "that session is not in this Project",
+  "session_groups.unknown_project": "that Project is not registered",
+  "session_groups.sessions_required": "a session group needs at least one session",
+  "session_groups.order_conflict": "the session groups changed on another device; refresh and try again",
+  "session_groups.order_incomplete": "the new order must name every session group once",
+  "session_groups.ids_required": "must be a list of ids",
+  "session_groups.not_your_session": "an agent can group only itself and the sessions it started",
+  "session_groups.placed_by_user": "a person put that session where it is, so an agent cannot move it",
+  "keybinding.command.session.newGroup": "Put this session in a new session group",
+  "keybinding.command.session.leaveGroup": "Take this session out of its session group"
 }

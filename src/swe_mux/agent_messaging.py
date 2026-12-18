@@ -1107,6 +1107,7 @@ class AgentMessagingService:
         watch: bool = False,
         watch_timeout_minutes: Any = None,
         source: dict[str, str] | None = None,
+        group: str = "",
     ) -> dict[str, Any]:
         """Write an inert spawn request for review in the Fleet Queue.
 
@@ -1206,6 +1207,7 @@ class AgentMessagingService:
             # is still the one that asked (`routes/observations.py`). Strings,
             # because the request row is a closed string-field allowlist.
             **({"pane": pane} if pane else {}),
+            **({"group": group} if group else {}),
             **({"watch": "true"} if watch else {}),
             **(
                 {"watch_timeout_minutes": str(watch_timeout_minutes)}

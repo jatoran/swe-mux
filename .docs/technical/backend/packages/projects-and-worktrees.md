@@ -13,6 +13,13 @@ Project and Group validation and lifecycle, including tombstoned removal, same-r
 
 **Not:** Git-derived identity, or file content.
 
+### `session_groups.py`
+
+Session groups, the named sets of one Project's sessions: the document's rules (`GroupBook`, pure) and its one writer (`SessionGroups`).
+It files a session an agent started, gathers one session's workers, carries a place across a restart or resume, and judges what an agent may move.
+
+**Not:** the Groups of Projects (`projects.py`), any pane or tab, or the spawn itself (`session_control.py` and `routes/observations.py` tell it about one).
+
 ### `project_activity.py`
 
 The event-bus consumer that advances a Project's Recently used stamp when one of its sessions comes to life: a start, a root turn opening, `working` reached from another state, or a delivered queue message.

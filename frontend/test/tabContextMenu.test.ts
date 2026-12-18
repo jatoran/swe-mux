@@ -53,10 +53,10 @@ test('session menus act on the session and expose only the source-appropriate ap
   assert.doesNotMatch(menu,/startupSummary|startupTimingTitle|startup-chip/)
 
   // Every top-level row carries a mark of its own; the terminal skin's one `> ` per row
-  // said the same thing on all of them and so distinguished none. The voice group's own
-  // rows are excluded deliberately: three of them are a radio set already marked with a
-  // `✓`, and an icon column beside a check column draws two marks for one fact.
-  const top=menu.slice(0,menu.indexOf('<MenuGroup'))+menu.slice(menu.indexOf('</MenuGroup>'))
+  // said the same thing on all of them and so distinguished none. The rows inside a
+  // submenu are excluded deliberately: three of the voice group's are a radio set already
+  // marked with a `✓`, and an icon column beside a check column draws two marks for one fact.
+  const top=menu.replace(/<MenuGroup[^]*?<\/MenuGroup>/g,'')
   const rows=top.match(/<button[^>]*onClick=/g)||[]
   const marked=top.match(/<button[^>]*class="menu-row[^"]*"[^>]*onClick=/g)||[]
   assert.ok(rows.length>8,'the session menu should still have its rows')
@@ -66,6 +66,10 @@ test('session menus act on the session and expose only the source-appropriate ap
   // has to disambiguate.
   assert.match(menu,/\{isUnread\(contextMenu\.session,ackedTurns\)\s*\?\s*'Mark as read'\s*:\s*'Mark as unread'\}/)
   assert.equal(menu.split("runNamedCommand('session.toggleRead')").length-1,1)
+
+  // Which session group the row is in: a submenu naming the current one, live sessions only,
+  // because an ended row is drawn in the Project's `Ended` row whatever group it belongs to.
+  assert.match(menu,/\{!isEndedSession\(contextMenu\.session\) && <MenuGroup id="session-group"/)
 
   // Read aloud is four rows for a setting most sessions never touch, so it sits
   // behind one collapsed group carrying its current mode.

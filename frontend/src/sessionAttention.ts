@@ -247,7 +247,12 @@ export function projectRailStatus(sessions: Session[], projectId: string, acked:
  *  Group would quietly outrank an expanded one showing the identical state. */
 export function projectSetRailStatus(sessions: Session[], projectIds: Iterable<string>, acked: AckMap): ProjectRailStatus {
   const scope = projectIds instanceof Set ? projectIds : new Set(projectIds)
-  const live = sessions.filter(session=>scope.has(session.project_id)&&!session.pending&&!DEAD.includes(session.state))
+  return sessionSetRailStatus(sessions.filter(session=>scope.has(session.project_id)), acked)
+}
+
+/** The same aggregate over any set of sessions, for a folded session group. */
+export function sessionSetRailStatus(sessions: readonly Session[], acked: AckMap): ProjectRailStatus {
+  const live = sessions.filter(session=>!session.pending&&!DEAD.includes(session.state))
   const agents = live.filter(isAgentSession)
   const activity:ProjectRailActivity = agents.some(session=>session.state==='awaiting')?'attention'
     :agents.some(session=>session.state==='working')?'working'

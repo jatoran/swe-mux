@@ -28,6 +28,7 @@ export const SETTINGS_CONFIG_FIXTURE = {
   "agent_schedule_hourly_budget": 60,
   "agent_shims_on_shell_path": true,
   "agent_spawn_hourly_budget": 10,
+  "session_group_workers": true,
   "approval_allow_all_permitted": true,
   "approval_auto_enabled": false,
   "approval_grant_ttl_minutes": 30,

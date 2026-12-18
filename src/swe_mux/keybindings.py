@@ -147,6 +147,8 @@ KEYBINDING_COMMANDS: tuple[tuple[str, str, str], ...] = (
         ui_message("keybinding.command.session.clearEndedEverywhere"),
         "session",
     ),
+    ("session.newGroup", ui_message("keybinding.command.session.newGroup"), "session"),
+    ("session.leaveGroup", ui_message("keybinding.command.session.leaveGroup"), "session"),
     ("session.pinAttention", ui_message("keybinding.command.session.pinAttention"), "session"),
     ("session.standDown", ui_message("keybinding.command.session.standDown"), "session"),
     (

@@ -221,6 +221,7 @@ from .session_attachments import (
 )
 from .session_continuation import SessionContinuations
 from .session_control import AGENT_SPAWN_SETTLE_SECONDS, SessionControlService
+from .session_groups import SessionGroups
 from .session_media import cleanup_expired_preview_shots, cleanup_expired_session_media
 from .session_recovery import SessionRecoveryStore
 from .session_watch import SessionWatchService
@@ -2205,6 +2206,15 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
     # the MCP tools are thin callers. The interrupt and graceful-end operations
     # are the shared daemon ops the browser and CLI would call too, bound to this
     # app.
+    session_groups = SessionGroups(
+        projects=projects,
+        sessions=sessions,
+        events=events,
+        config=config,
+        titles=automation_store,
+    )
+    publish(app, {keys.SESSION_GROUPS: session_groups})
+
     session_control = SessionControlService(
         sessions=sessions,
         projects=projects,
@@ -2231,6 +2241,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         draft_spawn=agent_messaging.request_spawn,
         continuations=continuations,
         message_op=agent_messaging.notify,
+        groups=session_groups,
         append_observation=append_observation,
         read_observations=read_observations,
     )
@@ -3066,6 +3077,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
                 tier0=tier0,
                 automation_gate=_enabled_automations,
                 session_control=session_control,
+                session_groups=session_groups,
                 # Phase 7.9: the structural graph the blast-radius/navigation/context/
                 # test-gap reads answer from, gated on the same `code_graph` opt-in.
                 code_graph=code_graph_store,

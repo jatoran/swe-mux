@@ -458,6 +458,7 @@ export function demoConfig(): Record<string, unknown> {
     session_control_hourly_budget: 30,
     session_control_graceful_timeout_s: 12.0,
     agent_spawn_hourly_budget: 20,
+    session_group_workers: true,
     session_watch_enabled: false,
     session_watch_max_per_session: 8,
     session_watch_max_minutes: 240,

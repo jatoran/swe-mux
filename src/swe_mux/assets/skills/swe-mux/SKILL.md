@@ -61,6 +61,14 @@ Three different things, and picking the wrong one is the usual mistake:
 - **Pick up later** (`request_schedule` with action `resume`): the same conversation, at a
   time. This is how to reopen your own, since you cannot resume a conversation you are in.
 
+## Keeping your workers together
+
+Once you have started two sessions that are still running, they are listed under your name in
+the human's sidebar, where one press folds them away. You do not need to ask for that. Name a
+group only when the work has a better heading than your own name, or splits into parts worth
+telling apart: pass `group` when you spawn, or move yourself or a session you started with
+`set_session_group`. A session the human placed stays where they put it.
+
 ## Operator commands are not yours
 
 Every other `swemux` command acts as the human operator - sending raw input, killing or
