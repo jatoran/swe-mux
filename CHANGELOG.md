@@ -74,6 +74,11 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Fixed
 
+- **`npm` and other `.cmd` tools no longer stop working in sessions after repeated redeploys.**
+  Each redeploy or daemon restart run from inside a session gave new sessions a longer PATH, because the same folders were added again every time.
+  After enough of them PATH passed 8191 characters, and Windows' command prompt then ignores it entirely, so `node`, `npm` and every `.cmd` tool stopped resolving in those sessions.
+  New sessions now get each folder once, and the daemon removes duplicate folders from its own PATH when it starts.
+  Sessions that were already open keep their PATH until they are restarted.
 - **Sessions report their model and token use again.**
   Recent Claude Code versions write new kinds of record into their transcripts, and swe-mux took them for a format it did not understand and stopped reporting the session's model and token use, often for the whole session.
   A fresh Codex session could also miss its model, because Codex names it once at the start of a turn, in the second before swe-mux had confirmed the transcript was the session's own.

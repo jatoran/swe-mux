@@ -87,6 +87,7 @@ from .pty_host import PtyHost, merge_environment
 from .runtime_cwd import Osc7Parser, Osc133Parser, OscSignalParser, classify_osc7_location
 from .screen_mode import BracketedPasteParser, ScreenModeParser, StickyModeParser
 from .scrollback import SCREEN_TAIL_BYTES, ScrollbackBuffer
+from .search_path import CMD_PATH_LIMIT, own_bundle_internals, with_normalized_search_path
 from .session_end import (
     STOP_EXIT_WINDOW_SECONDS,
     EndDecision,
@@ -3874,6 +3875,34 @@ class SessionManager:
         # pane additionally drops any inherited NO_COLOR that would fight the colour
         # it forces (see spawn_contract.base_session_env).
         env_base = base_session_env(os.environ, backend)
+        # The override layers carry a PATH of their own (the shim directory's is
+        # built from the daemon's), and the winning layer's value is what the child
+        # sees, so it is normalized the same way the base is (`search_path`).
+        env_extra, path_report = with_normalized_search_path(
+            env_extra, exclude_under=own_bundle_internals()
+        )
+        if path_report is not None and path_report.changed:
+            log.debug(
+                "session search path normalized session=%s entries=%d->%d chars=%d->%d "
+                "duplicates=%d excluded=%d",
+                sid,
+                path_report.entries_before,
+                path_report.entries_after,
+                path_report.chars_before,
+                path_report.chars_after,
+                path_report.duplicates_removed,
+                len(path_report.excluded),
+            )
+        if path_report is not None and path_report.exceeds_cmd_limit:
+            log.warning(
+                "session search path exceeds cmd.exe's %d-character limit even after "
+                "normalization session=%s chars=%d entries=%d; commands run through cmd "
+                "in this session will not resolve - shorten the system or user PATH",
+                CMD_PATH_LIMIT,
+                sid,
+                path_report.chars_after,
+                path_report.entries_after,
+            )
         env_extra.update(
             provider_otel_env(
                 backend,

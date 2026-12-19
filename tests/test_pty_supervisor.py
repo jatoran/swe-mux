@@ -583,6 +583,7 @@ async def test_session_manager_reattaches_after_daemon_restart(
     from swe_mux.adapters import ShellAdapter
     from swe_mux.event_bus import EventBus
     from swe_mux.history import HistoryIndex
+    from swe_mux.search_path import entry_identity, split_search_path
     from swe_mux.session import SessionManager
     from swe_mux.win_jobobj import ReaperJob
 
@@ -590,6 +591,11 @@ async def test_session_manager_reattaches_after_daemon_restart(
     reaper = ReaperJob()
     workdir = tmp_path / "work"
     workdir.mkdir()
+
+    # Every entry twice, the shape a daemon redeployed from inside a session used to
+    # hand down: the spawn must still give the shell each directory once, and the
+    # `echo` round trips below prove the PATH it got still runs commands.
+    doubled_path = os.environ.get("PATH", "") + os.pathsep + os.environ.get("PATH", "")
 
     def make_manager(client: SupervisorClient) -> SessionManager:
         return SessionManager(
@@ -599,7 +605,7 @@ async def test_session_manager_reattaches_after_daemon_restart(
             EventBus(),
             256 * 1024,
             "http://127.0.0.1:1",
-            {},
+            {"PATH": doubled_path},
             hook_spool_dir=tmp_path / "hook-spool",
             supervisor=client,
         )
@@ -621,6 +627,14 @@ async def test_session_manager_reattaches_after_daemon_restart(
         spawned_env = harness.server.sessions[sid].host.env_extra or {}
         assert "CLAUDE_CODE_CHILD_SESSION" not in spawned_env
         assert "MUX_SESSION_ID" in spawned_env
+        spawned_path = next(
+            value for key, value in spawned_env.items() if key.upper() == "PATH"
+        )
+        identities = [
+            entry_identity(entry) for entry in split_search_path(spawned_path) if entry.strip()
+        ]
+        assert identities, "the session must still get a PATH"
+        assert len(identities) == len(set(identities)), "a directory reached the shell twice"
         # Colour capability reaches every harness, not just OMP: a plain shell
         # session is spawned describing swe-mux's xterm.js PTY, so a CLI never
         # falls back to monochrome because the frozen daemon inherited no TERM.
