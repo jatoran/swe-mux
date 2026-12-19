@@ -66,6 +66,10 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Fixed
 
+- **Sessions report their model and token use again.**
+  Claude Code 2.1.353 began writing new kinds of record into its transcripts, and swe-mux took them for a format it did not understand and stopped reporting the session's model and token use, often for the whole session.
+  A fresh Codex session could also miss its model, because Codex names it once at the start of a turn, in the second before swe-mux had confirmed the transcript was the session's own.
+  Both now report from the first reply, and a session that already ended without them is filled in from its transcript.
 - **Codex no longer shows as ready while it is still working.**
   Any Codex turn longer than a minute could flip to ready whenever Codex paused to think or write a long change, and messages waiting in the queue could be sent into the middle of the turn.
   swe-mux now goes by Codex's own record of when a turn starts and ends.

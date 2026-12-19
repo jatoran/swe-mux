@@ -277,7 +277,13 @@ The handler evaluates current readiness and maps stabilized approval/question st
 Approval answering is a separate guarded route and rechecks the current PTY screen immediately before its one Enter write.
 
 Transcript classification records schema version, recognized and unknown counts, bounded
-unknown signatures, and a degraded status after sustained drift. Claude discovery follows
+unknown signatures, and a degraded status after sustained drift.
+Because `degraded` withholds the model and usage, the known-record vocabulary is load-bearing for every agent that reads `model_status`.
+Claude Code 2.1.353 began writing twelve bookkeeping records beside the conversation (`CLAUDE_BOOKKEEPING_RECORDS`: `api-request*`, `data-flow-records`, `atis-latch`, `session-owner`, `call-started`, `tools-used`, `cost-state`, `relocated`, `worktree-state`), about 40% of a busy session's records, so until they were named every such session degraded early and reported `model: null` and zero tokens for its whole run (2026-12-19).
+A CLI release that adds record types shows up first as `parser_unknown_signatures` on a degraded session, and the fix is a vocabulary entry, not a parser change.
+The counters ride a session-preserving restart, so an observer re-judges the stored unknown signatures under the current vocabulary when it attaches (`rejudge_parser_counts`); without that, a build that has learned a type would put an already-degraded session straight back into `degraded` on its first live record.
+A run that ended before its measurements could be read is measured from its own transcript by the live readers' measurement half (`harvest_transcript_measurements`), under the same confidence rule: when the daemon adopts it with its pane still open, and through `tools/repair_run_measurements.py` for a run whose session has gone.
+Claude discovery follows
 the CLI's current project-directory encoding. Codex discovery honors `CODEX_HOME` and rejects
 rollouts with `parent_thread_id`; history reconciliation applies the same root-only rule.
 Codex `item_completed` records are known non-semantic envelopes: their matching `response_item` records carry the tool and message semantics, so the envelopes affect neither lifecycle nor measurement confidence.

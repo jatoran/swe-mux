@@ -732,7 +732,12 @@ The guarded assertions themselves did not move: a real turn still has to produce
   `agent-turn-complete` remains the compatibility fallback.
   If the hook names the conversation the guess was already
   following, the binding is promoted (`transcript_binding_confirmed`) and the history row is
-  finally written; if it names a different one, the guess is discarded
+  finally written.
+  What the guess read and withheld - the newest `turn_context` (model and effort), `thread_settings`, and cumulative `token_count` - is kept in the observer's state and applied at that moment (`observation.release_withheld_attribution`), because a confirmed observer keeps tailing past those records rather than re-reading them.
+  This is not optional bookkeeping: Codex names the model only in `turn_context`, once per turn at its start, which is exactly the second a fresh pane spends provisional.
+  Before 2026-12-19 the withheld record was dropped, and a one-turn worker reported `model: null` and `model_status: "pending"` for its whole life (17 of 30 Codex runs that day).
+  The hold is dropped whenever the observer is aimed at a file again, so nothing read from one guess can be applied after a switch to another.
+  If the hook names a different conversation, the guess is discarded
   (`transcript_binding_discarded`) and the observer re-derives by exact match, which exists from
   that moment on. Nothing durable was written under the guess, so the discard is complete.
   `GET /api/sessions/{sid}/state-log` reports `transcript_provisional`.

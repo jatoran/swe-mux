@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import hashlib
 import json
@@ -79,6 +80,28 @@ TRANSCRIPT_APPENDED_INTERVAL_SECONDS = 2.0
 #: (`routes/pty.events_ws`), which is the only audience `transcript_appended` has.
 TRANSCRIPT_READER_SUBSCRIBER = "events-ws"
 
+#: Bookkeeping records Claude Code writes beside the conversation that carry no
+#: turn, tool or measurement semantics mux reads. Measured on 2.1.353
+#: (2026-12-19), which added all twelve at once: in a busy session they are about
+#: 40% of the file, so while they were unrecognized every such session crossed
+#: `PARSER_DEGRADE_UNKNOWN_RATIO`, its parser went `degraded`, and its model and
+#: usage were withheld for the rest of the run. A new type here is a vocabulary
+#: update, not a parser change; `parser_unknown_signatures` names the candidates.
+CLAUDE_BOOKKEEPING_RECORDS = {
+    "api-request",
+    "api-request-blob",
+    "api-request-route",
+    "api-request-shape",
+    "atis-latch",
+    "call-started",
+    "cost-state",
+    "data-flow-records",
+    "relocated",
+    "session-owner",
+    "tools-used",
+    "worktree-state",
+}
+
 CLAUDE_KNOWN_RECORDS = {
     "ai-title",
     "assistant",
@@ -91,6 +114,7 @@ CLAUDE_KNOWN_RECORDS = {
     "queue-operation",
     "system",
     "user",
+    *CLAUDE_BOOKKEEPING_RECORDS,
 }
 
 CODEX_KNOWN_OUTER_RECORDS = {
@@ -1138,6 +1162,21 @@ async def observe_transcript(
     session.record.parser_status = "watching"
     session.record.parser_schema_version = OBSERVATION_SCHEMA_VERSION
     session.record.parser_diagnostic = f"tailing {path.name}"
+    moved = rejudge_parser_counts(session.record)
+    if moved:
+        log.info(
+            "session %s: %d transcript records counted unknown by an earlier build are "
+            "recognized under schema v%s (now %d recognized, %d unknown)",
+            session.record.id,
+            moved,
+            OBSERVATION_SCHEMA_VERSION,
+            session.record.parser_events_seen,
+            session.record.parser_unknown_events,
+        )
+    # What a provisional follow withheld belongs to the file it was read from, so
+    # it is dropped whenever the observer is aimed again - including at a
+    # different guess - and only `release_withheld_attribution` may apply it.
+    _observation_state(session).pop(WITHHELD_ATTRIBUTION_KEY, None)
     _publish_update(session)
 
     def announce_append() -> None:
@@ -1393,6 +1432,57 @@ def classify_transcript_event(backend: Backend, event: dict[str, Any]) -> tuple[
     assert_never(backend)
 
 
+def _signature_probe(backend: Backend, signature: str) -> dict[str, Any] | None:
+    """The smallest record `classify_transcript_event` would have signed this way.
+
+    Inverts the signature format above so a stored verdict can be re-asked of the
+    one classifier rather than of a second copy of its vocabulary. A signature is
+    `<harness>:<outer>` or, where the harness also signs the payload type,
+    `<harness>:<outer>:<payload>`; record type names carry no colon, so the shape
+    alone says which, and a classifier that ignores payloads ignores the probe's.
+    """
+    prefix = f"{backend}:"
+    if not signature.startswith(prefix):
+        return None
+    outer, signs_payload, payload_type = signature[len(prefix) :].partition(":")
+    probe: dict[str, Any] = {}
+    if signs_payload:
+        probe["payload"] = {} if payload_type in {"", "<none>"} else {"type": payload_type}
+    if outer != "<missing>":
+        probe["type"] = outer
+    return probe
+
+
+def rejudge_parser_counts(record: Any) -> int:
+    """Re-classify a record's stored unknown-record counts under today's vocabulary.
+
+    The counters ride the record through a session-preserving restart, so they
+    hold verdicts an older daemon reached. When this build has learned a record
+    type (a CLI update the vocabulary has since caught up with), those verdicts
+    are simply wrong, and left alone they would put a session straight back into
+    `degraded` on its first live record - withholding its model and usage again
+    for a drift that no longer exists. Returns how many records moved.
+
+    Only signatures still in the bounded map can move; records counted under one
+    that was evicted stay unknown, which errs toward the existing verdict.
+    """
+    signatures = getattr(record, "parser_unknown_signatures", None)
+    if not isinstance(signatures, dict) or not signatures:
+        return 0
+    moved = 0
+    for signature in list(signatures):
+        probe = _signature_probe(record.backend, str(signature))
+        if probe is None:
+            continue
+        recognized, _ = classify_transcript_event(record.backend, probe)
+        if recognized:
+            moved += int(signatures.pop(signature) or 0)
+    if moved:
+        record.parser_unknown_events = max(0, int(record.parser_unknown_events) - moved)
+        record.parser_events_seen = int(record.parser_events_seen) + moved
+    return moved
+
+
 # Trailing records the provider appends after a turn (naming, mode markers,
 # prompt echoes) are not turn activity and must be skipped when judging the tail.
 _CLAUDE_TAIL_IGNORED = {
@@ -1404,6 +1494,7 @@ _CLAUDE_TAIL_IGNORED = {
     "mode",
     "permission-mode",
     "queue-operation",
+    *CLAUDE_BOOKKEEPING_RECORDS,
 }
 # Tail bytes read to judge turn state without loading a multi-megabyte transcript.
 TRANSCRIPT_TAIL_BYTES = 131_072
@@ -5261,6 +5352,38 @@ async def _transition(
     return True
 
 
+def _apply_claude_usage(record: Any, message: dict[str, Any]) -> bool:
+    """Fold one assistant message's usage and model into the record.
+
+    The one reading of a Claude measurement, shared by the live observer and by
+    `harvest_transcript_measurements`, so a run measured after the fact carries
+    exactly the figures its observer would have published.
+    """
+    usage = message.get("usage")
+    if not isinstance(usage, dict) or not usage:
+        return False
+    record.tokens_in = sum(
+        int(usage.get(key, 0))
+        for key in (
+            "input_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        )
+    )
+    record.tokens_out = int(usage.get("output_tokens", 0))
+    model = str(message.get("model") or "")
+    # The CLI's own window size, once its status line has reported one,
+    # outranks the model table: the table lags every new model and lags
+    # into a zero, which renders as a fresh conversation.
+    window = record.harness_status.context_window_size or claude_context_window(model)
+    record.context_window = window
+    record.context_pct = min(1, record.tokens_in / window) if window else 0
+    record.context_peak_pct = max(record.context_peak_pct, record.context_pct)
+    record.model = model or record.model
+    record.measurement_source = "claude-transcript"
+    return True
+
+
 async def _claude(session: Session, event: dict[str, Any], events: EventBus) -> None:
     event_type = event.get("type")
     message = event.get("message") or {}
@@ -5464,31 +5587,11 @@ async def _claude(session: Session, event: dict[str, Any], events: EventBus) -> 
                         kind="started",
                     )
                 _extract_standing_tool_use(session, event, name, block)
-        usage = message.get("usage") or {}
-        if usage and _measurements_publishable(session):
-            session.record.tokens_in = sum(
-                int(usage.get(key, 0))
-                for key in (
-                    "input_tokens",
-                    "cache_read_input_tokens",
-                    "cache_creation_input_tokens",
-                )
-            )
-            session.record.tokens_out = int(usage.get("output_tokens", 0))
-            model = str(message.get("model") or "")
-            # The CLI's own window size, once its status line has reported one,
-            # outranks the model table: the table lags every new model and lags
-            # into a zero, which renders as a fresh conversation.
-            window = session.record.harness_status.context_window_size or claude_context_window(
-                model
-            )
-            session.record.context_window = window
-            session.record.context_pct = min(1, session.record.tokens_in / window) if window else 0
-            session.record.context_peak_pct = max(
-                session.record.context_peak_pct, session.record.context_pct
-            )
-            session.record.model = model or session.record.model
-            session.record.measurement_source = "claude-transcript"
+        if (
+            message.get("usage")
+            and _measurements_publishable(session)
+            and _apply_claude_usage(session.record, message)
+        ):
             _publish_update(session)
         # Interactive Claude normally appends a turn_duration system record, but
         # print/non-interactive mode can finish at the final assistant message.
@@ -5556,6 +5659,217 @@ def _codex_subagent_depth(agent_path: Any) -> int:
     return max(len(segments) - 1, 0)
 
 
+def _apply_codex_turn_context(record: Any, payload: dict[str, Any], *, now: float) -> bool:
+    """The model and settings one `turn_context` record states; True if any changed."""
+    changed = _apply_codex_turn_model(record, payload)
+    # The same record restates the reasoning effort per turn, which is the only
+    # place a mid-session `/effort` shows up.
+    return bool(apply_codex_settings(record, payload, now=now)) or changed
+
+
+def _apply_codex_turn_model(record: Any, payload: dict[str, Any]) -> bool:
+    model = str(payload.get("model") or "")
+    if not model or model == record.model:
+        return False
+    record.model = model
+    return True
+
+
+def _apply_codex_token_count(record: Any, payload: dict[str, Any]) -> None:
+    """Fold one cumulative `token_count` into the record.
+
+    The one reading of a Codex count, shared by the live observer and by
+    `harvest_transcript_measurements`.
+    """
+    info = payload.get("info") or payload
+    total = info.get("total_token_usage") or {}
+    current = info.get("last_token_usage") or total
+    record.tokens_in = int(total.get("input_tokens", record.tokens_in))
+    record.tokens_out = int(total.get("output_tokens", record.tokens_out))
+    window = int(info.get("model_context_window") or 0)
+    record.context_window = window
+    # The CLI's own formula, so the row reads what the footer reads: the last
+    # response's total tokens against the window, both less the baseline.
+    record.context_pct = codex_context_fraction(current, window)
+    record.context_peak_pct = max(record.context_peak_pct, record.context_pct)
+    record.model = str(info.get("model") or "") or record.model
+    record.measurement_source = "codex-transcript"
+
+
+#: Observation-state key for attribution a provisional follow read and held back.
+WITHHELD_ATTRIBUTION_KEY = "withheld_attribution"
+
+
+def _withhold_attribution(session: Session, kind: str, value: Any) -> None:
+    """Keep the newest attribution of one kind until the followed file is proven.
+
+    Ordered by arrival (a re-stated kind moves to the end), because applying a
+    `thread_settings` after a later `turn_context` would roll the effort back.
+    """
+    state = _observation_state(session)
+    withheld = state.get(WITHHELD_ATTRIBUTION_KEY)
+    if not isinstance(withheld, dict):
+        withheld = {}
+        state[WITHHELD_ATTRIBUTION_KEY] = withheld
+    withheld.pop(kind, None)
+    withheld[kind] = value
+
+
+def release_withheld_attribution(session: Session) -> bool:
+    """Apply what a provisional follow withheld, now that the file is this session's.
+
+    Called when the hook confirms a guessed transcript in place. The observer
+    keeps tailing past that moment rather than re-reading, so anything it held
+    back is applied here or never: chiefly the model, which Codex writes once per
+    turn at the turn's start. Never applies while the follow is still a guess,
+    and `observe_transcript` drops the hold whenever it is aimed again, so nothing
+    read from one file can be applied after a switch to another.
+    """
+    if provisional_observation(session):
+        return False
+    withheld = _observation_state(session).pop(WITHHELD_ATTRIBUTION_KEY, None)
+    if not isinstance(withheld, dict) or not withheld:
+        return False
+    record = session.record
+    now = time.time()
+    changed = False
+    for kind, value in withheld.items():
+        if kind == "session_meta_model" and isinstance(value, str) and value:
+            changed = changed or record.model != value
+            record.model = value
+        elif kind == "turn_context" and isinstance(value, dict):
+            changed = _apply_codex_turn_context(record, value, now=now) or changed
+        elif kind == "thread_settings" and isinstance(value, dict):
+            changed = bool(apply_codex_settings(record, value, now=now)) or changed
+        elif kind == "token_count" and isinstance(value, dict):
+            if not _measurements_publishable(session):
+                continue
+            _apply_codex_token_count(record, value)
+            limits = value.get("rate_limits")
+            if isinstance(limits, dict):
+                apply_codex_rate_limits(record, limits, now=now)
+            changed = True
+    log.info(
+        "session %s: applied attribution withheld while its transcript was provisional "
+        "(kinds=%s model=%s tokens_in=%s tokens_out=%s)",
+        record.id,
+        ",".join(withheld),
+        record.model,
+        record.tokens_in,
+        record.tokens_out,
+    )
+    if changed:
+        _publish_update(session)
+    return changed
+
+
+def harvest_transcript_measurements(record: Any, path: Path) -> dict[str, Any] | None:
+    """Measure a run from its own transcript, the way its observer would have.
+
+    For a run that ended without its observer ever publishing a measurement -
+    the case an older build's vocabulary produced, where a parser counted a CLI's
+    new bookkeeping records as drift and withheld everything until the process
+    exited. It replays only the measurement half of the live readers
+    (`_apply_claude_usage`, `_apply_codex_turn_model`, `_apply_codex_token_count`)
+    in file order, so the figures mean what a live session's do.
+
+    Applies nothing when the file under today's vocabulary would itself have
+    degraded the parser - the same confidence rule the live path keeps - or when
+    it is a Codex subagent's rollout rather than a root conversation. Blocking:
+    call it off the event loop. Reads `record` and never writes it: the figures
+    come back as `MEASUREMENT_FIELDS` for the caller to apply on the loop, or
+    None when there is nothing it may claim.
+    """
+    backend = record.backend
+    reader = _measurement_reader(backend)
+    if reader is None:
+        return None
+    scratch = dataclasses.replace(record)
+    recognized = 0
+    unknown = 0
+    measured = False
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            known, _ = classify_transcript_event(backend, event)
+            if known:
+                recognized += 1
+            else:
+                unknown += 1
+            outcome = reader(scratch, event)
+            if outcome is None:
+                return None
+            measured = measured or outcome
+    total = recognized + unknown
+    if total >= PARSER_DEGRADE_MIN_EVENTS and unknown / total >= PARSER_DEGRADE_UNKNOWN_RATIO:
+        return None
+    if not measured and not scratch.model:
+        return None
+    return {name: getattr(scratch, name) for name in MEASUREMENT_FIELDS}
+
+
+def _measurement_reader(
+    backend: Backend,
+) -> Callable[[Any, dict[str, Any]], bool | None] | None:
+    """The measurement half of one harness's live reader, or None where it has none.
+
+    A reader folds one record into a scratch record and says whether it carried a
+    usage figure, or returns None to refuse the whole file. Exhaustive on purpose:
+    a new harness is a type error here rather than a run silently never measured.
+    """
+    if backend == "claude":
+        return _claude_measurement
+    if backend == "codex":
+        return _codex_measurement
+    if backend == "omp" or backend == "pi" or backend == "agy" or backend == "opencode":
+        # Their live readers measure from whole-chain state or a store, not from
+        # one record at a time, and none of them has needed a repair.
+        return None
+    if backend == "shell":
+        return None
+    assert_never(backend)
+
+
+def _claude_measurement(scratch: Any, event: dict[str, Any]) -> bool | None:
+    # A sidechain reply is a subagent's, so it is not the root run's model.
+    if event.get("type") != "assistant" or event.get("isSidechain") is True:
+        return False
+    message = event.get("message")
+    return isinstance(message, dict) and _apply_claude_usage(scratch, message)
+
+
+def _codex_measurement(scratch: Any, event: dict[str, Any]) -> bool | None:
+    payload = event.get("payload")
+    if not isinstance(payload, dict):
+        return False
+    if event.get("type") == "session_meta" and payload.get("parent_thread_id"):
+        return None  # a subagent's rollout, not a root conversation
+    if event.get("type") == "turn_context":
+        _apply_codex_turn_model(scratch, payload)
+        return False
+    if payload.get("type") == "token_count":
+        _apply_codex_token_count(scratch, payload)
+        return True
+    return False
+
+
+#: The record fields `harvest_transcript_measurements` may fill in.
+MEASUREMENT_FIELDS = (
+    "tokens_in",
+    "tokens_out",
+    "context_window",
+    "context_pct",
+    "context_peak_pct",
+    "model",
+    "measurement_source",
+)
+
+
 async def _codex(session: Session, event: dict[str, Any], events: EventBus) -> None:
     payload = event.get("payload") or {}
     outer_type, payload_type = event.get("type"), payload.get("type")
@@ -5580,6 +5894,10 @@ async def _codex(session: Session, event: dict[str, Any], events: EventBus) -> N
             if native_id:
                 session.record.native_session_id = str(native_id)
             session.record.model = str(payload.get("model") or "") or session.record.model
+        elif payload.get("model"):
+            # The model is attribution, not identity, so unlike the id it is
+            # owed to the session once the hook proves the file is its own.
+            _withhold_attribution(session, "session_meta_model", str(payload["model"]))
         await _transition(session, events, "idle", evidence="session_meta")
     if state.get("codex_scope") == "subagent":
         await events.emit(
@@ -5596,25 +5914,25 @@ async def _codex(session: Session, event: dict[str, Any], events: EventBus) -> N
         # every Codex session reported no model at all while Claude reported one.
         # Read per turn rather than once: `/model` mid-conversation is a real
         # thing, and the next turn's context is what says so.
-        if not provisional_observation(session):
-            model = str(payload.get("model") or "")
-            if model and model != session.record.model:
-                session.record.model = model
-                _publish_update(session)
-            # The same record restates the reasoning effort per turn, which is
-            # the only place a mid-session `/effort` shows up.
-            if apply_codex_settings(session.record, payload, now=time.time()):
-                _publish_update(session)
+        #
+        # Written once per turn, at its start - which for a fresh pane is exactly
+        # the second or so its file is followed provisionally. Withheld then, it
+        # used to be lost: confirmation kept the observer going past the only
+        # record naming the model, so a one-turn worker reported `model: null`
+        # and `model_status: "pending"` for its whole life (2026-12-19, 17 of 30
+        # Codex runs that day).
+        if provisional_observation(session):
+            _withhold_attribution(session, "turn_context", payload)
+        elif _apply_codex_turn_context(session.record, payload, now=time.time()):
+            _publish_update(session)
     if outer_type == "turn_context" or payload_type == "thread_settings_applied":
         _note_approval_delegation(session, payload)
         settings = payload.get("thread_settings")
-        if (
-            payload_type == "thread_settings_applied"
-            and isinstance(settings, dict)
-            and not provisional_observation(session)
-            and apply_codex_settings(session.record, settings, now=time.time())
-        ):
-            _publish_update(session)
+        if payload_type == "thread_settings_applied" and isinstance(settings, dict):
+            if provisional_observation(session):
+                _withhold_attribution(session, "thread_settings", settings)
+            elif apply_codex_settings(session.record, settings, now=time.time()):
+                _publish_update(session)
     if payload_type in CODEX_RESUME_PAYLOADS:
         # Tooling or the model is running again, so any approval was answered.
         await _resume_from_awaiting(session, events, event, evidence=str(payload_type))
@@ -5872,25 +6190,16 @@ async def _codex(session: Session, event: dict[str, Any], events: EventBus) -> N
     elif payload_type == "token_count":
         # Shown on the pane and copied into the history row at turn end, so this
         # is attribution rather than state and waits for the conversation to be
-        # proven. Nothing is lost by waiting: Codex reports cumulative totals, so
-        # the first count read after the binding carries the whole turn.
+        # proven. Codex reports cumulative totals, so the newest count read while
+        # waiting is all that is owed, and it is kept for the confirmation rather
+        # than dropped: a run whose last count arrived before the hook would
+        # otherwise read zero until a turn that may never come.
+        if provisional_observation(session):
+            _withhold_attribution(session, "token_count", payload)
+            return
         if not _measurements_publishable(session):
             return
-        info = payload.get("info") or payload
-        total = info.get("total_token_usage") or {}
-        current = info.get("last_token_usage") or total
-        session.record.tokens_in = int(total.get("input_tokens", session.record.tokens_in))
-        session.record.tokens_out = int(total.get("output_tokens", session.record.tokens_out))
-        window = int(info.get("model_context_window") or 0)
-        session.record.context_window = window
-        # The CLI's own formula, so the row reads what the footer reads: the last
-        # response's total tokens against the window, both less the baseline.
-        session.record.context_pct = codex_context_fraction(current, window)
-        session.record.context_peak_pct = max(
-            session.record.context_peak_pct, session.record.context_pct
-        )
-        session.record.model = str(info.get("model") or "") or session.record.model
-        session.record.measurement_source = "codex-transcript"
+        _apply_codex_token_count(session.record, payload)
         limits = payload.get("rate_limits")
         if isinstance(limits, dict):
             apply_codex_rate_limits(session.record, limits, now=time.time())

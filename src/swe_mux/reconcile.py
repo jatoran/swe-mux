@@ -548,7 +548,12 @@ def summarize_transcript(
                     summary["measurement_source"] = "claude-transcript-backfill"
             elif backend == "codex":
                 payload = event.get("payload") or {}
-                if event.get("type") == "session_meta" and payload.get("model"):
+                # `turn_context` is where the current CLI names the model, once per
+                # turn; `session_meta` and `token_count` stopped carrying it, which
+                # left every back-filled Codex conversation without one.
+                if event.get("type") in {"session_meta", "turn_context"} and payload.get(
+                    "model"
+                ):
                     summary["model"] = str(payload["model"])
                 if payload.get("type") == "token_count":
                     info = payload.get("info") or payload

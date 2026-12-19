@@ -5268,6 +5268,7 @@ class SessionManager:
                     self._start_detection(session)
             else:
                 await self._mark_ended(session, "process_exit")
+                self._queue_unmeasured_run_repair(session)
             adopted += 1
             await self.events.emit(
                 "session_reattached",
@@ -5523,6 +5524,81 @@ class SessionManager:
         session.tasks.add(task)
         task.add_done_callback(session.tasks.discard)
 
+    def _queue_unmeasured_run_repair(self, session: Session) -> None:
+        """Measure an adopted, already-ended run that never got its measurements.
+
+        Its observer is gone, so nothing else will ever read its transcript again.
+        A run lands here when an older build withheld its model and usage until
+        it exited (the 2026-12-19 vocabulary gap) - a session-preserving restart
+        onto the build that understands its transcript is the moment it can be
+        put right. Off the adoption path: it reads a whole file.
+        """
+        record = session.record
+        # Which harnesses can be measured this way is the harvest's own
+        # exhaustive dispatch; anything else it answers with None.
+        if not has_observable_transcript(record.backend):
+            return
+        if record.model and record.measurement_source:
+            return
+        if session.transcript_path is None or session.transcript_provisional:
+            return
+        task = asyncio.create_task(
+            self._repair_unmeasured_run(session), name=f"measure-ended-{record.id}"
+        )
+        session.tasks.add(task)
+        task.add_done_callback(session.tasks.discard)
+
+    async def _repair_unmeasured_run(self, session: Session) -> None:
+        from .observation import harvest_transcript_measurements
+
+        record = session.record
+        path = session.transcript_path
+        if path is None:
+            return
+        try:
+            figures = await asyncio.to_thread(harvest_transcript_measurements, record, path)
+        except OSError as exc:
+            log.info(
+                "session %s: ended run left unmeasured; its transcript %s is unreadable: %s",
+                record.id,
+                path,
+                exc,
+            )
+            return
+        if figures is None:
+            log.info(
+                "session %s: ended run left unmeasured; transcript %s yields no measurement "
+                "this build may claim",
+                record.id,
+                path.name,
+            )
+            return
+        for name, value in figures.items():
+            setattr(record, name, value)
+        log.info(
+            "session %s: measured ended run from its transcript %s (model=%s tokens_in=%s "
+            "tokens_out=%s source=%s)",
+            record.id,
+            path.name,
+            record.model,
+            record.tokens_in,
+            record.tokens_out,
+            record.measurement_source,
+        )
+        await self.events.emit(
+            "run_measurements_repaired",
+            session_id=record.id,
+            source="daemon",
+            backend=record.backend,
+            model=record.model,
+            tokens_in=record.tokens_in,
+            tokens_out=record.tokens_out,
+            measurement_source=record.measurement_source,
+        )
+        if record.agent_run_id:
+            await self.history.update_agent_summary(record)
+        session.publish_update()
+
     async def _resolve_provisional_transcript(self, session: Session) -> None:
         """Confirm or discard a guessed transcript now that the id is proven.
 
@@ -5536,9 +5612,14 @@ class SessionManager:
         observed = session.adapter.transcript_native_id(path) if path is not None else None
         if path is not None and observed and observed == native_id:
             # The guess was right. Everything the provisional standing withheld —
-            # identity-derived history, tokens, context — is now safe, and the
-            # observer already tailing this file simply keeps going.
+            # identity-derived history, tokens, context, model — is now safe. The
+            # observer already tailing this file simply keeps going, which is why
+            # what it held back is applied here: it will not read those records
+            # again, and a Codex turn names its model only in its first record.
+            from .observation import release_withheld_attribution
+
             session.transcript_provisional = False
+            release_withheld_attribution(session)
             await self.history.session_promoted(session.record, str(path))
             await self.events.emit(
                 "transcript_binding_confirmed",

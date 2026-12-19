@@ -155,6 +155,15 @@ A refusal that repeats on a session the operator can see is idle is the dangerou
 the harmless one: the only way to work is to override every time, which is how the
 confirmation that exists to stop a genuinely unsafe send stops being read.
 
+## 3b. When the complaint is a missing model or usage
+
+"`model` is null, `model_status` never leaves `pending`, tokens read zero" while the transcript names the model on every reply has had exactly two causes, and one read of the session tells them apart (`GET /api/sessions/{sid}`):
+
+- `parser_status: "degraded"` - the CLI is writing records this build does not know, and a degraded parser withholds every measurement. `parser_unknown_signatures` names them. Add bookkeeping types to `CLAUDE_BOOKKEEPING_RECORDS` (or the Codex sets) after checking each carries no turn or measurement semantics; 2026-12-19 was twelve new Claude Code 2.1.353 types.
+- A Codex session with `parser_status` fine and no model - the model's one record (`turn_context`) was read while the binding was provisional. The events table shows the order: `transcript_provisionally_bound`, then the transcript's `turn_started`, then `transcript_binding_confirmed`. Fixed by applying withheld attribution on confirmation (`design/features/backends.md`); a recurrence means a confirmation path that does not call `release_withheld_attribution`.
+
+Ended runs left unmeasured are repaired from their transcripts: automatically when the daemon adopts a session whose pane is still open (`run_measurements_repaired` event, `measured ended run` in `daemon.log`), and with `uv run python tools/repair_run_measurements.py --since <date> [--apply]` for rows whose session has gone (a dry run first; it writes only rows that still have no model).
+
 ## 4. Corroborating surfaces (when §3 is not conclusive)
 
 - `GET /api/diagnostics/status-health` — the live fleet aggregate (bounds + alarms).
