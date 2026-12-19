@@ -2769,9 +2769,13 @@ function TerminalPaneImpl({ session, onState, onStartupTiming, startupOrigin, br
     }
     const terminalKeyCapture = (event: KeyboardEvent) => notePhysicalInput(event, 'keydown')
     const terminalBeforeInputCapture = (event: InputEvent) => notePhysicalInput(event, 'beforeinput')
-    // A shell can promote into an agent harness without replacing the pane, so read
-    // the live backend at the event rather than capturing the effect's first one.
-    const mobileLineBreak=()=>mobileEnterPayload(inputBackendRef.current)
+    // Keyed on `backendRef.current`, matching `mobilePinnedSend` (which keys on
+    // the promoted backend). Mobile Enter only becomes a newline when the pinned
+    // Send button is actually rendered: resolving against `agent_launch_pending`
+    // turns phone Enter into ESC+CR as soon as `claude` is typed at a shell
+    // prompt (before Enter launches it) and traps remote shells that never
+    // promote locally.
+    const mobileLineBreak=()=>mobileEnterPayload(backendRef.current)
     let lineBreakSent=false
     let lineBreakResetTimer:number|undefined
     const markLineBreakSent=()=>{

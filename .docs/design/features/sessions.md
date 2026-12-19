@@ -652,9 +652,13 @@ for a shell during it, while an agent's composer is on screen and the CLI is run
 terminal capability probes. `SessionRecord.agent_launch_pending` carries the harness the
 detector has seen launching, and the browser resolves *input encoding only* against it
 (`frontend/src/inputBackend.ts`): Shift+Enter, paste bracketing, the leading-newline repair,
-the mobile Enter payload, and protocol-response suppression. Everything the promotion actually
-changes - transcript, tokens, resume, branch, width envelope - stays keyed on `backend`,
-because those need a bound conversation and this is only evidence one is coming. Two candidates
+and protocol-response suppression. Mobile keyboard Enter stays keyed on the promoted `backend`
+alongside the pinned Send button (`mobilePinnedSend`): flipping mobile Enter to a newline on
+`agent_launch_pending` alone intercepts Enter while the user is still typing `claude` at a
+shell prompt and leaves remote shells that never promote locally with no submit path. Everything
+the promotion actually changes - transcript, tokens, resume, branch, width envelope - stays
+keyed on `backend`, because those need a bound conversation and this is only evidence one is
+coming. Two candidates
 resolve to nothing rather than a guess, on the same grounds the daemon's own promotion refuses
 an ambiguous match.
 

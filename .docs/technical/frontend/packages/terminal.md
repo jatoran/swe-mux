@@ -173,7 +173,8 @@ Its predicates and shadow-root walk are pure and duck-typed.
 `deepActiveElement` exists because `document.activeElement` retargets to a shadow host and the Continuity editor's `<textarea>` lives behind one.
 
 `mobileTerminalIme.ts` converts Android composition replacements to incremental PTY deltas and owns the backend-aware Enter payload: agent newline (`ESC+CR`) versus shell submit (`CR`).
-`TerminalPane.tsx` applies it consistently to `keydown`, `beforeinput`, and the value-delta fallback, and owns the fixed mobile agent Send end-cap plus sticky read/select mode.
+`TerminalPane.tsx` applies it consistently to `keydown`, `beforeinput`, and the value-delta fallback, and keeps both `mobileLineBreak` (`backendRef.current`) and the fixed mobile agent Send end-cap (`mobilePinnedSend`, `session.backend`) keyed on the promoted backend rather than `agent_launch_pending`, so mobile Enter never turns into a newline while the pinned Send button is absent.
+It also owns sticky read/select mode.
 
 ## Preview links and views
 

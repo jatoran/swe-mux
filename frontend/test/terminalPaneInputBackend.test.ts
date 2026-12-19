@@ -165,6 +165,24 @@ test('a pane promoted onto a DOM-only harness drops its WebGL surface', () => {
 })
 
 
+test('mobile Enter stays keyed on the promoted backend, matching the pinned Send button', () => {
+  // Mobile Enter turns into a newline (ESC+CR) only when the pinned Send button is on
+  // screen (`mobilePinnedSend` checks `session.backend`). Resolving `mobileLineBreak`
+  // against `inputBackendRef.current` (`agent_launch_pending`) hijacks Enter the moment
+  // someone types `claude` at a shell prompt before pressing Enter, and leaves remote
+  // shells (such as `wb` / ssh) with neither working Enter nor a Send button.
+  assert.match(
+    constructionEffect(),
+    /const\s+mobileLineBreak\s*=\s*\(\)\s*=>\s*mobileEnterPayload\(backendRef\.current\)/,
+    'mobileLineBreak must key on backendRef.current to stay in lockstep with mobilePinnedSend',
+  )
+  assert.match(
+    source,
+    /const\s+mobilePinnedSend\s*=\s*isMobileTerminalInput\(\)\s*&&\s*mobileEnterNeedsPinnedSend\(session\.backend\)/,
+    'mobilePinnedSend must stay keyed on session.backend alongside mobileLineBreak',
+  )
+})
+
 test('conversation run and turn changes reach copy request invalidation', () => {
   assert.equal(terminalPanePropsEqual(props(), props({agent_run_id:'new-run'})),false)
   assert.equal(terminalPanePropsEqual(props(), props({turn_epoch:2})),false)
