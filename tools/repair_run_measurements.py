@@ -4,7 +4,7 @@ A run's history row takes its model and usage from the live session, which read
 them off the transcript as it went. Two defects fixed on 2026-12-19 stopped that
 reading for whole runs while the transcript named the model on every reply
 (`.docs/design/features/delivery-readiness.md`, "Measurement confidence"):
-Claude Code 2.1.353's bookkeeping records degraded the parser, and a Codex
+Claude Code's unrecognized bookkeeping records degraded the parser, and a Codex
 `turn_context` read during the provisional follow was never applied. The daemon
 repairs a run whose pane is still open when it next adopts it; this tool is for the
 rows whose session has already gone, which nothing in the daemon reads again.

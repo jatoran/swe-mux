@@ -67,7 +67,7 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 ### Fixed
 
 - **Sessions report their model and token use again.**
-  Claude Code 2.1.353 began writing new kinds of record into its transcripts, and swe-mux took them for a format it did not understand and stopped reporting the session's model and token use, often for the whole session.
+  Recent Claude Code versions write new kinds of record into their transcripts, and swe-mux took them for a format it did not understand and stopped reporting the session's model and token use, often for the whole session.
   A fresh Codex session could also miss its model, because Codex names it once at the start of a turn, in the second before swe-mux had confirmed the transcript was the session's own.
   Both now report from the first reply, and a session that already ended without them is filled in from its transcript.
 - **Codex no longer shows as ready while it is still working.**

@@ -4,9 +4,11 @@ Two independent failures left agents reading `model: null`, `model_status:
 "pending"` and zero tokens for a whole run on 2026-12-19, while the run's own
 transcript named the model on every reply:
 
-- Claude Code 2.1.353 began writing twelve bookkeeping record types beside the
-  conversation. Unrecognized, they were ~40% of a busy session's records, the
-  parser went `degraded`, and a degraded parser withholds every measurement.
+- Claude Code has been adding bookkeeping record types beside the conversation
+  one or two a release since 2.1.272 (2026-09-15), and none was ever recognized.
+  By December they were ~40% of a busy session's records and over a third of a
+  short worker's opening, so the parser went `degraded` - often before the first
+  reply - and a degraded parser withholds every measurement.
 - A fresh Codex pane follows its rollout provisionally for the second or so until
   a hook proves it is its own, and `turn_context` - the one record naming the
   model, written once per turn at its start - lands inside that second. It was
@@ -45,6 +47,7 @@ from tests.support.detection_replay import ReplaySession
 #: The record mix of one real scheduled Opus worker on Claude Code 2.1.353
 #: (10369516, 2026-12-19), by type: the session whose model never left "pending".
 #: `cost-state`, `relocated` and `worktree-state` come from two sibling runs.
+#: The rest of `CLAUDE_BOOKKEEPING_RECORDS` is in `OTHER_MEASURED_TYPES`.
 MEASURED_CLAUDE_MIX = {
     "assistant": 163,
     "attachment": 145,
@@ -69,6 +72,29 @@ MEASURED_CLAUDE_MIX = {
     "relocated": 1,
     "worktree-state": 1,
 }
+
+#: Found by scanning every Claude transcript written since 2026-11-15 for a type
+#: the vocabulary did not know, with how many records of each that scan saw.
+OTHER_MEASURED_TYPES = {
+    "custom-title": 9453,
+    "agent-name": 9037,
+    "derived-from": 2416,
+    "data-flow-incomplete": 357,
+    "continued-in": 1,
+}
+
+#: A short Sonnet worker's records up to its first reply, in file order (45755a42,
+#: 2.1.348, 2026-12-16): the shape that never reported a model at all, because 14
+#: of these 39 were unknown and the gate closed before the reply arrived.
+SHORT_WORKER_OPENING = [
+    "last-prompt", "mode", "permission-mode", "session-owner", "tools-used",
+    "api-request-route", "file-history-snapshot", "attachment", "attachment",
+    "file-history-snapshot", "atis-latch", "user", *["attachment"] * 8,
+    "data-flow-records", *["attachment"] * 5, "api-request-shape", "api-request-blob",
+    "api-request-blob", "api-request", "last-prompt", "mode", "permission-mode",
+    "session-owner", "atis-latch", "api-request-route", "ai-title", "tools-used",
+    "data-flow-records",
+]  # fmt: skip
 
 
 def record(backend: str) -> SessionRecord:
@@ -100,14 +126,38 @@ def test_every_record_type_of_the_measured_claude_run_is_recognized() -> None:
         if not classify_transcript_event("claude", {"type": kind})[0]
     ]
     assert unknown == []
-    assert set(MEASURED_CLAUDE_MIX) >= CLAUDE_BOOKKEEPING_RECORDS
+    assert CLAUDE_BOOKKEEPING_RECORDS <= set(MEASURED_CLAUDE_MIX) | set(OTHER_MEASURED_TYPES), (
+        "every bookkeeping type is one a real transcript was measured writing"
+    )
+    assert all(
+        classify_transcript_event("claude", {"type": kind})[0] for kind in OTHER_MEASURED_TYPES
+    )
+
+
+async def test_a_short_worker_reports_its_model_from_its_first_reply() -> None:
+    old_vocabulary_unknown = [
+        kind for kind in SHORT_WORKER_OPENING if kind in CLAUDE_BOOKKEEPING_RECORDS
+    ]
+    assert len(SHORT_WORKER_OPENING) >= PARSER_DEGRADE_MIN_EVENTS
+    assert len(old_vocabulary_unknown) / len(SHORT_WORKER_OPENING) >= PARSER_DEGRADE_UNKNOWN_RATIO
+
+    session = cast(Any, ReplaySession("claude"))
+    session.record.parser_status = "watching"
+    events = EventBus()
+    for kind in SHORT_WORKER_OPENING:
+        recognized, signature = classify_transcript_event("claude", {"type": kind})
+        await _record_parser_observation(session, events, recognized, signature)
+    await _claude(session, opus_reply(37), events)
+
+    assert session.record.parser_status == "ready"
+    assert (session.record.model, session.record.tokens_out) == ("claude-opus-5-5", 37)
 
 
 def test_the_measured_mix_would_have_degraded_the_parser_without_the_bookkeeping_types() -> None:
     """The reason the vocabulary matters: the gate is a ratio, and these records
     alone are well past it, so this is the failure and not a coincidence."""
     total = sum(MEASURED_CLAUDE_MIX.values())
-    bookkeeping = sum(MEASURED_CLAUDE_MIX[kind] for kind in CLAUDE_BOOKKEEPING_RECORDS)
+    bookkeeping = sum(MEASURED_CLAUDE_MIX.get(kind, 0) for kind in CLAUDE_BOOKKEEPING_RECORDS)
     assert total >= PARSER_DEGRADE_MIN_EVENTS
     assert bookkeeping / total >= PARSER_DEGRADE_UNKNOWN_RATIO
 

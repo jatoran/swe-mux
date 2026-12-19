@@ -81,12 +81,15 @@ TRANSCRIPT_APPENDED_INTERVAL_SECONDS = 2.0
 TRANSCRIPT_READER_SUBSCRIBER = "events-ws"
 
 #: Bookkeeping records Claude Code writes beside the conversation that carry no
-#: turn, tool or measurement semantics mux reads. Measured on 2.1.353
-#: (2026-12-19), which added all twelve at once: in a busy session they are about
-#: 40% of the file, so while they were unrecognized every such session crossed
-#: `PARSER_DEGRADE_UNKNOWN_RATIO`, its parser went `degraded`, and its model and
-#: usage were withheld for the rest of the run. A new type here is a vocabulary
-#: update, not a parser change; `parser_unknown_signatures` names the candidates.
+#: turn, tool or measurement semantics mux reads. They arrived one or two per
+#: release, from `atis-latch` on 2.1.272 (2026-09-15) to `call-started` on 2.1.349
+#: (2026-12-16), and none was ever added here, so the unknown share of a transcript
+#: crept up until a busy session's was about 40%. Past
+#: `PARSER_DEGRADE_UNKNOWN_RATIO` the parser goes `degraded` and withholds the
+#: model and usage for the rest of the run; a run that crossed it before its first
+#: reply never reported a model at all (2 to 13 Claude runs a day through December,
+#: found 2026-12-19). A new type here is a vocabulary update, not a parser change;
+#: `parser_unknown_signatures` names the candidates.
 CLAUDE_BOOKKEEPING_RECORDS = {
     "api-request",
     "api-request-blob",
@@ -94,8 +97,18 @@ CLAUDE_BOOKKEEPING_RECORDS = {
     "api-request-shape",
     "atis-latch",
     "call-started",
+    "continued-in",
     "cost-state",
+    "data-flow-incomplete",
     "data-flow-records",
+    # Which conversations a branched or resumed one was made from. Provenance
+    # only: mux's own branching reads the conversation records, never this.
+    "derived-from",
+    # Display names (`/rename`, a named agent). Rewritten by mux when it forks a
+    # transcript (`transcript_fork._CLAUDE_TITLE_FIELDS`), never read here; a
+    # session that renames itself can write thousands of them.
+    "agent-name",
+    "custom-title",
     "relocated",
     "session-owner",
     "tools-used",
