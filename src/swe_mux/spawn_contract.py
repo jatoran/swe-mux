@@ -16,6 +16,7 @@ from .harness import (
     resolve_launch_model,
     strip_model_args,
 )
+from .search_path import own_bundle_internals, with_normalized_search_path
 from .ui_messages import ui_message
 
 log = logging.getLogger(__name__)
@@ -240,6 +241,11 @@ def base_session_env(environment: Mapping[str, str], backend: str) -> dict[str, 
     override that a session's terminal env cannot add is instead removed here.
     A deliberate per-session opt-out still works through shell-profile or task env,
     which override this base. Shells keep an inherited ``NO_COLOR`` (no-color.org).
+
+    PATH is normalized (:mod:`search_path`): duplicates dropped, first occurrence
+    kept, and the frozen bundle's own `_internal` entries removed. That is what stops a
+    redeploy run from inside a session from handing its successor one more copy of the
+    session's PATH layer every time.
     """
     base = {
         key: value
@@ -248,6 +254,7 @@ def base_session_env(environment: Mapping[str, str], backend: str) -> dict[str, 
     }
     if is_agent_harness(backend):
         base = {key: value for key, value in base.items() if key.upper() != "NO_COLOR"}
+    base, _report = with_normalized_search_path(base, exclude_under=own_bundle_internals())
     return base
 
 

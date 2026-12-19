@@ -385,6 +385,23 @@ and reattachable browser viewports.
   inherited one makes every pane in every Project adopt one dead agent's name, share its
   `$CLAUDE_JOB_DIR/tmp` scratch dir, and write exit-cause files into a finished job's directory
   (upstream `anthropics/claude-code#86531`).
+- A session's PATH is normalized at spawn (`search_path.py`), in the scrubbed base and in
+  the override layers alike, because the winning layer is what the child sees.
+  Duplicates are dropped with the first occurrence kept, which cannot change any lookup.
+  Entries inside the frozen bundle's own `_internal` tree (`sys._MEIPASS`) are dropped
+  too: the PyInstaller loader prepends `_internal\pywin32_system32` at every process
+  start for its own DLL loading, and a session has no use for it.
+  The daemon also drops duplicates from its own inherited PATH at startup
+  (`__main__._normalize_inherited_search_path`, logged with entry and character counts).
+  Both exist because a redeploy run from inside a session hands the successor that
+  session's PATH, so each in-session redeploy used to add one more copy of the session
+  shell's layer (Git Bash's login, `uv run`'s venv) and the loader's entry.
+  Measured 2026-12-19 after about 27 of them: 205 entries and 8218 characters.
+  The length is a correctness limit, not hygiene: cmd.exe ignores a PATH longer than
+  8191 characters entirely, so `where`, `node` and every npm `.cmd` shim stop resolving.
+  A PATH still over that limit after normalization is logged as a warning at daemon
+  start and at each spawn, because only a shorter system or user PATH can fix it.
+  Sessions spawned before the fix keep the PATH they were started with.
 - Every session is spawned describing the terminal that actually terminates its PTY — the
   browser's xterm.js client, not whatever launched the daemon (`spawn_contract.terminal_env`,
   applied centrally in `SessionManager.spawn`). It forces an xterm-256color / truecolor
@@ -698,6 +715,7 @@ construction - drops its WebGL surface on promotion instead.
 - `src/swe_mux/session_recovery.py`
 - `src/swe_mux/git_projects.py`
 - `src/swe_mux/spawn_contract.py`
+- `src/swe_mux/search_path.py` (PATH normalization for sessions and the daemon)
 - `src/swe_mux/adapters/`
 - `frontend/src/App.tsx`
 - `frontend/src/TerminalPane.tsx`
