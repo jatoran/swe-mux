@@ -592,6 +592,204 @@ export function resolveAgyCaretTarget(
   }
 }
 
+// Measured against installed Claude Code v2.1.238 (2026-08-20, a live pane at
+// 100x30): the composer is bracketed by two full-width `─` rules, the first
+// *visible* draft row carries `❯` at column 0 followed by U+00A0, continuation
+// rows leave those two columns blank, text starts at column 2 on every row, and
+// the editor wraps at column cols-2 — the last two columns are never written.
+// An empty composer holds one row whose hint is painted with SGR 2, which is
+// what `contentBoundary`'s dim handling already knows how to discard.
+//
+// Two behaviours a reader cannot see, both measured in the same session:
+//   * a draft taller than the box scrolls *inside* it, and the top row of the
+//     visible remainder still carries `❯`. There is no on-screen difference
+//     between a whole draft and the tail of a scrolled one.
+//   * a `/` completion list renders outside the composer's rules (above them on
+//     v2.1.238, below them on v2.1.353), so unlike pi there is no picker inside
+//     the frame to refuse.
+//
+// Re-measured against v2.1.353 (2026-12-19, a real ConPTY at 46x40 and 100x30). It
+// now draws inline unless fullscreen is forced, and inline it takes no mouse, so a
+// tap there is steered with arrow keys like Codex's:
+//   * the frame is unchanged. The hardware cursor is shown and parked on the caret in
+//     the composer, and hidden in every picker and dialog, the agents view included.
+//   * shell mode (`!` typed first) swaps the prompt glyph for `!` and is otherwise the
+//     same composer; Left and Right move its caret.
+//   * it word-wraps, and a row ends one past its last character. A row one word fills
+//     to column cols-3 continues at the next row's start, so the boundary after it is
+//     never reported while text follows - only when that row ends the draft.
+//   * the folder-trust, tool-approval, `/model`, `/permissions` and `/config` screens
+//     mark their selection with `❯` at column 1 or 2, never 0, and none of them sits
+//     between two rules. The tool approval's amend field shows the cursor, with no
+//     rule under it.
+const CLAUDE_RULE = '─'
+const CLAUDE_PROMPT = '❯'
+const CLAUDE_SHELL_PROMPT = '!'
+const CLAUDE_TEXT_START = 2
+const CLAUDE_RIGHT_INSET = 2
+// Claude Code v2.1.302's agents view (`←` on an empty composer, measured
+// 2026-10-18) draws a composer of its own in exactly the same rules-and-`❯` frame,
+// for a *new* session: "describe a task for a new session". Its footer, the row
+// under the bottom rule, is the positive detection - "enter to return" while empty,
+// "enter to create" once something is typed or pasted - and the session's own
+// composer footer never says either. v2.1.353 also hides the cursor there.
+const CLAUDE_FOREIGN_COMPOSER_FOOTER = /\benter to (?:return|create)\b/i
+// The prompt glyphs the region reader accepts and the ones the caret resolver does.
+// They differ on purpose. Left and Right move a shell-mode caret exactly as they move
+// the ordinary one, so steering there is safe; but reading an empty shell-mode composer
+// as `empty` would let a queued message be delivered into it and run as a command.
+const CLAUDE_READ_PROMPTS: ReadonlySet<string> = new Set([CLAUDE_PROMPT])
+const CLAUDE_STEER_PROMPTS: ReadonlySet<string> = new Set([CLAUDE_PROMPT, CLAUDE_SHELL_PROMPT])
+
+function rowText(snapshot: TerminalCaretSnapshot, row: number): string {
+  let text = ''
+  for (let column = 0; column < snapshot.cols; column += 1) {
+    const cell = cellAt(snapshot, row, column)
+    if (cell && cell.width !== 0) text += cell.chars || ' '
+  }
+  return text
+}
+
+/**
+ * The drawn characters of one composer row, and the boundary they end at.
+ *
+ * Dim cells are discarded, which is what removes a harness's placeholder hint and the
+ * ghost completion a composer paints after the caret; nothing an operator types arrives
+ * dim. Zero-width cells are the trailing halves of wide characters and are skipped.
+ */
+export function drawnRowText(
+  snapshot: TerminalCaretSnapshot,
+  row: number,
+  textStart: number,
+  textEnd: number,
+): { text: string; end: number } {
+  const end = contentBoundary(snapshot, row, textStart, true, textEnd)
+  let text = ''
+  for (let column = textStart; column < end; column += 1) {
+    const cell = cellAt(snapshot, row, column)
+    if (!cell || cell.width === 0 || cell.dim) continue
+    text += cell.chars || ' '
+  }
+  return { text, end }
+}
+
+/** True for the two gutter columns Claude leaves blank on a continuation row. */
+function claudeGutterIsClear(snapshot: TerminalCaretSnapshot, row: number): boolean {
+  for (let column = 0; column < CLAUDE_TEXT_START; column += 1) {
+    if (cellHasVisibleText(cellAt(snapshot, row, column))) return false
+  }
+  return true
+}
+
+interface ClaudeComposerFrame {
+  topRule: number
+  firstRow: number
+  lastRow: number
+  cursorRow: number
+}
+
+/**
+ * The composer frame the Claude region reader and caret resolver both stand on.
+ *
+ * One detection for both is what stops reading a draft and steering into it from
+ * disagreeing about where the composer is; `prompts` is the single declared place
+ * they differ (`CLAUDE_READ_PROMPTS`, `CLAUDE_STEER_PROMPTS`).
+ */
+function claudeComposerFrame(
+  snapshot: TerminalCaretSnapshot,
+  prompts: ReadonlySet<string>,
+): ClaudeComposerFrame | null {
+  if (snapshot.cols < CLAUDE_TEXT_START + CLAUDE_RIGHT_INSET + 1 || snapshot.rows < 3) return null
+  // Off-tail is refused. A view parked in scrollback is looking at an old frame, and an
+  // old frame can hold rules and a prompt glyph that would pass every check below while
+  // being nobody's live draft.
+  if (snapshot.viewportY !== snapshot.baseY) return null
+  const viewportEnd = snapshot.viewportY + snapshot.rows
+  const cursorRow = snapshot.baseY + snapshot.cursorY
+  if (cursorRow < snapshot.viewportY || cursorRow >= viewportEnd) return null
+
+  const frame = rulesAroundRow(snapshot, cursorRow, CLAUDE_RULE)
+  if (!frame) return null
+  const { topRule, bottomRule } = frame
+
+  // The prompt glyph at column 0 is the positive detection. Claude brackets other
+  // things in rules too, and its dialogs mark a selection with the same `❯` one or two
+  // columns in; treating one of those as the draft is worse than finding nothing.
+  const firstRow = topRule + 1
+  if (!prompts.has(cellAt(snapshot, firstRow, 0)?.chars ?? '')) return null
+  if (cellHasVisibleText(cellAt(snapshot, firstRow, 1))) return null
+  for (let row = firstRow + 1; row < bottomRule; row += 1) {
+    if (!claudeGutterIsClear(snapshot, row)) return null
+  }
+  // Another session's composer, not this one's.
+  if (bottomRule + 1 < viewportEnd && CLAUDE_FOREIGN_COMPOSER_FOOTER.test(rowText(snapshot, bottomRule + 1))) {
+    return null
+  }
+  return { topRule, firstRow, lastRow: bottomRule - 1, cursorRow }
+}
+
+/**
+ * Whether a Claude composer is showing only its undimmed `Try "…"` hint.
+ *
+ * After a full repaint Claude draws the hint with no SGR at all, so dim handling cannot
+ * discard it; its measured wording, on a one-row composer with the caret parked in front
+ * of it, can (`EMPTY_COMPOSER_CONTRACTS`). Steering past the start of that row would
+ * send Right into an empty composer that has nowhere to go.
+ */
+function claudeShowsUndimmedHint(
+  snapshot: TerminalCaretSnapshot,
+  frame: ClaudeComposerFrame,
+  current: TerminalCaretPosition,
+): boolean {
+  const hint = EMPTY_COMPOSER_CONTRACTS.get('claude')?.undimmedPlaceholder
+  if (!hint || frame.firstRow !== frame.lastRow) return false
+  if (current.row !== frame.firstRow || current.column !== CLAUDE_TEXT_START) return false
+  const { text } = drawnRowText(snapshot, frame.firstRow, CLAUDE_TEXT_START, snapshot.cols - CLAUDE_RIGHT_INSET)
+  return hint.test(text)
+}
+
+/**
+ * Resolve a click/tap to a reachable cursor position inside Claude's inline composer.
+ *
+ * Only reached when Claude has not enabled mouse reporting: fullscreen Claude positions
+ * its own caret from a forwarded tap, and `terminalTapAction` routes on that fact before
+ * it consults this. The hidden cursor refuses every picker and dialog measured, and the
+ * frame refuses what the cursor alone does not.
+ */
+export function resolveClaudeCaretTarget(
+  snapshot: TerminalCaretSnapshot,
+  requested: TerminalCaretPosition,
+): ResolvedCaretTarget | null {
+  if (snapshot.cursorHidden) return null
+  const frame = claudeComposerFrame(snapshot, CLAUDE_STEER_PROMPTS)
+  if (!frame) return null
+  const current = { column: clamp(snapshot.cursorX, 0, snapshot.cols), row: frame.cursorRow }
+  if (current.column < CLAUDE_TEXT_START) return null
+
+  const targetRow = requested.row
+  if (targetRow < frame.firstRow || targetRow > frame.lastRow) return null
+  const textEnd = snapshot.cols - CLAUDE_RIGHT_INSET
+  // The boundary after a row filled to its last writable column belongs to the next
+  // row unless that row ends the draft, where the caret itself says it is reachable.
+  const lastReachable = Math.max(textEnd - 1, targetRow === current.row ? current.column : 0)
+  const end = claudeShowsUndimmedHint(snapshot, frame, current)
+    ? CLAUDE_TEXT_START
+    : Math.min(visibleRowEnd(snapshot, targetRow, current, CLAUDE_TEXT_START, true), lastReachable)
+  let targetColumn = clamp(requested.column, CLAUDE_TEXT_START, end)
+  if (cellAt(snapshot, targetRow, targetColumn)?.width === 0) {
+    targetColumn = Math.max(CLAUDE_TEXT_START, targetColumn - 1)
+  }
+  return {
+    current,
+    target: { column: targetColumn, row: targetRow },
+    promptRow: frame.topRule,
+    firstRow: frame.firstRow,
+    lastRow: frame.lastRow,
+    textStart: CLAUDE_TEXT_START,
+    textEnd,
+  }
+}
+
 /**
  * The single declared home for per-harness caret deviations.
  *
@@ -599,12 +797,15 @@ export function resolveAgyCaretTarget(
  * tracking is handed the tap and positions its own caret, and a harness that does
  * not appears here or gets no tap behaviour at all. Adding a harness means
  * measuring its composer and adding one entry — never a name check elsewhere.
+ * Claude is in both camps: fullscreen it negotiates tracking and is handed the tap,
+ * inline it does not and is steered, and the measured mouse mode decides which.
  */
 const CARET_RESOLVERS = new Map<string, CaretTargetResolver>([
   ['codex', resolveCodexCaretTarget],
   ['omp', resolveOmpCaretTarget],
   ['pi', resolvePiCaretTarget],
   ['agy', resolveAgyCaretTarget],
+  ['claude', resolveClaudeCaretTarget],
 ])
 
 /** The caret resolver a backend steers with, or null when taps must not send keys. */
@@ -624,10 +825,10 @@ export function caretResolverForBackend(backend: string): CaretTargetResolver | 
 // proves the surface really is a composer, and add only the extent a resolver has
 // no reason to compute.
 //
-// The membership is deliberately wider than `CARET_RESOLVERS`. A harness that
-// negotiates mouse tracking needs no caret resolver, because it positions its own
-// caret from the tap — but its draft is still on the screen and still readable.
-// Claude is exactly that case and appears here only.
+// The membership is not the same as `CARET_RESOLVERS`, in either direction. agy is
+// steered and not read. Claude is both, and is the one harness whose reader is not
+// derived from its resolver: the two accept different prompt glyphs
+// (`readClaudeComposerRegion`).
 
 export interface ComposerRegion {
   /** First row of the draft's text region. */
@@ -648,79 +849,21 @@ function cursorPosition(snapshot: TerminalCaretSnapshot): TerminalCaretPosition 
   return { column: snapshot.cursorX, row: snapshot.baseY + snapshot.cursorY }
 }
 
-// Measured against installed Claude Code v2.1.238 (2026-08-20, a live pane at
-// 100x30): the composer is bracketed by two full-width `─` rules, the first
-// *visible* draft row carries `❯` at column 0 followed by U+00A0, continuation
-// rows leave those two columns blank, text starts at column 2 on every row, and
-// the editor wraps at column cols-2 — the last two columns are never written.
-// An empty composer holds one row whose hint is painted with SGR 2, which is
-// what `contentBoundary`'s dim handling already knows how to discard.
-//
-// Two behaviours a reader cannot see, both measured in the same session:
-//   * a draft taller than the box scrolls *inside* it, and the top row of the
-//     visible remainder still carries `❯`. There is no on-screen difference
-//     between a whole draft and the tail of a scrolled one.
-//   * a `/` completion list renders above the top rule, outside the composer's
-//     rules entirely, so unlike pi there is no picker to refuse here.
-const CLAUDE_RULE = '─'
-const CLAUDE_PROMPT = '❯'
-const CLAUDE_TEXT_START = 2
-const CLAUDE_RIGHT_INSET = 2
-// Claude Code v2.1.302's agents view (`←` on an empty composer, measured
-// 2026-10-18) draws a composer of its own in exactly the same rules-and-`❯` frame,
-// for a *new* session: "describe a task for a new session". Its footer, the row
-// under the bottom rule, is the positive detection - "enter to return" while empty,
-// "enter to create" once something is typed or pasted - and the session's own
-// composer footer never says either.
-const CLAUDE_FOREIGN_COMPOSER_FOOTER = /\benter to (?:return|create)\b/i
-
-function rowText(snapshot: TerminalCaretSnapshot, row: number): string {
-  let text = ''
-  for (let column = 0; column < snapshot.cols; column += 1) {
-    const cell = cellAt(snapshot, row, column)
-    if (cell && cell.width !== 0) text += cell.chars || ' '
-  }
-  return text
-}
-
-/** True for the two gutter columns Claude leaves blank on a continuation row. */
-function claudeGutterIsClear(snapshot: TerminalCaretSnapshot, row: number): boolean {
-  for (let column = 0; column < CLAUDE_TEXT_START; column += 1) {
-    if (cellHasVisibleText(cellAt(snapshot, row, column))) return false
-  }
-  return true
-}
-
+/**
+ * Claude's draft region, on the frame its caret resolver also uses.
+ *
+ * Not derived from `resolveClaudeCaretTarget`, unlike the other harnesses' readers: it
+ * accepts only the ordinary `❯` prompt (`CLAUDE_READ_PROMPTS`), and it does not consult
+ * the cursor's visibility, which nothing measured before v2.1.353 recorded. Reading
+ * another session's composer would mark this row and block its queue over text that is
+ * not there, which `claudeComposerFrame` refuses by its footer.
+ */
 export function readClaudeComposerRegion(snapshot: TerminalCaretSnapshot): ComposerRegion | null {
-  if (snapshot.cols < CLAUDE_TEXT_START + CLAUDE_RIGHT_INSET + 1 || snapshot.rows < 3) return null
-  // Off-tail is refused, exactly as the caret resolvers refuse it. A reader parked in
-  // scrollback is looking at an old frame, and an old frame can hold rules and a
-  // prompt glyph that would pass every check below while being nobody's live draft.
-  if (snapshot.viewportY !== snapshot.baseY) return null
-  const viewportEnd = snapshot.viewportY + snapshot.rows
-  const cursorRow = snapshot.baseY + snapshot.cursorY
-  if (cursorRow < snapshot.viewportY || cursorRow >= viewportEnd) return null
-
-  const frame = rulesAroundRow(snapshot, cursorRow, CLAUDE_RULE)
+  const frame = claudeComposerFrame(snapshot, CLAUDE_READ_PROMPTS)
   if (!frame) return null
-  const { topRule, bottomRule } = frame
-
-  // The prompt glyph is the positive detection. Refusing without it matters
-  // because Claude brackets other things in rules too, and reading one of those
-  // back as "your draft" is worse than reading nothing.
-  const firstRow = topRule + 1
-  if (cellAt(snapshot, firstRow, 0)?.chars !== CLAUDE_PROMPT) return null
-  for (let row = firstRow + 1; row < bottomRule; row += 1) {
-    if (!claudeGutterIsClear(snapshot, row)) return null
-  }
-  // Another session's composer, not this one's: reading it as this session's
-  // draft would mark the row and block its queue over text that is not there.
-  if (bottomRule + 1 < viewportEnd && CLAUDE_FOREIGN_COMPOSER_FOOTER.test(rowText(snapshot, bottomRule + 1))) {
-    return null
-  }
   return {
-    firstRow,
-    lastRow: bottomRule - 1,
+    firstRow: frame.firstRow,
+    lastRow: frame.lastRow,
     textStart: CLAUDE_TEXT_START,
     textEnd: snapshot.cols - CLAUDE_RIGHT_INSET,
   }
@@ -849,15 +992,17 @@ export function terminalCaretAtPoint(
  * `mouseTracking` is a runtime fact read off the terminal (`mouseTrackingMode`),
  * not a declaration, and it is the whole question: an application that enabled
  * mouse reporting asked for clicks and positions its own caret from them, exactly
- * as Claude and opencode do. Forwarding sends a click to a TUI that requested
- * clicks, so whatever it does with one is its own UI and the risk is bounded to
- * what Claude has always run. Only touch needs forwarding — a real mouse press
- * reaches xterm's own reporting directly, and the pane only intercepts the
+ * as fullscreen Claude and opencode do. Forwarding sends a click to a TUI that
+ * requested clicks, so whatever it does with one is its own UI and the risk is
+ * bounded to what that TUI already runs. Only touch needs forwarding — a real mouse
+ * press reaches xterm's own reporting directly, and the pane only intercepts the
  * compatibility mouse event a touch synthesizes.
  *
  * Everything else is mouse-less, and its caret is steered against the composer
  * contract its resolver encodes. The two branches cannot both fire: the tracking
- * fact separates them.
+ * fact separates them. That is what lets one harness sit on both sides - Claude
+ * inline takes no mouse and is steered, Claude fullscreen takes it and is forwarded
+ * to - without a renderer check anywhere.
  */
 export function terminalTapAction(decision: TerminalTapDecision): TerminalTapAction {
   if (!decision.still || !decision.primary || decision.modified || decision.readMode || decision.hasSelection) return 'none'

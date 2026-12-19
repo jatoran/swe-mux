@@ -18,7 +18,8 @@ import test from 'node:test'
 import { readComposerDraft, readComposerState, type ComposerScreenState } from '../src/composerText.ts'
 import { terminalCaretSnapshot } from '../src/terminalCellSnapshot.ts'
 import {
-  caretResolverForBackend, resolveAgyCaretTarget, resolveAnchoredCaretTarget, resolveCodexCaretTarget,
+  caretResolverForBackend, resolveAgyCaretTarget, resolveAnchoredCaretTarget, resolveClaudeCaretTarget,
+  resolveCodexCaretTarget,
 } from '../src/terminalCaretPlacement.ts'
 
 interface Capture {
@@ -330,6 +331,177 @@ test('codex 0.178: a completion list leaves the draft steerable and is not part 
   // The list marks its selected row with the same `›`, above the top rule.
   assert.deepEqual(resolveCodexCaretTarget(slash, { column: 4, row: 16 })?.target, { column: 4, row: 16 })
   assert.equal(resolveCodexCaretTarget(slash, { column: 4, row: 14 }), null)
+})
+
+// Claude Code 2.1.353, captured 2026-12-19 under a real ConPTY (scrubbed: the capturing
+// user's name and the plan name, each at its own length so the marks stay valid; the
+// dialogs stream is cut before `/permissions`, `/config` and the agents view, which list
+// the capturing machine's rules and sessions). It now draws inline by default and takes no
+// mouse there, so a tap is steered with arrow keys, and these are the screens that decide
+// whether that is safe. 46x40 is a phone's width; the dialogs and trust screens are 100x30.
+const claude353 = capture('claude-2.1.353.json')
+const claude353Wraps = capture('claude-2.1.353-wraps.json')
+const claude353Dialogs = capture('claude-2.1.353-dialogs.json')
+const claude353Approval = capture('claude-2.1.353-approval.json')
+const claude353Trust = capture('claude-2.1.353-trust.json')
+
+/** Every row of the screen, refused, whether or not the cursor is shown. */
+function assertClaudeRefusesEveryRow(state: Awaited<ReturnType<typeof screenAt>>, label: string) {
+  for (const cursorHidden of [state.cursorHidden, false]) {
+    const shown = { ...state, cursorHidden }
+    for (let row = state.baseY; row < state.baseY + state.rows; row += 1) {
+      assert.equal(resolveClaudeCaretTarget(shown, { column: 5, row }), null, `${label} row ${row} hidden=${cursorHidden}`)
+    }
+  }
+}
+
+test('claude 2.1.353: takes no mouse inline, and its composer still reads', async () => {
+  const stream = Buffer.from(claude353.stream, 'base64')
+  for (const mode of ['1000', '1002', '1003', '1006', '1049']) {
+    assert.equal(stream.includes(`\x1b[?${mode}h`), false, `?${mode}h`)
+  }
+  assert.equal(caretResolverForBackend('claude'), resolveClaudeCaretTarget)
+  await expectReading(claude353, 'startup', 'empty')
+  await expectReading(claude353, 'typed', 'draft', 'hello brave new world'.length)
+  assert.equal(readComposerDraft('claude', await screenAt(claude353, 'typed')), 'hello brave new world')
+  await expectReading(claude353, 'midturn_draft', 'draft', 'typed while running'.length)
+})
+
+test('claude 2.1.353: a tap lands inside the composer and clamps after the draft', async () => {
+  const empty = await screenAt(claude353, 'startup')
+  const emptyRow = cursorOf(empty).row
+  assert.deepEqual(resolveClaudeCaretTarget(empty, { column: 20, row: emptyRow }), {
+    current: { column: 2, row: emptyRow },
+    // The dim hint is not text, so there is nowhere past the start to go.
+    target: { column: 2, row: emptyRow },
+    promptRow: emptyRow - 1, firstRow: emptyRow, lastRow: emptyRow, textStart: 2, textEnd: 44,
+  })
+  const typed = await screenAt(claude353, 'typed')
+  const row = cursorOf(typed).row
+  assert.deepEqual(resolveClaudeCaretTarget(typed, { column: 9, row })?.target, { column: 9, row })
+  assert.deepEqual(resolveClaudeCaretTarget(typed, { column: 46, row })?.target, { column: 23, row })
+  // The prompt and its gutter are not text.
+  assert.deepEqual(resolveClaudeCaretTarget(typed, { column: 0, row })?.target, { column: 2, row })
+  // Home puts the caret at the start; the far end is still reachable.
+  const home = await screenAt(claude353, 'home')
+  assert.deepEqual(resolveClaudeCaretTarget(home, { column: 46, row })?.target, { column: 23, row })
+  // Trailing spaces are not drawn; the caret past them is where they are.
+  const spaces = await screenAt(claude353, 'trailing_spaces')
+  assert.deepEqual(resolveClaudeCaretTarget(spaces, { column: 46, row })?.target, { column: 26, row })
+  // The second half of a wide character is not a caret position.
+  const wide = await screenAt(claude353, 'wide')
+  assert.deepEqual(resolveClaudeCaretTarget(wide, { column: 5, row })?.target, { column: 4, row })
+  // A cleared composer is empty again, whichever way its hint is drawn.
+  const cleared = await screenAt(claude353, 'cleared')
+  assert.deepEqual(resolveClaudeCaretTarget(cleared, { column: 30, row })?.target, { column: 2, row })
+})
+
+test('claude 2.1.353: every row of a wrapped, multi-line draft is reachable, and nothing outside it', async () => {
+  const state = await screenAt(claude353, 'multiline_b')
+  const last = cursorOf(state).row
+  const first = last - 4
+  const at = (column: number, row: number) => resolveClaudeCaretTarget(state, { column, row })?.target
+  assert.deepEqual(at(30, first), { column: 30, row: first })
+  assert.deepEqual(at(46, first), { column: 41, row: first }, 'a word-wrapped row ends one past its last word')
+  assert.deepEqual(at(46, first + 1), { column: 30, row: first + 1 })
+  assert.deepEqual(at(20, first + 3), { column: 2, row: first + 3 }, 'a blank line is a line')
+  assert.deepEqual(at(8, last), { column: 8, row: last })
+  for (const row of [first - 1, last + 1, first - 5]) assert.equal(at(8, row), undefined, `row ${row}`)
+  const tall = await screenAt(claude353, 'tall')
+  const resolved = resolveClaudeCaretTarget(tall, { column: 4, row: cursorOf(tall).row - 14 })
+  assert.deepEqual(resolved?.target, { column: 4, row: cursorOf(tall).row - 14 })
+  assert.equal(resolved?.lastRow, cursorOf(tall).row)
+})
+
+test('claude 2.1.353: the targets a resolver picks at a wrap are the ones Claude reports', async () => {
+  // A row one word fills to column cols-3 continues at the next row's start: from the
+  // start of that next row Left lands at column 43, never at the boundary 44 after it.
+  const hard = await screenAt(claude353Wraps, 'hard_wrap')
+  const second = cursorOf(hard).row
+  assert.deepEqual(cursorOf(await screenAt(claude353Wraps, 'hard_left11')), { column: 43, row: second - 1 })
+  assert.deepEqual(resolveClaudeCaretTarget(hard, { column: 46, row: second - 1 })?.target, { column: 43, row: second - 1 })
+  assert.deepEqual(resolveClaudeCaretTarget(hard, { column: 46, row: second })?.target, { column: 12, row: second })
+  // The same row ending the draft does report the boundary, and the caret there is reachable.
+  const full = await screenAt(claude353, 'full_row')
+  assert.deepEqual(resolveClaudeCaretTarget(full, { column: 46, row: cursorOf(full).row })?.target, cursorOf(full))
+  // A word-wrapped row: Left from the next row's start lands one past its last word.
+  const word = await screenAt(claude353Wraps, 'word_wrap')
+  const wordRow = cursorOf(word).row - 1
+  assert.deepEqual(cursorOf(await screenAt(claude353Wraps, 'word_left4')), { column: 41, row: wordRow })
+  assert.deepEqual(resolveClaudeCaretTarget(word, { column: 46, row: wordRow })?.target, { column: 41, row: wordRow })
+})
+
+test('claude 2.1.353: shell mode is steered, and is not read as an empty composer', async () => {
+  const shell = await screenAt(claude353Wraps, 'shell_typed')
+  const row = cursorOf(shell).row
+  assert.deepEqual(resolveClaudeCaretTarget(shell, { column: 4, row })?.target, { column: 4, row })
+  assert.deepEqual(cursorOf(await screenAt(claude353Wraps, 'shell_left2')), { column: 7, row })
+  // Reading a shell-mode composer as empty would let a queued message run as a command.
+  await expectReading(claude353Wraps, 'shell_mode', 'unreadable')
+  await expectReading(claude353, 'bang', 'unreadable')
+})
+
+test('claude 2.1.353: the composer stays steerable while a turn runs', async () => {
+  const state = await screenAt(claude353, 'midturn_draft')
+  const row = cursorOf(state).row
+  assert.deepEqual(resolveClaudeCaretTarget(state, { column: 5, row })?.target, { column: 5, row })
+  // The prompt echo in the transcript wears the same glyph at column 0, outside the rules.
+  for (let above = row - 2; above >= state.baseY; above -= 1) {
+    assert.equal(resolveClaudeCaretTarget(state, { column: 5, row: above }), null, `row ${above}`)
+  }
+})
+
+test('claude 2.1.353: dialogs and pickers are refused, so an arrow never moves a selection', async () => {
+  // Folder trust: `❯` one column in, a rule above and none below, the cursor hidden.
+  for (const mark of ['trust_dialog', 'trust_down', 'trust_up']) {
+    const state = await screenAt(claude353Trust, mark)
+    assert.equal(state.cursorHidden, true, mark)
+    assertClaudeRefusesEveryRow(state, mark)
+  }
+  // Tool approval. With option 2 selected its amend field shows the cursor, and only the
+  // missing bottom rule refuses it.
+  for (const mark of ['approval', 'approval_up', 'approval_down']) {
+    assertClaudeRefusesEveryRow(await screenAt(claude353Approval, mark), mark)
+  }
+  assert.equal((await screenAt(claude353Approval, 'approval_down')).cursorHidden, false)
+  // `/model`, where Left and Right change the effort level.
+  for (const mark of ['model_picker', 'model_down']) {
+    const state = await screenAt(claude353Dialogs, mark)
+    assert.equal(state.cursorHidden, true, mark)
+    assertClaudeRefusesEveryRow(state, mark)
+  }
+  // The agents view draws a composer for a new session in the same frame.
+  for (const mark of ['movement_on_empty', 'pasted']) {
+    const state = await screenAt(claude, mark)
+    assert.equal(resolveClaudeCaretTarget(state, cursorOf(state)), null, mark)
+  }
+  // And the composer is back once each closes.
+  for (const [fixture, mark] of [
+    [claude353Trust, 'composer'], [claude353Approval, 'after_approval'], [claude353Dialogs, 'model_closed'],
+  ] as const) {
+    const state = await screenAt(fixture, mark)
+    assert.ok(resolveClaudeCaretTarget(state, cursorOf(state)), mark)
+  }
+})
+
+test('claude 2.1.353: a completion list leaves the draft steerable and is not part of it', async () => {
+  for (const mark of ['slash_popup', 'file_popup']) {
+    const state = await screenAt(claude353Dialogs, mark)
+    const row = cursorOf(state).row
+    assert.deepEqual(resolveClaudeCaretTarget(state, { column: 4, row })?.target, { column: 4, row }, mark)
+    for (let below = row + 2; below < state.baseY + state.rows; below += 1) {
+      assert.equal(resolveClaudeCaretTarget(state, { column: 4, row: below }), null, `${mark} row ${below}`)
+    }
+  }
+})
+
+test('claude: an anchored target follows the composer when the transcript grows', async () => {
+  const typed = await screenAt(claude353Approval, 'prompt_typed')
+  const first = cursorOf(typed).row - 1
+  assert.deepEqual(
+    resolveAnchoredCaretTarget(resolveClaudeCaretTarget, typed, { column: 4, rowOffset: 2 })?.target,
+    { column: 4, row: first + 1 },
+  )
 })
 
 test('the blank-row composer of older Codex still resolves', async () => {

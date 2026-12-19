@@ -29,7 +29,7 @@
 // runner, which does not resolve extensionless specifiers.
 import { composerClearKeys } from './harnessRegistry.ts'
 import {
-  cellAt, composerRegionForBackend, contentBoundary, emptyComposerContractForBackend,
+  composerRegionForBackend, drawnRowText, emptyComposerContractForBackend,
   type ComposerRegion, type TerminalCaretSnapshot,
 } from './terminalCaretPlacement.ts'
 
@@ -54,13 +54,7 @@ export function composerRowText(
   region: ComposerRegion,
   row: number,
 ): ComposerLine {
-  const end = contentBoundary(snapshot, row, region.textStart, true, region.textEnd)
-  let text = ''
-  for (let column = region.textStart; column < end; column += 1) {
-    const cell = cellAt(snapshot, row, column)
-    if (!cell || cell.width === 0 || cell.dim) continue
-    text += cell.chars || ' '
-  }
+  const { text, end } = drawnRowText(snapshot, row, region.textStart, region.textEnd)
   return { text, wrapped: end >= region.textEnd }
 }
 

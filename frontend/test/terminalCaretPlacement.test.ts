@@ -5,6 +5,7 @@ import {
   caretSteerCommand,
   resolveAgyCaretTarget,
   resolveAnchoredCaretTarget,
+  resolveClaudeCaretTarget,
   resolveCodexCaretTarget,
   resolveOmpCaretTarget,
   resolvePiCaretTarget,
@@ -87,7 +88,12 @@ test('tap routing forwards on measured mouse tracking and steers the mouse-less 
   assert.equal(caretResolverForBackend('omp'),resolveOmpCaretTarget)
   assert.equal(caretResolverForBackend('pi'),resolvePiCaretTarget)
   assert.equal(caretResolverForBackend('agy'),resolveAgyCaretTarget)
-  assert.equal(caretResolverForBackend('claude'),null)
+  // Claude sits on both sides, and the measured mouse mode alone picks one: fullscreen
+  // takes the mouse and is forwarded to, inline (v2.1.353's default) takes none and is
+  // steered.
+  assert.equal(terminalTapAction({...base,backend:'claude',pointerType:'touch',mouseTracking:false}),'steer-caret')
+  assert.equal(terminalTapAction({...base,backend:'claude',pointerType:'mouse',mouseTracking:false}),'steer-caret')
+  assert.equal(caretResolverForBackend('claude'),resolveClaudeCaretTarget)
   assert.equal(caretResolverForBackend('opencode'),null)
   // The registry is a Map, so an inherited property name is not a backend.
   assert.equal(caretResolverForBackend('__proto__'),null)
