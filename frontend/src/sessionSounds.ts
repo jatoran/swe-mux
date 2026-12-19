@@ -4,7 +4,7 @@ import { alertPreferences, isAlertQuietTime } from './alertPrefs.ts'
 export type SoundEvent='complete'|'waiting'|'attention'|'failure'|'reset'
 export type SoundId='two-tone'|'bong'|'thump'|'blip'|'sonar'|'blop'|'ding'|'custom'
 export type SoundPreferences={enabled:boolean;volume:number;quietStart:string;quietEnd:string;events:Record<SoundEvent,boolean>;eventSounds:Record<SoundEvent,SoundId>;customSound?:string}
-export type NormalizedMuxEvent={id?:string;type:string;session_id?:string;payload?:Record<string,unknown>;timestamp?:number;ts?:number;seq?:number;replay?:boolean}
+export type NormalizedMuxEvent={id?:string;type:string;source?:string;session_id?:string;payload?:Record<string,unknown>;timestamp?:number;ts?:number;seq?:number;replay?:boolean}
 
 export type SoundOption={id:Exclude<SoundId,'custom'>;label:string;description:string;glyph:string}
 export const satisfyingSounds:SoundOption[]=[
@@ -98,6 +98,9 @@ export function classifySoundEvent(event:NormalizedMuxEvent):{event:SoundEvent;r
   // to ignore it. Mirrors `running_work` in push.py; the two must agree, because
   // the same idle raises a sound here and a lock-screen push there.
   if(hasRunningWork(payload))return null
+  // The daemon's watchdog read an idle screen; the agent itself reported no end, so it
+  // may still be working. Mirrors `ended_on_screen_reading` in push.py.
+  if(event.type==='turn_ended'&&event.source==='watchdog-pty')return null
   if(event.type==='turn_ended')return {event:'complete',get reason() { return t("sessionSounds.ef13b3573a") }}
   if(event.type==='state_changed'&&payload.state==='idle'){
     // A session that just booted has not finished anything, and its startup idle

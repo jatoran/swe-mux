@@ -335,6 +335,14 @@ only on evidence that the composer emptied - a turn opening, a non-queue operato
 submits or discards it, or a current screen reading of an empty composer - and never on a timer,
 because an unsubmitted paste does not become submitted by waiting.
 
+## A turn end only the screen suggested
+
+When nothing reports the end of a turn, the status watchdog may end it because the screen looks idle (`status-detection.md`, "A turn end read off the screen is a guess").
+The screens that get misread are the ones of a CLI still working, so that end is not a boundary to write at: `root_completion_proven` is false and the verdict is `unknown` with reason `turn_end_unproven`.
+Automatic delivery therefore waits, and a person who can see that the agent has finished can still send.
+It clears on the next boundary the agent reports itself, or while the CLI's own published state says `idle`, which is a second and independent witness (Claude only).
+Before this rule, 21 queued messages were typed into Codex turns that were still running.
+
 ## A CLI that is still starting
 
 A pane this daemon started is blocked as `agent_still_starting` until its CLI can take a paste (`cli_startup.py`).

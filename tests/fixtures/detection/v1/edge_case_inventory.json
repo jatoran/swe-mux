@@ -37,6 +37,11 @@
       "guard": "tests/test_agent_lifecycle.py::test_transcript_switch_blocked_by_any_sibling_in_same_cwd",
       "root_cause": "With sibling sessions in one cwd a fresh sibling transcript is indistinguishable from an in-CLI resume; following it would bleed the sibling's status into this record. The switch is gated, and the PTY backstop (own ground truth) recovers the stuck session."
     },
+    "open_turn_idle_footer": {
+      "fixture": "codex-open-turn-idle-footer.json",
+      "guard": "tests/test_inferred_turn_end.py::test_an_open_codex_turn_survives_any_length_of_silence",
+      "root_cause": "Codex shows its idle footer while it works, and the PTY backstop counted time in state as silence, so every Codex turn longer than a minute was ended from the screen while it ran. A transcript that closes every turn explicitly now outranks the screen, and the backstop waits for real silence from a pane that has stopped moving."
+    },
     "schema_drift_unknown_tail": {
       "fixture": "codex-watchdog-unknown-tail.json",
       "guard": "tests/test_observation.py::test_transcript_tail_codex_states",

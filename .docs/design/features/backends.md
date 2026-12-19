@@ -96,6 +96,8 @@ Skipping the panel sets only that flag and writes no `harness_enabled` entries, 
 | Can a bounded replay of its bytes leave the screen incomplete? | `replay_needs_repaint(name)`, derived from `screen == "alternate"` | Daemon-driven repaint pulse after an attach whose replay was a window (`features/sessions.md`) |
 | Is WebGL unusable for this pane under any preference? | `webgl_unsafe` (frontend `webglUnsafe(name)`) | Renderer selection. Distinct from `repaints_scrollback`, which only excludes `auto` and stays overridable |
 | Does the CLI publish its own liveness to a state file? | `publishes_cli_state(name)` | The CLI-state layer, and whether a CLI-state reading may veto or override a PTY screen reading |
+| Does an unclosed turn in its transcript prove a turn is running? | `transcript_closes_every_turn(name)` | Whether the watchdog may end a turn from the screen (`status-detection.md`). Codex only |
+| Does it write to its terminal for as long as a turn runs? | `repaints_while_working(name)` | Whether an idle-looking screen counts before the pane goes quiet. Codex only |
 | Did mux dictate this conversation id? | `assigns_conversation_id(name)` | Identity healing, collision reconciliation, observer transcript rebinding, branch readiness, resume availability |
 | Which argv carries a conversation id? | `conversation_id_argv(name)`, `native_id_from_args(name, args)` | Recovering a pane's conversation from its recorded command line |
 | What resumes this conversation elsewhere? | `resume_command(name, id)`; published `cli_name` + `resume_argv` | The Copy-resume affordance |
@@ -223,6 +225,8 @@ The descriptor is the source of truth for all generic surfaces.
   agy has no whole-composer clear at all (Esc and Ctrl+C leave a draft alone, and Ctrl+U kills one line), so it declares a 256-press Ctrl+U burst, measured to empty a draft of about half that many lines.
 - Every harness declares `interrupt_clears_composer`: whether Ctrl+C discards a draft, which the unsent-input estimate counts as emptying it.
   True for every harness measured before agy; agy keeps the draft and only arms its "press ctrl+c again to exit", so reading Ctrl+C as a clear there would report an empty composer over a standing draft.
+- `transcript_closes_every_turn` and `repaints_while_working` default to false and are claimed only after measuring the CLI.
+  Claiming the first wrongly leaves a session `working` after a missed end; claiming the second wrongly delays every screen-based recovery by the quiet window.
 - A harness that reports its own run state on its terminal declares `terminal_status_protocol` (`osc7501` for agy, `None` everywhere else), which is what lets the output loop apply that report with hook authority (`status-detection.md`).
   `spawn_id_argv` is non-empty exactly when `assigns_conversation_id` is true, and the descriptor rejects a pair that disagrees.
 - Every harness declares `seed_prompt_argv`: what goes in front of the prompt a new session runs at start (a schedule's, the configurator's, a spawn request's).

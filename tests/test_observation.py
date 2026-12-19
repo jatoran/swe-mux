@@ -3185,9 +3185,54 @@ async def test_the_pty_starts_and_ends_the_first_turn_when_nothing_else_can(
     await SessionManager._watchdog_check_session(manager, session, time.time())
     assert session.record.state == "working"
 
+    # Codex draws that footer during a turn too, so it ends one only on a quiet pane.
     session.scrollback = screen(b"\xe2\x80\xa2 Working (esc to interrupt)\n? for shortcuts")
+    session.record.last_activity_ts = time.time()
+    await SessionManager._watchdog_check_session(manager, session, time.time())
+    assert session.record.state == "working"
+
+    session.record.last_activity_ts = time.time() - 60.0
     await SessionManager._watchdog_check_session(manager, session, time.time())
     assert session.record.state == "idle"
+
+
+async def test_the_live_pass_never_ends_a_codex_turn_its_rollout_proves_open(
+    tmp_path: Path,
+) -> None:
+    """The production pass end to end, on the state session 39d5f5ff was in at 19:38 on
+    2026-12-18: working for over a minute, a quiet rollout with no end record, and the
+    idle footer as the newest thing on screen."""
+    from swe_mux.session import SessionManager
+
+    def rollout(*payloads: dict[str, Any]) -> Path:
+        path = tmp_path / "rollout.jsonl"
+        path.write_text(
+            "".join(json.dumps({"type": "event_msg", "payload": p}) + "\n" for p in payloads),
+            encoding="utf-8",
+        )
+        quiet_since = time.time() - 90.0
+        os.utime(path, (quiet_since, quiet_since))
+        return path
+
+    started = {"type": "task_started", "turn_id": "t1"}
+    output = {"type": "custom_tool_call_output", "call_id": "a"}
+    footer = b"(11m 02s \xe2\x80\xa2 esc to interrupt)\n? for shortcuts 3 \xe2\x80\xa2 4"
+
+    async def state_after_pass(path: Path, *, provisional: bool) -> str:
+        session = _watchdog_session(path, time.time(), footer)
+        session.record.backend = "codex"
+        session.record.last_activity_ts = time.time() - 90.0
+        session.transcript_provisional = provisional
+        await SessionManager._watchdog_check_session(_fake_manager(), session, time.time())
+        return str(session.record.state)
+
+    path = rollout(started, output)
+    assert await state_after_pass(path, provisional=False) == "working"
+    # A file only guessed to be this pane's proves nothing about it.
+    assert await state_after_pass(path, provisional=True) == "idle"
+    # And the record Codex does write still ends a turn whose close was missed.
+    path = rollout(started, output, {"type": "task_complete", "turn_id": "t1"})
+    assert await state_after_pass(path, provisional=False) == "idle"
 
 
 async def test_the_pty_stands_down_for_good_once_any_real_source_speaks() -> None:

@@ -62,10 +62,12 @@ from .harness import (
     needs_resize_repaint,
     publishes_cli_state,
     repaints_scrollback,
+    repaints_while_working,
     replay_needs_repaint,
     reports_lifecycle_hooks,
     require_backend,
     suppresses_late_color_response,
+    transcript_closes_every_turn,
 )
 from .history import HistoryIndex
 from .models import (
@@ -248,9 +250,16 @@ STATE_WATCHDOG_TRANSCRIPT_QUIET_SECONDS = 3.0
 # The PTY backstop is a last resort for when the transcript carries no terminal
 # record — schema drift ("unknown") or a tail left mid-tool with no closing
 # marker ("open", e.g. an interrupt/crash before its record landed, or an
-# observer stuck on the wrong sibling transcript). It fires only after a longer
-# stall and only when the CLI is provably sitting at its idle input prompt.
+# observer stuck on the wrong sibling transcript). It fires only after this long
+# with no evidence of any kind (`session_silence_seconds`, never time in state,
+# which every long turn exceeds) and only when the CLI is sitting at its idle
+# input prompt.
 STATE_WATCHDOG_PTY_STUCK_SECONDS = 60.0
+# How recently a CLI that repaints for as long as it works (`repaints_while_working`)
+# may have written to its terminal for its screen still to count as moving. Its
+# slowest working repaint is a timer ticking once a second, so this is several missed
+# ticks, while an idle pane falls silent once its turn ends.
+STATE_WATCHDOG_REPAINT_QUIET_SECONDS = 5.0
 # A startup dialog (Claude workspace-trust, Codex trust/update) blocks the
 # session before any turn has ever run while hook-sourced idle wins the display.
 # The screen must read `approval` continuously for this long before the watchdog
@@ -342,6 +351,11 @@ INFERRED_TRANSITION_SOURCES = frozenset({"watchdog", "watchdog-pty"})
 # recoveries are defects being absorbed, and a rising rate is a regression.
 STATUS_HEALTH_MAX_INFERRED_TERMINAL_RATIO = 0.05
 STATUS_HEALTH_MIN_TERMINALS_FOR_RATIO_ALARM = 20
+# Screen-inferred turn ends that the same turn then proved wrong, fleet-wide,
+# before status health alarms. One can be a race at the boundary; a few are a
+# classifier reading a working CLI as idle, which Codex's always-visible footer
+# caused 1,239 times in a month before anything counted it.
+STATUS_HEALTH_CONTRADICTED_IDLE_ALARM = 3
 # Stuck-active alarm. Time in state alone does NOT mean stuck — a single agent
 # turn legitimately stays "working" for many minutes while tools run, and an
 # elapsed-time-only bound alarms on every healthy long turn (observed live).
@@ -450,6 +464,7 @@ def fleet_status_health(sessions: Any, *, now: float | None = None) -> dict[str,
             "cli_state_disagrees",
             "nested_children_observed",
             "standing_activity_expired",
+            "inferred_idle_contradicted",
         ):
             if session_counters.get(key):
                 consolidation_counters[key] = (
@@ -483,6 +498,11 @@ def fleet_status_health(sessions: Any, *, now: float | None = None) -> dict[str,
         alarm_reasons.append("identity_collision")
     if len(classifier_blind_sessions) >= STATUS_HEALTH_CLASSIFIER_BLIND_SESSIONS:
         alarm_reasons.append("screen_classifier_blind")
+    if (
+        consolidation_counters.get("inferred_idle_contradicted", 0)
+        >= STATUS_HEALTH_CONTRADICTED_IDLE_ALARM
+    ):
+        alarm_reasons.append("inferred_idle_contradicted")
     return {
         "terminals": {
             "proven": proven_terminals,
@@ -503,6 +523,7 @@ def fleet_status_health(sessions: Any, *, now: float | None = None) -> dict[str,
             "min_terminals_for_ratio_alarm": STATUS_HEALTH_MIN_TERMINALS_FOR_RATIO_ALARM,
             "stuck_active_seconds": STATUS_HEALTH_STUCK_ACTIVE_SECONDS,
             "classifier_blind_sessions": STATUS_HEALTH_CLASSIFIER_BLIND_SESSIONS,
+            "contradicted_idles": STATUS_HEALTH_CONTRADICTED_IDLE_ALARM,
         },
         "alarm": bool(alarm_reasons),
         "alarm_reasons": alarm_reasons,
@@ -2136,6 +2157,8 @@ def watchdog_decision(
     stalled_seconds: float,
     tail_verdict: str | None,
     pty_state: PtyTailState,
+    silent_seconds: float | None = None,
+    open_turn_proven: bool = False,
     awaiting_reason: str | None = None,
     unwitnessed: bool = False,
     unwitnessed_turn_armed: bool = False,
@@ -2155,9 +2178,17 @@ def watchdog_decision(
 
     ``force_idle_ended`` only when the transcript tail proves the turn ended;
     ``force_idle_pty`` only when the tail carries no proof ("unknown"/"open")
-    yet the CLI has provably sat at its idle prompt for the full stall window.
-    A genuine long tool call keeps "esc to interrupt" on screen, and a real
-    pending dialog reads "approval", so neither is ever cut short.
+    yet the CLI sits at its idle prompt and nothing at all has been heard from it
+    for the full window. A real pending dialog reads "approval", so it is never
+    cut short.
+
+    Two things keep that last rule from ending a turn that is running.
+    ``silent_seconds`` is time since *any* evidence (`session_silence_seconds`),
+    because ``stalled_seconds`` is only time in state and every turn longer than a
+    minute has plenty of it. None means the caller has no such clock, and then the
+    rule never fires. ``open_turn_proven`` means the transcript itself proves the
+    turn is still open (`open_turn_is_proven`), which no reading of a screen may
+    overrule.
 
     ``begin_pty_turn``/``end_pty_turn`` are the *unwitnessed* pair, and the only
     rules here that read an `idle` session. ``unwitnessed`` means this agent has
@@ -2232,11 +2263,78 @@ def watchdog_decision(
         return "force_idle_ended"
     if (
         tail_verdict in {"unknown", "open"}
-        and stalled_seconds >= STATE_WATCHDOG_PTY_STUCK_SECONDS
+        and not open_turn_proven
+        and silent_seconds is not None
+        and silent_seconds >= STATE_WATCHDOG_PTY_STUCK_SECONDS
         and pty_state == "idle"
     ):
         return "force_idle_pty"
     return "none"
+
+
+def session_silence_seconds(session: Any, now: float) -> float:
+    """Seconds since anything at all reported on this session's turn.
+
+    The newest of an accepted transition (including a same-state one, which every
+    tool call produces), a root-turn hook, and growth of the followed transcript.
+    Time in state is not this: a busy turn stays `working` for many minutes while
+    evidence arrives every few seconds, and reading the one as the other made the
+    PTY backstop eligible for the whole of every turn longer than its window.
+    Shared by the live watchdog pass and the replay harness.
+    """
+    heard = max(
+        float(getattr(session, name, 0.0) or 0.0)
+        for name in (
+            "last_state_change_ts",
+            "last_evidence_ts",
+            "last_turn_hook_ts",
+            "transcript_growth_ts",
+        )
+    )
+    return max(0.0, now - heard)
+
+
+def open_turn_is_proven(session: Any, tail_verdict: str | None) -> bool:
+    """Whether the transcript proves this session's root turn is still running.
+
+    True only for a CLI measured to close every turn explicitly
+    (`transcript_closes_every_turn`), and only while the followed file is known to be
+    this conversation's: one adopted by elimination (`transcript_provisional`) or
+    already judged retired (`observation_stale_since`) can be open for reasons that
+    have nothing to do with this pane. Shared with the replay harness.
+    """
+    return (
+        tail_verdict == "open"
+        and transcript_closes_every_turn(session.record.backend)
+        and not getattr(session, "transcript_provisional", False)
+        and getattr(session.record, "observation_stale_since", None) is None
+    )
+
+
+def withhold_idle_while_repainting(
+    explanation: dict[str, Any], session: Any, now: float
+) -> dict[str, Any]:
+    """Read an idle-looking screen as undecided while its CLI is still repainting it.
+
+    Only for a CLI that repaints as long as it works (`repaints_while_working`), whose
+    footer looks idle during a turn. The result is ``uninformative`` rather than
+    ``working`` on purpose: typing into an idle composer also produces output, and a
+    ``working`` reading may resume an answered approval or open an unwitnessed turn,
+    while ``uninformative`` only withholds a conclusion until the pane goes quiet.
+
+    For the watchdog's readings only. Delivery readiness rests on the turn boundary,
+    and the queue's submit check reads the echo of its own paste, so neither may have
+    the idle marker withheld by output. Returns a new mapping when it changes one,
+    because the one passed in may be the shared cache entry.
+    """
+    if explanation["outcome"] != "idle" or not repaints_while_working(session.record.backend):
+        return explanation
+    last_output_at = getattr(session.record, "last_activity_ts", None)
+    if not isinstance(last_output_at, int | float):
+        return explanation
+    if now - last_output_at >= STATE_WATCHDOG_REPAINT_QUIET_SECONDS:
+        return explanation
+    return {**explanation, "outcome": "uninformative", "outcome_source": "output_repainting"}
 
 
 def startup_dialog_observation(
@@ -2338,7 +2436,7 @@ def blind_repaint_due(
     state: SessionState,
     *,
     backend: str,
-    stalled_seconds: float,
+    silent_seconds: float,
     tail_verdict: str | None,
     pty_state: PtyTailState,
     cli_state_status: str | None,
@@ -2349,7 +2447,7 @@ def blind_repaint_due(
 
     Pure, shared with the replay harness. True only where the PTY backstop is the
     one recovery left and a restated screen is the one thing it lacks: `working`
-    past the backstop's stall window, a transcript tail that proves nothing
+    with nothing heard for the backstop's whole window, a transcript tail that proves nothing
     (``unknown``/``open``), and a screen that reads nothing at all. Every narrower
     reading is excluded on purpose:
 
@@ -2367,7 +2465,7 @@ def blind_repaint_due(
         return False
     if tail_verdict not in {"unknown", "open"}:
         return False
-    if stalled_seconds < STATE_WATCHDOG_PTY_STUCK_SECONDS:
+    if silent_seconds < STATE_WATCHDOG_PTY_STUCK_SECONDS:
         return False
     if cli_state_status in {"busy", "waiting"}:
         return False
@@ -2393,7 +2491,12 @@ async def apply_watchdog_recovery(
     seen, turn inactive", which would make _finish_root_turn a no-op. Re-open
     the turn so the forced close always lands and re-emits the boundary.
     """
-    from .observation import _begin_root_turn, _finish_root_turn, _transition
+    from .observation import (
+        _begin_root_turn,
+        _finish_root_turn,
+        _transition,
+        remember_inferred_close,
+    )
 
     if action == "terminal_status_block":
         # The harness still reports the dialog the session lost: re-deliver the
@@ -2544,6 +2647,9 @@ async def apply_watchdog_recovery(
             stalled_seconds=stalled_seconds,
             tail_verdict=tail_verdict,
         )
+        # Kept before the close takes the turn's identity down, so later activity in
+        # the same turn can put it back and count the guess as wrong.
+        remember_inferred_close(session)
         await _finish_root_turn(
             session,
             events,
@@ -7268,9 +7374,9 @@ class SessionManager:
 
         Force-idles only when the transcript tail *proves* the turn ended, or, as a
         last resort, when the transcript gives no proof of an end ("unknown"/"open")
-        yet the PTY has provably sat at its idle prompt for the full stall window.
-        A legitimately long tool call keeps "esc to interrupt" on screen, so the PTY
-        check never cuts it short.
+        yet the PTY shows the idle prompt and nothing has been heard from the session
+        for the full window. A screen its CLI is still repainting shows no such thing,
+        and a transcript that proves the turn open overrules the screen altogether.
         """
         from .observation import (
             INTERRUPT_PTY_SETTLE_SECONDS,
@@ -7461,7 +7567,9 @@ class SessionManager:
         # prompt the user has not answered, the one outcome this design forbids.
         if record.state not in {"working", "awaiting"}:
             return
-        stalled = time.time() - session.last_state_change_ts
+        checked_at = time.time()
+        stalled = checked_at - session.last_state_change_ts
+        silent = session_silence_seconds(session, checked_at)
         pty_explanation = self._pty_tail_explanation(session)
         pty_state = cast(PtyTailState, pty_explanation["outcome"])
         self._note_pty_tail_readings(session, pty_explanation, now=now)
@@ -7471,15 +7579,21 @@ class SessionManager:
         # happen when the true terminal signal is missing entirely — a Stop hook
         # that never fired, a turn interrupted or crashed before its marker landed,
         # an observer stuck on the wrong sibling transcript. In every such case the
-        # CLI sitting at its idle input prompt for the full stall window is
-        # decisive: the PTY belongs to *this* session (never mis-attributed like a
-        # transcript can be), and a live turn always shows "esc to interrupt", so
-        # _pty_appears_idle stays False through any genuine in-flight tool.
+        # CLI sitting at its idle input prompt, with nothing heard from it for the
+        # full window, is decisive: the PTY belongs to *this* session (never
+        # mis-attributed like a transcript can be).
+        #
+        # It is not decisive against a transcript that proves the turn open. Some
+        # CLIs show their idle footer during a turn, and a model that is thinking or
+        # writing a long patch reports nothing on any channel until it is done, so
+        # both halves of the backstop are true of a perfectly healthy turn.
         action = watchdog_decision(
             record.state,
             stalled_seconds=stalled,
+            silent_seconds=silent,
             tail_verdict=verdict,
             pty_state=pty_state,
+            open_turn_proven=open_turn_is_proven(session, verdict),
             awaiting_reason=record.awaiting_reason,
         )
         if action == "none":
@@ -7487,7 +7601,7 @@ class SessionManager:
                 self,
                 session,
                 now=now,
-                stalled_seconds=stalled,
+                silent_seconds=silent,
                 tail_verdict=verdict,
                 pty_explanation=pty_explanation,
             )
@@ -7505,7 +7619,7 @@ class SessionManager:
         session: Session,
         *,
         now: float,
-        stalled_seconds: float,
+        silent_seconds: float,
         tail_verdict: str | None,
         pty_explanation: dict[str, Any],
     ) -> None:
@@ -7523,7 +7637,7 @@ class SessionManager:
         if not blind_repaint_due(
             session.record.state,
             backend=session.record.backend,
-            stalled_seconds=stalled_seconds,
+            silent_seconds=silent_seconds,
             tail_verdict=tail_verdict,
             pty_state=cast(PtyTailState, pty_explanation["outcome"]),
             cli_state_status=pty_explanation.get("cli_state_status"),
@@ -7541,7 +7655,7 @@ class SessionManager:
             SessionManager._run_blind_repaint(
                 self,
                 session,
-                stalled_seconds=stalled_seconds,
+                silent_seconds=silent_seconds,
                 tail_verdict=tail_verdict,
             ),
             name=f"blind-repaint-{session.record.id}",
@@ -7551,7 +7665,7 @@ class SessionManager:
         self,
         session: Session,
         *,
-        stalled_seconds: float,
+        silent_seconds: float,
         tail_verdict: str | None,
     ) -> None:
         """Run one blind-screen pulse and record what it did, in all three places a
@@ -7568,15 +7682,15 @@ class SessionManager:
                 "kind": "screen_repaint_requested",
                 "reason": "screen_blind",
                 "applied": applied,
-                "stalled_seconds": round(stalled_seconds, 3),
+                "silent_seconds": round(silent_seconds, 3),
                 "tail_verdict": tail_verdict,
             }
         )
         log.info(
-            "screen_blind_repaint session=%s applied=%s stalled_s=%.0f tail=%s",
+            "screen_blind_repaint session=%s applied=%s silent_s=%.0f tail=%s",
             session.record.id,
             applied,
-            stalled_seconds,
+            silent_seconds,
             tail_verdict,
         )
         await self.events.emit(
@@ -7891,7 +8005,9 @@ class SessionManager:
         same bytes again on their own schedules. A shallow copy, because callers
         here annotate the result.
         """
-        return dict(session_screen_explanation(session, with_osc=True))
+        return withhold_idle_while_repainting(
+            dict(session_screen_explanation(session, with_osc=True)), session, time.time()
+        )
 
     @staticmethod
     def _note_pty_tail_readings(

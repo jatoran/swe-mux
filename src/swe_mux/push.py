@@ -64,7 +64,7 @@ from pywebpush import WebPushException, webpush
 from .app_page import APP_PATH
 from .background_tasks import background
 from .device_presence import DevicePresenceStore
-from .event_bus import EventBus
+from .event_bus import EventBus, ended_on_screen_reading
 from .models import MuxEvent
 from .settings_store import (
     PROFILES,
@@ -235,6 +235,15 @@ def notification_classification(event: MuxEvent) -> NotificationClassification |
         # the agent is done" true instead of training the user to ignore it.
         category = "complete" if kind == "turn_ended" else "waiting"
         return NotificationClassification(category, None, "suppress", "suppressed", "running_work")
+    if ended_on_screen_reading(event):
+        # The watchdog read an idle screen; the agent reported no end. Saying "done"
+        # would state as fact what may be a misread screen, so this stays quiet. The
+        # idle it caused still raises `waiting`, which is held for the settle window
+        # and cancelled when the agent turns out to be working, so a session that
+        # really has stopped is not silent. Mirrored in sessionSounds.ts.
+        return NotificationClassification(
+            "complete", None, "suppress", "suppressed", "turn_end_unproven"
+        )
     if kind == "turn_ended":
         note = {
             "category": "complete",

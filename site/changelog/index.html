@@ -1117,10 +1117,10 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       <div class="relgroups">
         <div><span class="k">Added</span> <span class="sep">7 entries</span></div>
         <div><span class="k">Changed</span> <span class="sep">3 entries</span></div>
-        <div><span class="k">Fixed</span> <span class="sep">9 entries</span></div>
+        <div><span class="k">Fixed</span> <span class="sep">10 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 19 entries</summary>
+        <summary>all 20 entries</summary>
         <div class="changetype">Added</div>
         <ul class="bullets">
           <li><span><b>Session groups.</b> Sessions in a Project can now be gathered under a named heading in the sidebar that folds to one line. Folded, it still shows how many sessions are running, whether one of them needs you, and whether there is something you have not read. Drag a session onto a group or out of it, or use Session group in its menu; drag a heading to reorder groups, and right-click it, or hold it on a phone, to rename it or break it up. When an agent has two sessions it started still running, they are grouped under its name by themselves, and the agent stays outside the group. An agent can also name a group and move itself or the sessions it started, but never one you placed yourself. Grouping changes only the sidebar, not your tabs, and "Group the sessions an agent starts" in Settings → Prompt queue turns the automatic part off.</span></li>
@@ -1139,6 +1139,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         </ul>
         <div class="changetype">Fixed</div>
         <ul class="bullets">
+          <li><span><b>Codex no longer shows as ready while it is still working.</b> Any Codex turn longer than a minute could flip to ready whenever Codex paused to think or write a long change, and messages waiting in the queue could be sent into the middle of the turn. swe-mux now goes by Codex's own record of when a turn starts and ends. For every agent, when swe-mux can only guess from the screen that a turn is over, it no longer sends waiting messages or announces that the agent has finished.</span></li>
           <li><span><b>A Resume later message is no longer cut off.</b> The message was pasted into the reopened session, and one that landed while the agent was still starting could lose its first words or its line breaks. Claude, Codex and Antigravity now start on the message. It still waits in the Queue tab while auto-delivery is off or paused, and during quiet hours.</span></li>
           <li><span><b>A message queued for an agent that is still starting waits until it is ready.</b> Text sent too early reached the agent damaged, most often in a session that had just been reopened. The Queue tab now says the agent is still starting, and the message goes a few seconds after it is ready. If a message does arrive damaged, the Queue tab says what went missing.</span></li>
           <li><span><b>Clicking or tapping in a Codex message moves the cursor there again.</b> Newer Codex versions draw their input box differently, and swe-mux no longer recognised it. Copy input works in Codex again for the same reason, and a queued message is no longer held back because swe-mux could not see that the box was empty.</span></li>

@@ -827,6 +827,20 @@ class HarnessDescriptor:
     # `None` for every CLI that speaks none, which is also what keeps a program that
     # merely prints the sequence in some other pane from moving that pane's state.
     terminal_status_protocol: Literal["osc7501"] | None = None
+    # Whether this CLI's transcript writes an explicit end record for every root turn,
+    # so a tail that shows a turn begun and not ended proves one is running and no
+    # screen reading may end it (`session.open_turn_is_proven`). Codex: 1,143 of 1,158
+    # archived turns closed with `task_complete` or `turn_aborted`, the rest were the
+    # last turn in their file, and no turn ever began over an open one (measured
+    # 2026-12-18). Leave False unless it was measured for the CLI: claimed wrongly, a
+    # missed end leaves the session `working` until the next prompt.
+    transcript_closes_every_turn: bool = False
+    # Whether this CLI keeps writing to its terminal for as long as a turn runs (a
+    # spinner, or a timer that ticks each second). Such a CLI's idle-looking screen is
+    # an idle screen only once the output stops: Codex shows its "? for shortcuts"
+    # footer during a turn too, and repaints only the cells that change, so the
+    # "esc to interrupt" it drew earlier falls behind that footer in the stream.
+    repaints_while_working: bool = False
     # Whether Ctrl+C discards a draft in this CLI's composer, which the composer
     # estimate (`composer_input.py`) counts as emptying it. True for every CLI
     # measured before agy; agy keeps the draft and only arms "press ctrl+c again to
@@ -1516,6 +1530,8 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         root_completion="task_complete",
         screen="normal",
         publishes_cli_state=False,
+        transcript_closes_every_turn=True,
+        repaints_while_working=True,
         webgl_unsafe=False,
         owns_scroll_viewport=False,
         applies_width_envelope=False,
@@ -2217,6 +2233,20 @@ def publishes_cli_state(name: object) -> bool:
     must agree, and the classifier used to answer it with a hardcoded ``"claude"``.
     """
     return isinstance(name, str) and name in HARNESSES and HARNESSES[name].publishes_cli_state
+
+
+def transcript_closes_every_turn(name: object) -> bool:
+    """Whether an unclosed turn in this CLI's transcript proves a turn is running."""
+    return (
+        isinstance(name, str)
+        and name in HARNESSES
+        and HARNESSES[name].transcript_closes_every_turn
+    )
+
+
+def repaints_while_working(name: object) -> bool:
+    """Whether this CLI writes to its terminal continuously while a turn runs."""
+    return isinstance(name, str) and name in HARNESSES and HARNESSES[name].repaints_while_working
 
 
 def assigns_conversation_id(name: object) -> bool:

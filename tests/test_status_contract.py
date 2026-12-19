@@ -229,6 +229,9 @@ def test_watchdog_decision_pins_thresholds(
         watchdog_decision(
             state,
             stalled_seconds=stalled,
+            # Nothing was heard in all that time either, which is what the backstop
+            # actually waits for; the two clocks are told apart in their own test.
+            silent_seconds=stalled,
             tail_verdict=verdict,
             pty_state=pty_state,
         )
@@ -644,7 +647,7 @@ def test_blind_repaint_is_due_only_where_the_pty_backstop_is_the_last_recovery()
     now = 10_000.0
     due: dict[str, Any] = {
         "backend": "claude",
-        "stalled_seconds": STATE_WATCHDOG_PTY_STUCK_SECONDS,
+        "silent_seconds": STATE_WATCHDOG_PTY_STUCK_SECONDS,
         "tail_verdict": "open",
         "pty_state": "unknown",
         "cli_state_status": "shell",
@@ -667,7 +670,7 @@ def test_blind_repaint_is_due_only_where_the_pty_backstop_is_the_last_recovery()
     for verdict in ("ended", None):
         assert not blind_repaint_due("working", **{**due, "tail_verdict": verdict})
     assert not blind_repaint_due(
-        "working", **{**due, "stalled_seconds": STATE_WATCHDOG_PTY_STUCK_SECONDS - 0.1}
+        "working", **{**due, "silent_seconds": STATE_WATCHDOG_PTY_STUCK_SECONDS - 0.1}
     )
     # A busy CLI vetoes the idle frame a pulse could produce; waiting is a dialog.
     for status in ("busy", "waiting"):

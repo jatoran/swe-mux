@@ -6615,6 +6615,8 @@
   "deliveryReadiness.f6ce899bfc": "上一轮被终止，未正常完成",
   "deliveryReadiness.f8d7c36e0c": "只有已注册且支持提示词投递的智能体工具可接收队列消息；普通 Shell 会执行粘贴的内容。",
   "deliveryReadiness.fd1bc81b47": "此会话已结束",
+  "deliveryReadiness.turnEndUnproven": "屏幕看起来已完成，但智能体尚未报告本轮结束",
+  "deliveryReadiness.turnEndUnprovenClears": "智能体报告一轮结束后会自动解除。如果您确认它已完成，仍可直接发送。",
   "desktopShell.41d7021edc": "桌面应用仍在启动 WebView2 宿主，请稍后重试。",
   "desktopShell.7da24730ef": "桌面应用已向 {value1} 授予麦克风权限，因此这不是应用拒绝授权。",
   "desktopShell.ab8a359677": "桌面应用已准备向 {value1} 授予麦克风权限，但 WebView2 从未发起请求，因此拒绝来自应用之外。请检查 Windows 中桌面应用的麦克风隐私设置。",

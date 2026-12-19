@@ -31,6 +31,20 @@ _TURN_BOUNDARY_EVENTS = frozenset({"turn_started", "turn_ended"})
 #: How many recent folds the diagnostics keep.
 RECENT_COALESCED_LIMIT = 50
 
+#: The state watchdog's source tag for a conclusion it read off the screen.
+SCREEN_READING_SOURCE = "watchdog-pty"
+
+
+def ended_on_screen_reading(event: MuxEvent) -> bool:
+    """Whether this turn end is the watchdog's reading of a screen and nothing more.
+
+    The agent never reported it, so the turn may still be running. Anything that acts
+    on a finished turn - a delivery, an alert that says so, reading the reply aloud -
+    asks this first. An end the watchdog read out of the transcript (source
+    ``watchdog``) is not one of these: the agent wrote that record itself.
+    """
+    return event.type == "turn_ended" and event.source == SCREEN_READING_SOURCE
+
 
 class EventBus:
     def __init__(
@@ -217,6 +231,9 @@ class EventBus:
           21 ms later shared a key, and the second close was folded into the first
           (agy, measured 2026-12-06): delivery readiness was left `working` on an
           idle session and its queued message never delivered.
+        - Whether the end was read off the screen, because the agent's own report of
+          the same end is the fact consumers wait for after a guessed one
+          (`ended_on_screen_reading`), and it can follow within the window.
         """
         payload = event.payload
         return (
@@ -228,6 +245,7 @@ class EventBus:
             payload.get("scope", "root"),
             payload.get("turn_id"),
             payload.get("turn_epoch"),
+            ended_on_screen_reading(event),
         )
 
     def _record_coalesced(self, event: MuxEvent, kept: MuxEvent) -> None:

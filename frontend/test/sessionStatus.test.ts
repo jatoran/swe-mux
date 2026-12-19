@@ -100,6 +100,15 @@ test('the ready sound is suppressed while the agent still has work running', () 
   assert.equal(ready({ standing: ['loop', 'cron'] })?.event, 'waiting')
 })
 
+test('a turn end the daemon only read off the screen does not chime as complete', () => {
+  // Mirrors `ended_on_screen_reading` in push.py: the agent reported no end, so it may
+  // still be working. An end it did report chimes, whichever source read it.
+  const ended = (source: string) =>
+    classifySoundEvent({ type: 'turn_ended', source, session_id: 's1', payload: { scope: 'root' } } as never)
+  assert.equal(ended('watchdog-pty'), null)
+  for (const source of ['hook', 'transcript', 'watchdog']) assert.equal(ended(source)?.event, 'complete')
+})
+
 test('a session settling after startup does not fire the ready sound', () => {
   // Startup idle is inferred from PTY quiet ~1s after spawn and is not even
   // input-ready; nothing about it means the agent wants the human.

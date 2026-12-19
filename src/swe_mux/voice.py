@@ -38,7 +38,7 @@ from . import av_stub, budget
 from .background_tasks import background
 from .config import Config
 from .edge_tts_provider import EdgeTtsError, EdgeTtsProvider
-from .event_bus import EventBus
+from .event_bus import EventBus, ended_on_screen_reading
 from .executor_accounting import AccountedThreadPoolExecutor
 from .harness import has_observable_transcript
 from .install_location import extra_install_command
@@ -1830,6 +1830,10 @@ class VoiceService:
                 self._locks.pop(event.session_id, None)
             return
         if event.type != "turn_ended" or not self.config.tts_enabled:
+            return
+        if ended_on_screen_reading(event):
+            # The turn may still be running, so its last message may be a progress note
+            # rather than the reply. The agent's own end of turn brings another event.
             return
         session_id = event.session_id
         if not session_id:

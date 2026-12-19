@@ -111,6 +111,9 @@ and quiet hours are re-checked when the deferral fires, since it can cross into 
 Categories that go stale while held (`complete`, `failure`, `reset`) are dropped, not deferred.
 `session_exited` and `session_crashed` also cancel every pending settle and deferral for that session before any terminal failure alert is considered.
 
+`complete` is suppressed (`turn_end_unproven`) for a turn end the status watchdog only read off the screen, in push and in the browser's sound alike: the agent reported no end and may still be working.
+The idle that came with it still raises `waiting`, whose settle window is what tells a stopped agent from a misread screen, and the agent's own report of the end raises `complete` as usual.
+
 ## Push scope
 
 The per-profile settings decide *how* a device is alerted.

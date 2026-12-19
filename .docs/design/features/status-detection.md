@@ -840,16 +840,43 @@ The durable timeline records the raw result as `pty_tail_screen`, the effective 
   first, because it is the only rule that reads an `idle` session, and deliberately
   not stall-gated (see above).
 - Tail `unknown`/`open` (schema drift, missing marker, observer on a sibling transcript)
-  → only after `STATE_WATCHDOG_PTY_STUCK_SECONDS` (60s) **and** the screen's live frame is
-  the idle prompt → force idle (`watchdog-pty`). A session parked at a real dialog reads
-  `approval`, so the backstop can never force-idle it and hide the prompt.
+  → only after `STATE_WATCHDOG_PTY_STUCK_SECONDS` (60s) **of silence** and with the screen's
+  live frame at the idle prompt → force idle (`watchdog-pty`). A session parked at a real
+  dialog reads `approval`, so the backstop can never force-idle it and hide the prompt.
+  Silence is `session_silence_seconds`: time since the newest accepted transition (same-state
+  ones included), root-turn hook, or transcript growth. It is never time in state, which
+  every turn longer than a minute has plenty of.
+- **A transcript that proves the turn open outranks the screen.** For a harness that declares
+  `transcript_closes_every_turn` (Codex), an `open` tail means a turn began and no end was
+  written, so `force_idle_pty` is refused for as long as that lasts (`open_turn_is_proven`).
+  The proof requires the file to be this pane's: a provisional transcript, or one already
+  judged stale, leaves the backstop in place.
+  The accepted cost is the opposite error: a CLI that stopped without writing its end record
+  would read `working` until it is interrupted or prompted again.
+  Measured 2026-12-18 over 1,158 Codex turns, that did not happen to a live session: 1,143
+  closed explicitly, the other 15 were the last turn in their file, and no turn ever began
+  over an open one.
+- **An idle-looking screen that is still being repainted decides nothing.** For a harness that
+  declares `repaints_while_working` (Codex), `withhold_idle_while_repainting` turns the
+  watchdog's `idle` reading into `uninformative` (`outcome_source: output_repainting`) until
+  the pane has been quiet for `STATE_WATCHDOG_REPAINT_QUIET_SECONDS` (5s).
+  A working Codex pane was never quiet for more than 0.2 s, and an idle one is typically
+  quiet for half a minute (measured 2026-12-18).
+  It is `uninformative` and not `working` because typing into an idle composer also produces
+  output, and a `working` reading may open an unwitnessed turn.
+  Only the watchdog reads the screen this way. Delivery readiness rests on the turn boundary,
+  and the queue's submit check reads the echo of its own paste.
 - A **missing or unreadable transcript** reaches that same backstop with verdict `unknown`
   rather than returning early. Returning made the recovery the design promises for exactly
   that case unreachable — and it is the case with no other recovery path.
 - Stall duration, screen verdict, and current state are **re-derived after** the threaded
   tail read. They were captured before it, so an approval raised inside that window used to
   be judged against pre-approval evidence and instantly resumed to `working`.
-- "esc to interrupt" on screen always reads busy: a genuine long tool is never cut short.
+- "esc to interrupt" as the newest marker on screen always reads busy. It is not always the
+  newest one: Codex 0.177+ draws its "? for shortcuts" footer during a turn as well and
+  repaints only the cells that change, so the footer often follows the marker in the stream.
+  A working Codex pane read `idle` 71% of the time on 2026-12-18, which is why its screen
+  alone may not end a turn.
 - **A harness-reported block**: `idle` while a `terminal_status_protocol` harness's latest
   report blocks on a permission dialog for `STATE_WATCHDOG_TERMINAL_BLOCK_SECONDS` (10 s) →
   re-deliver that report's `approval_needed` through the hook path, once per block
@@ -887,7 +914,7 @@ unwitnessed session is exempt by construction (its state *came* from the screen)
 **Blind-screen repaint.**
 A blind screen is often an incomplete one rather than one the classifier cannot read.
 An alternate-screen CLI's write log restates its input box and footer only when they change (`replay_needs_repaint`), so a quiet session's 32 KiB tail can hold no idle marker at all, and the PTY backstop can never fire.
-The same pass therefore asks the CLI to restate its screen when `blind_repaint_due` holds: `working` past `STATE_WATCHDOG_PTY_STUCK_SECONDS`, a tail verdict of `unknown` or `open`, a screen reading `unknown`, a CLI state that is neither `busy` nor `waiting`, and an alternate-screen harness.
+The same pass therefore asks the CLI to restate its screen when `blind_repaint_due` holds: `working` with nothing heard for `STATE_WATCHDOG_PTY_STUCK_SECONDS`, a tail verdict of `unknown` or `open`, a screen reading `unknown`, a CLI state that is neither `busy` nor `waiting`, and an alternate-screen harness.
 The request is the one-column width pulse a viewer's attach already sends (`repaint_current_geometry`), so the backstop reads the restated frame on the next pass.
 It is started as a task and never awaited, so a gateway round trip cannot delay the rest of the pass.
 Every exclusion is deliberate:
@@ -898,10 +925,36 @@ Every exclusion is deliberate:
 - a normal-screen harness keeps a transcript rather than a frame stream, and its pulse can cost a whole transcript re-render.
 
 The pulse also repaints any attached viewer, so it is rate-limited to once per `STATE_WATCHDOG_BLIND_REPAINT_INTERVAL_SECONDS` (600 s) per session.
-Each one counts `screen_blind_repaints`, which the fleet status-health sums into `consolidation_counters`, and ledgers `screen_repaint_requested` with whether the pulse was applied, the stall, and the tail verdict.
+Each one counts `screen_blind_repaints`, which the fleet status-health sums into `consolidation_counters`, and ledgers `screen_repaint_requested` with whether the pulse was applied, the silence, and the tail verdict.
 It also emits `terminal_repaint_requested` (`reason: "screen_blind"`) and logs `screen_blind_repaint` to `daemon.log`.
 A steady count means some CLI state routinely leaves no marker on screen, which is drift worth a fixture.
 The replay harness mirrors the decision and records it as `repaint_requests`; replay has no PTY, so a test supplies the restated frame as its next `pty_tail` step.
+
+### A turn end read off the screen is a guess
+
+`force_idle_pty` is the one recovery with no report from the agent behind it, so nothing may
+treat it as the agent saying it finished (`ended_on_screen_reading`, source `watchdog-pty`):
+
+- Delivery readiness answers `unknown` with `turn_end_unproven` until the agent reports the
+  end, or the CLI's own published state says `idle` (`delivery-readiness.md`).
+- The completion alert, its sound and automatic read-aloud stay quiet (`notifications.md`,
+  `voice.md`). The `waiting` alert still follows the idle, after its settle window.
+- **Work in the same turn takes it back.** The closed turn's start and id are kept
+  (`remember_inferred_close`), so the next tool call, tool result or reasoning record reopens
+  the same turn with its original age, and the partial duration is removed from `worked_ms`.
+  This counts `inferred_idle_contradicted`, ledgers it with `idle_seconds`, and logs a
+  warning. A prompt or a native turn start is a new turn and says nothing about the guess.
+- **The agent's own end is announced even though the row is already idle**
+  (`inferred_idle_confirmed` in the ledger). `turn_ended` is emitted again with the proven
+  source, because delivery is waiting for exactly that event. The event bus keeps the two
+  apart inside its two-second merge window (`EventBus._semantic_key`).
+
+Measured over the 30 days to 2026-12-18, before these rules: the recovery fired 1,342 times on
+Codex, and all 1,239 that could be checked against the rollout were wrong.
+Each emitted a false `turn_ended`, and 21 queued messages were delivered into running turns.
+The inferred-terminal alarm was raised throughout (49 of 98 terminals on the last day) and is
+shown only by `swemux doctor`.
+Pinned by `tests/test_inferred_turn_end.py` and the `codex-open-turn-idle-footer` fixture.
 
 ## Foreign conversations on the hook channel
 
@@ -961,7 +1014,9 @@ since *any* evidence landed.
 - `GET /api/diagnostics/status-health` — fleet aggregate with explicit bounds and an
   `alarm` flag: inferred share of turn terminals above
   `STATUS_HEALTH_MAX_INFERRED_TERMINAL_RATIO` (5%, once ≥20 terminals), any contract
-  violation, any session claiming to be active with **no evidence of any kind** for
+  violation, `STATUS_HEALTH_CONTRADICTED_IDLE_ALARM` (3) or more screen-read turn ends that
+  the same turn then contradicted (`inferred_idle_contradicted`, which is marker drift),
+  any session claiming to be active with **no evidence of any kind** for
   `STATUS_HEALTH_STUCK_ACTIVE_SECONDS` (900s), or any `identity_collisions[]` entry —
   live agent sessions sharing one `(backend, native_session_id)` or one transcript path,
   the cross-attribution signature that shows up to the user as sessions with linked
@@ -1185,12 +1240,16 @@ consumer looking as solid as a hook-proven turn end.
   `session_is_unwitnessed`, `session_status_health`, `fleet_status_health`,
   standing-activity set management, `startup_dialog_observation`,
   `note_classifier_blindness`, `blind_repaint_due`, `_request_blind_repaint`,
+  `session_silence_seconds`, `open_turn_is_proven`, `withhold_idle_while_repainting`,
   `_relocated_transcript_candidate`,
   `note_hook_transcript_path`, `_staged_transcript_relocation`,
   `_relocated_conversation_transcript`, `note_hook_cwd`, `_note_transcript_staleness`
 - `src/swe_mux/observation.py` — evidence extraction, `tail_turn_state`, hook/transcript
   handlers, `closed_by_transcript` latch, trailing-completion guard, standing-activity
-  extractors, `_is_claude_compact_summary`
+  extractors, `_is_claude_compact_summary`, `remember_inferred_close`,
+  `_resolve_inferred_close`
+- `src/swe_mux/event_bus.py` — `ended_on_screen_reading`, and the merge key that keeps a
+  guessed end apart from a reported one
 - `src/swe_mux/cli_state.py` — the `cli-state` corroboration poller, and the conversation
   ownership oracle (`ConversationHolder`, `conversation_holders`) that resume preflights read
 - `src/swe_mux/status_timeline.py` — `LedgerRing`, `note_layer_reading`, and the durable

@@ -12328,101 +12328,113 @@
       "line": 115
     }
   ],
-  "deliveryReadiness.418c04500d": [
+  "deliveryReadiness.turnEndUnproven": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 118
     }
   ],
-  "deliveryReadiness.0a95ae8726": [
+  "deliveryReadiness.turnEndUnprovenClears": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 119
     }
   ],
-  "deliveryReadiness.a70cc872f2": [
+  "deliveryReadiness.418c04500d": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 122
     }
   ],
-  "deliveryReadiness.dd11308fd3": [
+  "deliveryReadiness.0a95ae8726": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 123
     }
   ],
-  "deliveryReadiness.4241cbb709": [
+  "deliveryReadiness.a70cc872f2": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 126
     }
   ],
-  "deliveryReadiness.9b76dc90a2": [
+  "deliveryReadiness.dd11308fd3": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 127
     }
   ],
-  "deliveryReadiness.7c1fc3da1b": [
+  "deliveryReadiness.4241cbb709": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 130
     }
   ],
-  "deliveryReadiness.f5bd9dc8b7": [
+  "deliveryReadiness.9b76dc90a2": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 131
     }
   ],
-  "deliveryReadiness.d42d99fd68": [
+  "deliveryReadiness.7c1fc3da1b": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 134
     }
   ],
-  "deliveryReadiness.43e8ac298b": [
+  "deliveryReadiness.f5bd9dc8b7": [
     {
       "file": "src/deliveryReadiness.ts",
       "line": 135
     }
   ],
+  "deliveryReadiness.d42d99fd68": [
+    {
+      "file": "src/deliveryReadiness.ts",
+      "line": 138
+    }
+  ],
+  "deliveryReadiness.43e8ac298b": [
+    {
+      "file": "src/deliveryReadiness.ts",
+      "line": 139
+    }
+  ],
   "deliveryReadiness.d0ec4ac094": [
     {
       "file": "src/deliveryReadiness.ts",
-      "line": 137
+      "line": 141
     }
   ],
   "deliveryReadiness.deliverable": [
     {
       "file": "src/deliveryReadiness.ts",
-      "line": 205
+      "line": 209
     }
   ],
   "deliveryReadiness.38e847b485": [
     {
       "file": "src/deliveryReadiness.ts",
-      "line": 205
+      "line": 209
     }
   ],
   "deliveryReadiness.766f768353": [
     {
       "file": "src/deliveryReadiness.ts",
-      "line": 205
+      "line": 209
     }
   ],
   "deliveryReadiness.54cc4999d6": [
     {
       "file": "src/deliveryReadiness.ts",
-      "line": 228,
+      "line": 232,
       "values": "{ value1: Math.round(age) }"
     }
   ],
   "deliveryReadiness.1de67215cf": [
     {
       "file": "src/deliveryReadiness.ts",
-      "line": 228,
+      "line": 232,
       "values": "{ value1: Math.round(age / 60) }"
     }
   ],
@@ -37817,25 +37829,25 @@
   "sessionSounds.ef13b3573a": [
     {
       "file": "src/sessionSounds.ts",
-      "line": 101
+      "line": 104
     }
   ],
   "sessionSounds.f4ce9ae4c6": [
     {
       "file": "src/sessionSounds.ts",
-      "line": 106
+      "line": 109
     }
   ],
   "sessionSounds.99b812730d": [
     {
       "file": "src/sessionSounds.ts",
-      "line": 131
+      "line": 134
     }
   ],
   "sessionSounds.d25a2e4b6b": [
     {
       "file": "src/sessionSounds.ts",
-      "line": 132
+      "line": 135
     }
   ],
   "sessionStatus.a8ab102f93": [

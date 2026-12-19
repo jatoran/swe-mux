@@ -2466,10 +2466,11 @@ GET /api/diagnostics/doctor
 `status-health` reports the fleet's transition ledger: proven/inferred counts, bounds, alarm.
 It aggregates the detection-hierarchy counters (`consolidation_counters`:
 `screen_classifier_blind`, `screen_blind_repaints`, `cli_state_disagrees`,
-`nested_children_observed`, `standing_activity_expired`) and lists
-`classifier_blind_sessions[]`; two or more blind
-sessions raise the alarm with reason `screen_classifier_blind`
-(`features/status-detection.md`).
+`nested_children_observed`, `standing_activity_expired`, `inferred_idle_contradicted`) and
+lists `classifier_blind_sessions[]`; two or more blind
+sessions raise the alarm with reason `screen_classifier_blind`, and three or more turn ends
+read off a screen and then contradicted by the same turn raise it with reason
+`inferred_idle_contradicted` (`features/status-detection.md`).
 It also reports `identity_collisions[]` — live agent sessions sharing one
 `(backend, native_session_id)` or one transcript path (`{kind, backend, value, sessions}`)
 — and any entry raises the alarm with reason `identity_collision`: two sessions on one

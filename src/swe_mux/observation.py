@@ -219,6 +219,9 @@ CODEX_RESUME_PAYLOADS = frozenset(
     }
 )
 
+#: The records above that are work inside a turn rather than the start of one.
+CODEX_IN_TURN_PAYLOADS = CODEX_RESUME_PAYLOADS - {"task_started", "user_message"}
+
 # Re-exported for callers that imported it from here; `claude_models` owns it.
 from .claude_models import CLAUDE_CONTEXT_WINDOWS, claude_context_window  # noqa: E402,F401
 
@@ -2007,6 +2010,81 @@ async def _supersede_active_root_turn(
     )
 
 
+def remember_inferred_close(session: Session) -> None:
+    """Keep a running turn's identity across a close that only the screen suggested.
+
+    Called just before the watchdog ends a turn on a screen reading. If that reading
+    was wrong the turn goes on, and the next thing it reports (`_resolve_inferred_close`)
+    needs the start time and id the close is about to take down, or the row would age
+    the turn from the mistake instead of from when the work began.
+    """
+    state = _observation_state(session)
+    state["inferred_close"] = {
+        "ts": _session_now(session),
+        "turn_started_at": state.get("turn_started_at"),
+        "turn_id": _turn_id(state.get("active_turn_id")),
+        "turn_epoch": session.record.turn_epoch,
+        "worked_ms": session.record.worked_ms,
+    }
+
+
+def _resolve_inferred_close(
+    session: Session,
+    state: dict[str, Any],
+    *,
+    source: str,
+    evidence: str | None,
+    contradicted: bool,
+    retimed: bool,
+) -> dict[str, Any]:
+    """Settle a turn end the watchdog had only read off the screen.
+
+    ``contradicted`` when the turn went on to do more work, so the reading was wrong;
+    otherwise the agent has now reported that end itself. A contradiction is counted as
+    well as ledgered and logged: a screen that reads a working CLI as idle is marker
+    drift, and the count is what raises the status-health alarm
+    (`STATUS_HEALTH_CONTRADICTED_IDLE_ALARM`).
+
+    ``retimed`` when the turn's duration is about to be measured again from its start,
+    which takes back the part the screen-read close had already added to the total.
+    Returns the closed turn's identity.
+    """
+    closed: dict[str, Any] = state.pop("inferred_close")
+    worked_ms = closed.get("worked_ms")
+    if retimed and isinstance(worked_ms, int | float):
+        session.record.worked_ms = float(worked_ms)
+    now = _session_now(session)
+    idle_seconds = round(max(0.0, now - float(closed.get("ts") or now)), 3)
+    kind = "inferred_idle_contradicted" if contradicted else "inferred_idle_confirmed"
+    counters = getattr(session, "status_health_counters", None)
+    if contradicted and isinstance(counters, dict):
+        counters[kind] = counters.get(kind, 0) + 1
+    ledger = getattr(session, "state_transitions", None)
+    if ledger is not None:
+        ledger.append(
+            {
+                "ts": now,
+                "kind": kind,
+                "source": source,
+                "evidence": evidence,
+                "idle_seconds": idle_seconds,
+                "turn_id": closed.get("turn_id"),
+                "turn_epoch": closed.get("turn_epoch"),
+            }
+        )
+    log.log(
+        logging.WARNING if contradicted else logging.INFO,
+        "%s session=%s backend=%s source=%s evidence=%s idle_s=%.1f",
+        kind,
+        session.record.id,
+        session.record.backend,
+        source,
+        evidence,
+        idle_seconds,
+    )
+    return closed
+
+
 async def _begin_root_turn(
     session: Session,
     events: EventBus,
@@ -2016,9 +2094,13 @@ async def _begin_root_turn(
     started_at: float | None = None,
     turn_id: object = None,
     logical_root: bool = False,
+    starts_turn: bool = False,
     prompt: str | None = None,
 ) -> None:
     """Open a root turn, or join the one already open.
+
+    `starts_turn` marks evidence that names a turn's beginning (a prompt is one
+    already, through `logical_root`) rather than work inside a turn.
 
     `started_at` re-adopts a turn that history already dated — catch-up finding
     the transcript's last turn still open. Without it the adoption restamps the
@@ -2098,6 +2180,25 @@ async def _begin_root_turn(
         # A new root turn lets the best currently available tier take ownership
         # when a hook or transcript source has gone missing.
         session.state_source_priority = -1
+    # Work reported by a turn the watchdog had ended from the screen: the same turn, so
+    # it keeps its start and its id. A prompt or a native turn start is a new turn
+    # instead, and says nothing about whether that close was right.
+    if state.get("inferred_close") and not getattr(session, "observation_replay", False):
+        if logical_root or starts_turn or incoming_turn_id is not None:
+            state.pop("inferred_close", None)
+        else:
+            resumed = _resolve_inferred_close(
+                session,
+                state,
+                source=source,
+                evidence=evidence,
+                contradicted=True,
+                retimed=True,
+            )
+            incoming_turn_id = _turn_id(resumed.get("turn_id"))
+            previous_start = resumed.get("turn_started_at")
+            if isinstance(previous_start, int | float) and started_at is None:
+                started_at = float(previous_start)
     await _transition(session, events, "working", source=source, evidence=evidence)
     _clear_interrupt_intent(session, reason="new_root_turn")
     state["root_turn_active"] = True
@@ -2355,6 +2456,41 @@ async def _finish_root_turn(
         # hook cannot reopen "working" afterward (set before the early-return so a
         # trailing turn_duration after a hook Stop still arms the latch).
         state["closed_by_transcript"] = True
+    late_end = False
+    standing_close = state.get("inferred_close")
+    if (
+        isinstance(standing_close, dict)
+        and not state["root_turn_active"]
+        # A completed turn only. A forced close is a conversation being cleared, rolled
+        # back or shut down, and an abort leaves nothing to deliver or announce.
+        and outcome == "completed"
+        and not force
+        and transition_proof(source, inferred) == "proven"
+        and (
+            terminal_turn_id is None
+            or standing_close.get("turn_id") is None
+            or standing_close["turn_id"] == terminal_turn_id
+        )
+    ):
+        # The turn's own end, arriving after the watchdog had already ended it from the
+        # screen. Without reopening the bookkeeping this would return just below, and
+        # nothing would ever announce the real end: delivery waits for a proven
+        # boundary, and the completion alert is withheld from an inferred one.
+        #
+        # The turn is measured again only from a duration the agent reports. Timed from
+        # here it would include however long the report took to arrive.
+        closed = _resolve_inferred_close(
+            session,
+            state,
+            source=source,
+            evidence=evidence,
+            contradicted=False,
+            retimed=bool(payload.get("duration_ms")),
+        )
+        state["root_turn_active"] = True
+        state["root_completion_seen"] = False
+        active_turn_id = _turn_id(closed.get("turn_id")) or terminal_turn_id
+        late_end = force = True
     if not state["root_turn_active"] and state.get("root_completion_seen"):
         return
     # A provider-native completion belongs to the active root turn and is a
@@ -2420,7 +2556,11 @@ async def _finish_root_turn(
             inferred=inferred,
             idle_reason=idle_reason,
         )
-        if not _turn_close_landed(session, accepted):
+        # A late end finds the row already idle, which the arbiter reports as no change
+        # rather than as a close; forced, so nothing else could have refused it.
+        if not _turn_close_landed(session, accepted) and not (
+            late_end and session.record.state == "idle"
+        ):
             _restore_refused_turn(session, state, was_active, was_completion_seen, active_turn_id)
             return
         _record_turn_duration(session, state, payload)
@@ -4667,6 +4807,7 @@ async def apply_hook_observation(
             evidence=f"hook:{event_type}",
             turn_id=payload.get("turn_id"),
             logical_root=event_type == "UserPromptSubmit",
+            starts_turn=True,
             prompt=(str(payload.get("prompt") or "") if event_type == "UserPromptSubmit" else None),
         )
     elif event_type == "PreToolUse":
@@ -5477,6 +5618,12 @@ async def _codex(session: Session, event: dict[str, Any], events: EventBus) -> N
     if payload_type in CODEX_RESUME_PAYLOADS:
         # Tooling or the model is running again, so any approval was answered.
         await _resume_from_awaiting(session, events, event, evidence=str(payload_type))
+        if payload_type in CODEX_IN_TURN_PAYLOADS and state.get("inferred_close"):
+            # Any sign of work undoes a close the screen only suggested. Without this
+            # only the next tool call would, and a turn that ends in prose has none.
+            await _begin_root_turn(
+                session, events, source="transcript", evidence=str(payload_type)
+            )
     if payload_type == "user_message":
         prompt = str(payload.get("message") or "")
         _remember_user_prompt(session, {"prompt": prompt})
@@ -5503,6 +5650,7 @@ async def _codex(session: Session, event: dict[str, Any], events: EventBus) -> N
             source="transcript",
             evidence=str(payload_type),
             turn_id=payload.get("turn_id"),
+            starts_turn=True,
         )
     elif payload_type == "task_complete":
         await _finish_root_turn(

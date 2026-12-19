@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 from swe_mux.composer_input import ComposerScreenReading, ComposerState, PendingSubmit
 from swe_mux.delivery_readiness import DeliveryReadinessTracker
@@ -35,6 +35,7 @@ from swe_mux.screen_mode import BracketedPasteParser, ScreenModeParser
 from swe_mux.session import (
     STATE_CHANGE_LOG_LIMIT,
     STATE_TRANSITION_LOG_LIMIT,
+    PtyTailState,
     SessionManager,
     apply_state_transition,
     apply_terminal_status,
@@ -42,15 +43,18 @@ from swe_mux.session import (
     blind_repaint_due,
     expire_standing_activity,
     note_classifier_blindness,
-    pty_tail_state,
+    open_turn_is_proven,
+    pty_tail_explain,
     session_cli_state_status,
     session_is_unwitnessed,
+    session_silence_seconds,
     session_status_health,
     session_terminal_status_summary,
     startup_dialog_observation,
     terminal_block_observation,
     terminal_exit_outcome,
     watchdog_decision,
+    withhold_idle_while_repainting,
 )
 
 
@@ -150,6 +154,9 @@ class ReplaySession:
             transcript_native_id=lambda path: Path(path).stem,
         )
         self.state_source_priority = -1
+        # No output yet. Fixtures move it with `pty_tail` and `pty_output` steps, on the
+        # virtual clock; the record's own default is the wall clock of the test run.
+        self.record.last_activity_ts = 0.0
         # Which evidence channels this session has ever had. `session_is_unwitnessed`
         # reads both, and the unwitnessed watchdog pair is licensed by their absence,
         # so the harness has to track them the way a live Session does rather than
@@ -453,6 +460,11 @@ class DetectionReplay:
         elif kind == "pty_tail":
             self.pty_tail = str(step.get("data") or "")
             self.session.scrollback.data = self.pty_tail.encode("utf-8")
+            self.session.record.last_activity_ts = self.clock.wall()
+        elif kind == "pty_output":
+            # A repaint that leaves the classifiable text as it was: the spinner dots
+            # and timer digits a working CLI keeps writing.
+            self.session.record.last_activity_ts = self.clock.wall()
         elif kind == "osc":
             # Raw child output carrying in-band status reports, applied through the
             # same function the live output loop calls (`SessionManager._fanout`).
@@ -649,11 +661,19 @@ class DetectionReplay:
         # any other watchdog rule and owes nothing to turn state.
         expire_standing_activity(session, now=now)
         stalled = max(0.0, self.clock.monotonic() - session.last_state_change_monotonic)
-        pty_state = pty_tail_state(
-            self.pty_tail,
-            backend=session.record.backend,
-            cli_state_status=session_cli_state_status(session),
-            osc_status=session_terminal_status_summary(session),
+        silent = session_silence_seconds(session, now)
+        pty_state = cast(
+            PtyTailState,
+            withhold_idle_while_repainting(
+                pty_tail_explain(
+                    self.pty_tail,
+                    backend=session.record.backend,
+                    cli_state_status=session_cli_state_status(session),
+                    osc_status=session_terminal_status_summary(session),
+                ),
+                session,
+                now,
+            )["outcome"],
         )
         interrupt_requested_at = session.record.interrupt_pending_at
         if interrupt_requested_at is not None:
@@ -721,8 +741,10 @@ class DetectionReplay:
             action = watchdog_decision(
                 session.record.state,
                 stalled_seconds=stalled,
+                silent_seconds=silent,
                 tail_verdict=verdict,
                 pty_state=pty_state,
+                open_turn_proven=open_turn_is_proven(session, verdict),
                 awaiting_reason=session.record.awaiting_reason,
                 unwitnessed=unwitnessed,
                 unwitnessed_turn_armed=bool(
@@ -737,7 +759,7 @@ class DetectionReplay:
             if blind_repaint_due(
                 session.record.state,
                 backend=session.record.backend,
-                stalled_seconds=stalled,
+                silent_seconds=silent,
                 tail_verdict=verdict,
                 pty_state=pty_state,
                 cli_state_status=session_cli_state_status(session),

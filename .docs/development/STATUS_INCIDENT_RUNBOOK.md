@@ -68,14 +68,16 @@ kinds and what each means:
 | `kind` | Meaning |
 | --- | --- |
 | `transition` | An applied state transition: `previous` → `state`, with `source` (`hook`/`transcript`/`pty`/`watchdog`/`watchdog-pty`/`daemon`/`process`), `priority`, `evidence`, `proof` (`proven`/`inferred`), `allowed_source` (false = contract violation), `seconds_in_previous`. Same-state entries are detail churn (`working · Read` → `working · Bash`) — evidence the session was being observed. |
-| `layer_reading` | A detection-ladder layer's reading **changed**: `layer` (`pty_tail`/`cli_state`/`hook_recency`), `reading`, `previous`. The layer's reading at any instant is the last entry at or before it. `pty_tail`: `working`/`approval`/`idle`/`unknown` (the screen classifier's verdict). `cli_state`: `busy`/`idle`/`waiting`/`shell`/`absent` (Claude's own side-state file; `waiting` is a permission dialog, `shell` is idle at the prompt with a background shell still running). `hook_recency`: `fresh`/`stale` (90 s threshold on turn-affecting hooks)/`never`. |
+| `layer_reading` | A detection-ladder layer's reading **changed**: `layer` (`pty_tail`/`cli_state`/`hook_recency`), `reading`, `previous`. The layer's reading at any instant is the last entry at or before it. `pty_tail`: `working`/`approval`/`idle`/`unknown` (the screen classifier's verdict). A `pty_tail` of `uninformative` with `pty_tail_arbitration: output_repainting` is an idle-looking screen on a Codex pane that is still moving; `pty_tail_screen` keeps the raw reading. `cli_state`: `busy`/`idle`/`waiting`/`shell`/`absent` (Claude's own side-state file; `waiting` is a permission dialog, `shell` is idle at the prompt with a background shell still running). `hook_recency`: `fresh`/`stale` (90 s threshold on turn-affecting hooks)/`never`. |
 | `watchdog_recovery` | The quiescence watchdog resolved something: `action` (e.g. `pty_idle_prompt`, `transcript_tail_terminal`, `pty_working_after_awaiting`, `startup_dialog_block`), `stalled_seconds`, `tail_verdict`. Recoveries are inferred — a healthy session has few. |
 | `standing_activity` | Annotation lifecycle: `action` (`added`/`updated`/`removed`/`expired`) for `loop`/`cron`/`background_tasks`/`subagents`. An `expired` without a positive clear is a small drift signal. |
 | `cli_state` | The corroboration layer counted something: `action: status_disagrees` (CLI `busy` vs mux `idle`, or CLI `idle`/`shell` vs mux `working`, both settled ≥10 s) or `action: nested_child_observed` (a child CLI deterministically observed in this session's cwd). |
 | `transition_refused` | The terminal latch refused a resurrection: a late hook tried to move an `exited`/`crashed` session. |
 | `reopen_blocked` | The `closed_by_transcript` latch refused a late unordered begin that would have reopened `working` on a finished turn. |
 | `screen_classifier_blind` | A witnessed `working` session's screen read `unknown` continuously for 120 s — the classifier cannot see this CLI generation (marker drift). |
-| `screen_repaint_requested` | The watchdog pulsed a blind session's width so its CLI would restate a screen whose footer the differential stream had dropped (`reason: screen_blind`, `applied`, `stalled_seconds`, `tail_verdict`). A recovery with `pty_idle_prompt` on the next pass means the restated frame was the missing evidence; another pulse ten minutes later on the same session means it was not. |
+| `screen_repaint_requested` | The watchdog pulsed a blind session's width so its CLI would restate a screen whose footer the differential stream had dropped (`reason: screen_blind`, `applied`, `silent_seconds`, `tail_verdict`). A recovery with `pty_idle_prompt` on the next pass means the restated frame was the missing evidence; another pulse ten minutes later on the same session means it was not. |
+| `inferred_idle_contradicted` | The watchdog ended a turn from the screen and the same turn then did more work (`evidence`), so the reading was wrong for `idle_seconds`. The turn was reopened with its original start. Several of these on one harness is marker drift: compare `pty_explain` with what the pane really shows. |
+| `inferred_idle_confirmed` | The agent reported the end of a turn the watchdog had already ended from the screen. Not a fault; the proven `turn_ended` follows it. |
 | `foreign_conversation_hook_ignored` | A nested child CLI's hook was dropped before it could move state (`native_session_id` names the child). A thread this session's *own* agent spawned is not counted here. |
 | `foreign_thread_turn_end_ignored` | A turn end belonging to another thread was dropped before it could close the root turn or bind identity: `reason` is `child_thread` (a subagent this session spawned) or `contradicts_witnessed_root` (it names a conversation no root hook has). A run of these against a pane that displays idle while its agent works is the subagent-thread failure in `status-detection.md` § Subagent threads and conversation binding. |
 | `observer_fault` | The transcript observer crashed and was restarted (`error`, `restart_count`). |
@@ -113,6 +115,10 @@ For the moment in question, from the timeline alone:
      fallback. Neither firing on a session whose `runtime_cwd` moved means the hook stream
      is not reaching this session at all - check `hook_recency` and the hook secret before
      looking further.
+     A `transition` to `idle` with source `watchdog-pty` and evidence `pty_idle_prompt`,
+     followed by `inferred_idle_contradicted`, is a screen misread. For Codex, check why the
+     rollout did not outrank it: `transcript_provisional` or `observation_stale_since` in the
+     state-log.
    - Displayed `awaiting` long after the user answered → the known asymmetry (clears
      require positive proof). Look for the `resume_working` recovery and what delayed it.
 3. **Which run?** If `runs` has several ids, check the transition to `starting` with
@@ -120,6 +126,7 @@ For the moment in question, from the timeline alone:
    incident spans a rollover seam — adjudicate each run separately.
 4. **Was the machinery itself healthy?** `fleet_status_health.alarm_reasons`
    (`status_contract_violation`, `identity_collision`, `screen_classifier_blind`,
+   `inferred_idle_contradicted`, `inferred_terminal_ratio_exceeded`,
    `session_stuck_active`), `observer_fault` entries, `timeline_sink` loss counters, and
    `status_health.counters` (per session: `contract_violations`, `cli_state_disagrees`,
    `foreign_hook_ignored`, `reopen_blocked`, inferred-recovery counts).

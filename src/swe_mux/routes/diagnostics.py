@@ -49,6 +49,7 @@ from ..session import (
     session_cli_state_status,
     session_is_unwitnessed,
     session_terminal_status_summary,
+    withhold_idle_while_repainting,
 )
 from ..status_timeline import StatusTimelineStore
 from ..storage_usage import StorageUsage
@@ -103,6 +104,8 @@ def _live_state_log_payload(
             osc_progress=session.osc_signals.progress,
             osc_status=session_terminal_status_summary(session),
         )
+        # The reading the watchdog acts on, not only what the bytes say.
+        pty_explanation = withhold_idle_while_repainting(pty_explanation, session, now)
     except (AttributeError, OSError, ValueError):
         pty_explanation = {
             "outcome": "unknown",

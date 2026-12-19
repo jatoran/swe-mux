@@ -114,6 +114,10 @@ const EXPLANATIONS: Record<string, Explanation> = {
     get summary() { return t("deliveryReadiness.c330fb2892") },
     get clears() { return t("deliveryReadiness.b976e6d9bb") },
   },
+  turn_end_unproven: {
+    get summary() { return t("deliveryReadiness.turnEndUnproven") },
+    get clears() { return t("deliveryReadiness.turnEndUnprovenClears") },
+  },
   observation_capability_unknown: {
     get summary() { return t("deliveryReadiness.418c04500d") },
     get clears() { return t("deliveryReadiness.0a95ae8726") },

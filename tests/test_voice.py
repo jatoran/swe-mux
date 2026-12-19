@@ -672,6 +672,23 @@ async def test_auto_turn_ended_debounces_and_generates(tmp_path: Path) -> None:
         service.store.close()
 
 
+async def test_a_turn_end_read_off_the_screen_is_not_read_aloud(tmp_path: Path) -> None:
+    # The agent may still be working, so its newest message may not be the reply.
+    service, _events, _emitted, record = make_service(tmp_path, default_mode="auto")
+    record.voice_mode = "auto"
+    write_transcript(service, REPLY_EVENTS)
+    try:
+        service._consider(MuxEvent(0.0, "s1", "watchdog-pty", "turn_ended", {}))
+        assert service._debounce == {}
+        service._consider(MuxEvent(0.0, "s1", "transcript", "turn_ended", {}))
+        assert list(service._debounce) == ["s1"]
+    finally:
+        for task in service._debounce.values():
+            task.cancel()
+        await asyncio.gather(*service._debounce.values(), return_exceptions=True)
+        service.store.close()
+
+
 async def test_auto_generation_emits_short_audio_segments_in_order(tmp_path: Path) -> None:
     speech = (
         "First sentence is ready and contains " + "useful detail " * 18 + ". "

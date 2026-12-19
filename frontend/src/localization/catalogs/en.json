@@ -6715,6 +6715,8 @@
   "deliveryReadiness.f6ce899bfc": "the last turn was aborted rather than completed",
   "deliveryReadiness.f8d7c36e0c": "Only a registered prompt-delivery harness can be queued to; a plain shell would execute the paste.",
   "deliveryReadiness.fd1bc81b47": "this session has ended",
+  "deliveryReadiness.turnEndUnproven": "its screen looks finished, but the agent has not reported the end of its turn",
+  "deliveryReadiness.turnEndUnprovenClears": "It clears when the agent reports the end of a turn. If you can see that it has finished, you can send anyway.",
   "desktopShell.41d7021edc": "The desktop app is still starting its WebView2 host; try again in a moment.",
   "desktopShell.7da24730ef": "The desktop app had already granted the microphone to {value1}, so this is not a permission refusal.",
   "desktopShell.ab8a359677": "The desktop app is ready to grant the microphone to {value1} but WebView2 never asked for it, so the refusal came from outside the app - check Windows microphone privacy for desktop apps.",

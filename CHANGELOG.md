@@ -66,6 +66,10 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Fixed
 
+- **Codex no longer shows as ready while it is still working.**
+  Any Codex turn longer than a minute could flip to ready whenever Codex paused to think or write a long change, and messages waiting in the queue could be sent into the middle of the turn.
+  swe-mux now goes by Codex's own record of when a turn starts and ends.
+  For every agent, when swe-mux can only guess from the screen that a turn is over, it no longer sends waiting messages or announces that the agent has finished.
 - **A Resume later message is no longer cut off.**
   The message was pasted into the reopened session, and one that landed while the agent was still starting could lose its first words or its line breaks.
   Claude, Codex and Antigravity now start on the message.

@@ -78,6 +78,9 @@ install-wide, so the tab edits them directly for the focused session.
   boundary. A synthetic provider acknowledgement is classified out before it can become the
   "latest reply". Verbatim speaks the segment; a summary is given the prompt alongside it, since
   a spoken update that opens by restating the wrong question is worse than a long one.
+  A `turn_ended` the status watchdog only read off the screen is ignored
+  (`ended_on_screen_reading`), because the newest message of a turn that is still running is a
+  progress note; the agent's own report of the end brings another event.
   Automatic and manual agent read-aloud uses the same segmented stream.
   `streaming_segments` keeps any ordinary reply of at most 420 characters in one coherent clip.
   Longer replies emit one complete opening sentence first whenever it fits the 420-character clip bound, then continue in clips of at most 420 characters.

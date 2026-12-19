@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 from .composer_input import ComposerScreenReading, screen_composer_empty, screen_reading_wire
+from .event_bus import ended_on_screen_reading
 from .harness import HARNESSES
 from .models import MuxEvent
 from .terminal_core import WriteCondition
@@ -95,6 +96,9 @@ class ReadinessMemory:
     # the turn runs. That draft is exactly what a mid-turn write would be pasted
     # on top of, so the interject predicate gets its own boundary.
     input_revision_at_turn_start: int | None = None
+    # The last turn end was the watchdog's reading of the screen and nothing more, so
+    # the turn may still be running. Cleared by the next boundary of any kind.
+    completion_read_from_screen: bool = False
     # Set when this session's own transcript has been read and interpreted, which
     # a live parser status cannot show for a session that has been idle since
     # before the daemon started.
@@ -233,6 +237,7 @@ class DeliveryReadinessTracker:
         event: MuxEvent,
         input_revision: int | None = None,
         screen: str | None = None,
+        read_from_screen: bool = False,
     ) -> None:
         now = self.clock()
         changed = memory.phase != phase or memory.reason != reason
@@ -243,6 +248,7 @@ class DeliveryReadinessTracker:
         memory.reason = reason
         memory.source = event.source
         memory.observed_at = now
+        memory.completion_read_from_screen = read_from_screen
         if input_revision is not None:
             memory.input_revision_at_completion = input_revision
             memory.screen_at_completion = screen
@@ -319,6 +325,7 @@ class DeliveryReadinessTracker:
                     # finished: the baseline a later takeover is measured against.
                     # Daemon-observed only, for the same reason the check is.
                     screen=getattr(getattr(session, "screen", None), "mode", None),
+                    read_from_screen=ended_on_screen_reading(event),
                 )
             elif outcome == "rate_limited":
                 self._transition(
@@ -441,6 +448,13 @@ class DeliveryReadinessTracker:
                 "scope": "root",
             }
         )
+
+    @staticmethod
+    def _cli_reports_idle(session: ReadinessSession) -> bool:
+        """Whether the CLI's own published state says it is idle."""
+        from .session import session_cli_state_status
+
+        return session_cli_state_status(session) == "idle"
 
     @staticmethod
     def _composer_screen(session: ReadinessSession) -> ComposerScreenReading | None:
@@ -603,6 +617,13 @@ class DeliveryReadinessTracker:
         )
 
         root_ready = record.state == "idle" and memory.phase == "ready"
+        # A turn end only the screen suggested is not a boundary to write at: the
+        # screens that get misread are exactly the ones of a CLI still working, and
+        # 21 queued messages were typed into running Codex turns on that reading. The
+        # CLI's own published `idle` is a second, independent witness that settles it.
+        turn_end_proven = not memory.completion_read_from_screen or self._cli_reports_idle(
+            session
+        )
         # An agent parked at its prompt does not decay. Freshness guards against
         # an observation pipeline that died mid-turn and left a claim nobody is
         # updating; "the root turn completed and the session is still idle" is a
@@ -648,6 +669,7 @@ class DeliveryReadinessTracker:
             "stable_run_identity": bool(memory.run_id and memory.run_id == record.agent_run_id),
             "root_prompt_ready": root_ready,
             "root_completion_observed": memory.phase == "ready",
+            "root_completion_proven": turn_end_proven,
             "lifecycle_evidence_fresh": lifecycle_fresh,
             "observation_supported": self._observation_check(session, memory),
             "operator_quiet": operator_quiet,
@@ -731,6 +753,8 @@ class DeliveryReadinessTracker:
             unknown_reasons.append("no_root_lifecycle_evidence")
         if checks["observation_supported"] is None:
             unknown_reasons.append("observation_capability_unknown")
+        if root_ready and not turn_end_proven:
+            unknown_reasons.append("turn_end_unproven")
         if partial_input_absent is None:
             unknown_reasons.append("completion_input_boundary_unknown")
         if not checks["lifecycle_evidence_fresh"]:

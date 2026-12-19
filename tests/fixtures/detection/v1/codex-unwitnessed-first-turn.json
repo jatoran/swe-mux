@@ -2,7 +2,7 @@
  "schema_version": 1,
  "backend": "codex",
  "edge_case": "unwitnessed_first_turn_pty_only",
- "description": "A fresh Codex pane has no bound transcript and has never received a hook: Codex mints its own thread id and names it only on agent-turn-complete, so for the whole first turn the PTY screen is the only source that can speak. The unwitnessed pair moves it, and stands down the moment a real source arrives.",
+ "description": "A fresh Codex pane has no bound transcript and has never received a hook: Codex mints its own thread id and names it only on agent-turn-complete, so for the whole first turn the PTY screen is the only source that can speak. The unwitnessed pair moves it, and stands down the moment a real source arrives. Codex shows its idle footer while it works, so the pair ends the turn only once the pane has stopped repainting.",
  "steps": [
   {
    "kind": "pty_tail",
@@ -40,6 +40,14 @@
   {
    "kind": "pty_tail",
    "data": "• Working (esc to interrupt)\n❯  ? for shortcuts"
+  },
+  {
+   "kind": "watchdog",
+   "expect_state": "working"
+  },
+  {
+   "kind": "timer",
+   "seconds": 5
   },
   {
    "kind": "watchdog",
