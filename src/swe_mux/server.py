@@ -2718,6 +2718,8 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         # the authoring service decided it with, so lowering a Project's level
         # reaches schedules that already exist.
         schedule_grant=authority_resolver(config, "schedule_grant"),
+        # Files each spawned run under its schedule's session group.
+        session_groups=session_groups,
     )
     publish(app, {keys.SCHEDULES: schedules})
     publish(app, {keys.SCHEDULE_STORE: schedule_store})
@@ -2735,6 +2737,9 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         history=history,
         enqueue=prompt_queue.enqueue,
         delivery_brake=auto_delivery.install_brake,
+        # `mux.run_schedule` fires through the scheduler's own run-now path, so an
+        # agent's run meets every guard a person's press and a timer fire do.
+        run_now=schedules.run_now,
     )
     publish(app, {keys.SCHEDULE_AUTHORING: schedule_authoring})
 

@@ -482,6 +482,9 @@ Fields and invariants: `features/daemon-resilience.md`.
   `request_reason`, and `approval_state` (`''` for a person's; `granted|pending|approved|dismissed`
   for an agent's) with `approval_reason`, `decided_by`, `decided_at` and the measured
   `fires_per_day`.
+  Schema 4 adds `group_name` (the session group a spawn's runs are filed under and the Schedule
+  tab section the row is listed in; `''` for none) and, on `schedule_runs`, `requested_by` and
+  `requested_by_name` - the agent session that asked for a run on demand.
   A pending agent request **is** the row, disarmed with `disabled_reason = awaiting_approval`;
   there is no second copy of the definition anywhere for an approval to drift from.
   **These rows are deliberately machine-local rather than portable Project config**: a
@@ -489,7 +492,7 @@ Fields and invariants: `features/daemon-resilience.md`.
   boundary Project Action trust draws.
   `schedule_runs` records one row per occurrence with `fire_key`, `due_at`, `outcome`
   (`started|spawned|delivered|skipped|failed|missed`), `reason`, `session_id`, and `origin`
-  (`timer|manual`); `delivered` is a resume that queued its prompt into a pane already holding
+  (`timer|manual|agent`); `delivered` is a resume that queued its prompt into a pane already holding
   the conversation.
   `(schedule_id, fire_key)` is **unique, and that index is the idempotency mechanism**: the
   row is inserted before the spawn, so a daemon that dies mid-fire cannot start the same

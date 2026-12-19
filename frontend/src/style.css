@@ -4571,8 +4571,9 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .processes-footnote button:hover{background:var(--panel)}
 :where(:root[data-workspace-layout="mobile"]) .processes-footnote button{min-height:38px}
 /* Schedule tab: the same column shape as Processes, because it answers the same question
-   one step later. The list is three sections - what needs the reader, what is armed, what is
-   off - and a folded row is two lines: its switch, name and countdown, then its cadence and
+   one step later. The list leads with what needs the reader, draws what is armed in one
+   foldable section per group (then Recurring and One-off for the ungrouped), and ends with
+   what is off. A folded row is two lines: its switch, name and countdown, then its cadence and
    what it does. Everything else opens on demand, since a column this narrow cannot show five
    schedules at once with their bodies expanded, and a list where every row is quiet is what
    lets the row with a problem be seen. */
@@ -4594,9 +4595,10 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .schedule-tab button.link{padding:0;border:0;background:transparent;color:var(--green);font:inherit;font-size:8px;text-decoration:underline;cursor:pointer}
 .schedule-section>h4{margin:0;padding:5px 9px;border-bottom:1px solid var(--line);background:var(--panel2);color:var(--muted);font-size:8px;font-weight:400;letter-spacing:.06em;text-transform:uppercase}
 .schedule-section.attention>h4{color:var(--amber)}
-/* Paused and finished schedules are a record rather than something to act on, so their
-   section is a fold and starts closed. */
-.schedule-section>h4>button{width:100%;display:flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;cursor:pointer}
+/* Every armed section folds, and so does the paused-and-finished record, which starts
+   closed. A group's name is the author's and can be 60 characters with no space in it, so
+   the heading wraps anywhere rather than pushing the column sideways. */
+.schedule-section>h4>button{width:100%;display:flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}
 .schedule-section>h4>button:hover{color:var(--text)}
 .schedule-section>h4>button::before{content:'';flex:none;border-left:4px solid currentColor;border-top:3px solid transparent;border-bottom:3px solid transparent;transition:transform .12s}
 .schedule-section>h4>button[aria-expanded="true"]::before{transform:rotate(90deg)}
@@ -4639,6 +4641,9 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .schedule-model{display:inline-flex;align-items:center;gap:4px;min-width:0}
 .schedule-model .provider-glyph{display:inline-grid;place-items:center;font-size:9px;line-height:1;font-style:normal}
 .schedule-model-source{font-style:normal;color:var(--muted)}
+/* A row's group, said only where the list is not already cut by group. Quiet on purpose:
+   it answers "which system is this" for a row that is here for another reason. */
+.schedule-group-tag{min-width:0;padding:0 4px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:7px;line-height:1.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Whatever a row says under its two lines starts where its name does. */
 .schedule-row>p,.schedule-row>.schedule-actions{padding-left:calc(40px*var(--ui-scale))}
 .schedule-row.awaiting>p,.schedule-row.awaiting>.schedule-actions{padding-left:9px}

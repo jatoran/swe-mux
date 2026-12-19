@@ -520,3 +520,23 @@ async def test_a_person_edits_groups_over_http_and_an_agents_pane_may_not(world:
         assert world.shown() == {"First": {"a", "b"}}
         assert (await client.delete(f"{base}/{group}")).status == 200
         assert world.shown() == {}
+
+
+async def test_a_schedules_run_is_filed_under_its_group_by_whoever_wrote_it(
+    world: _World,
+) -> None:
+    first = world.session("s1")
+    assert await world.groups.scheduled(first, "Intelligence", by="user", schedule_id="sch_1") == (
+        "Intelligence"
+    )
+    # The same group whatever the capitals, so a schedule's runs gather under one heading.
+    assert await world.groups.scheduled(world.session("s2"), "intelligence", by="agent") == (
+        "Intelligence"
+    )
+    assert world.shown() == {"Intelligence": {"s1", "s2"}}
+    book = world.groups.book(world.project_id)
+    # A person's schedule places as a person would, so no agent may move the row later.
+    assert (book.places["s1"].by, book.places["s2"].by) == ("user", "agent")
+    # A name the sidebar would refuse files nothing, and fails nothing.
+    assert await world.groups.scheduled(world.session("s3"), "x" * 61, by="user") == ""
+    assert "s3" not in world.groups.book(world.project_id).places

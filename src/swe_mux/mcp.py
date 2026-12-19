@@ -1209,6 +1209,15 @@ TOOLS: list[dict[str, Any]] = [
                     ),
                 },
                 "name": {"type": "string", "description": "Name for the session it opens"},
+                "group": {
+                    "type": "string",
+                    "description": (
+                        "Optional session group (a heading in the Project's sidebar) its "
+                        "sessions are filed under when a run starts, created if missing; "
+                        "the Schedule tab lists it in that section too. A resume only "
+                        "gets the section: the conversation keeps its own place"
+                    ),
+                },
                 "reason": {
                     "type": "string",
                     "description": "Why this should run later (shown to a person who approves it)",
@@ -1293,6 +1302,13 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "Spawn: model in the CLI's own spelling (see list_models)",
                 },
                 "name": {"type": "string", "description": "Name for the session it opens"},
+                "group": {
+                    "type": "string",
+                    "description": (
+                        "Session group its runs are filed under and its Schedule tab "
+                        "section; \"\" takes it out of its group"
+                    ),
+                },
                 "reason": {"type": "string", "description": "Why you are changing it (logged)"},
             },
             "required": ["schedule_id"],
@@ -1314,6 +1330,30 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "schedule_id": {"type": "string", "description": "The schedule's id (sch_...)"},
                 "reason": {"type": "string", "description": "Why it is no longer needed (logged)"},
+            },
+            "required": ["schedule_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "run_schedule",
+        "description": (
+            "Run a schedule once, now, on demand: its own prompt, model and backend (or, "
+            "for a resume, its own conversation), exactly as its next timed run would. "
+            "Its cadence and next fire time are unchanged, and the run is recorded in "
+            "its history as run on demand by you. Every rule the schedule has still "
+            "applies: if its overlap rule is skip and the session its last run started "
+            "is still open, or its daily cap is reached, nothing runs and the result "
+            "says skipped and why. Allowed for the schedules update_schedule may change - "
+            "an agent's, in a Project that lets agents arm schedules; one a person wrote "
+            "is theirs to run from the Schedule tab, and a request still awaiting "
+            "approval cannot run. Find ids with list_schedules."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "schedule_id": {"type": "string", "description": "The schedule's id (sch_...)"},
+                "reason": {"type": "string", "description": "Why it should run now (logged)"},
             },
             "required": ["schedule_id"],
             "additionalProperties": False,
@@ -5804,6 +5844,11 @@ class McpService:
         self.writes += 1
         return dict(await self._schedules().update(caller, args))
 
+    async def run_schedule(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        """`mux.run_schedule`: fire a schedule once, now, without touching its cadence."""
+        self.writes += 1
+        return dict(await self._schedules().run(caller, args))
+
     async def cancel_schedule(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         """`mux.cancel_schedule`: disarm a schedule an agent wrote."""
         self.writes += 1
@@ -6283,6 +6328,7 @@ class McpService:
             "request_schedule": self.request_schedule,
             "update_schedule": self.update_schedule,
             "cancel_schedule": self.cancel_schedule,
+            "run_schedule": self.run_schedule,
             "list_schedules": self.list_schedules,
         }
         if name in _CONFIGURATOR_TOOL_NAMES:
@@ -6368,8 +6414,9 @@ class McpService:
                             "session, or this conversation picked up again - armed "
                             "directly or filed for a person's approval by the "
                             "Project's rules (`list_schedules` shows them, "
-                            "`update_schedule` changes one and `cancel_schedule` "
-                            "stops one, whichever agent wrote it)."
+                            "`update_schedule` changes one, `run_schedule` runs one "
+                            "once now without touching its timing, and "
+                            "`cancel_schedule` stops one, whichever agent wrote it)."
                             + (
                                 " This session was launched as the swe-mux "
                                 "configurator, so it also holds the "

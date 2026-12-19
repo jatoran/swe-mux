@@ -75,6 +75,7 @@ from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .harness import is_agent_harness
+from .session_groups import GroupRefused, clean_name
 
 TriggerKind = Literal["once", "interval", "cron"]
 OverlapPolicy = Literal["skip", "allow"]
@@ -500,6 +501,14 @@ class ScheduleSpec:
     #: A resume's answer to "the conversation is already open". See
     #: `WHEN_LIVE_POLICIES`. Always ``skip`` on a spawn, which has no conversation.
     when_live: WhenLive = "skip"
+    #: The session group this schedule belongs to, "" for none. One name, two places:
+    #: a spawn's session is filed under that heading in the sidebar when it starts, and
+    #: the schedule is listed in that section of the Schedule tab. A resume only gets the
+    #: section - the conversation it reopens keeps the place it already has, because a
+    #: place a person chose is never moved (`session_groups.py`). Held here rather than
+    #: by the group itself, which disappears with its last session while the schedule
+    #: waits for its next run.
+    group: str = ""
 
     @property
     def recurring(self) -> bool:
@@ -531,6 +540,7 @@ class ScheduleSpec:
             "model": self.model,
             "expires_at": self.expires_at,
             "when_live": self.when_live,
+            "group": self.group,
         }
 
 
@@ -876,7 +886,28 @@ def parse_spec(body: dict[str, Any], *, now: float | None = None) -> ScheduleSpe
         model=_text(body.get("model"), "model", 100, required=False),
         expires_at=expires_at,
         when_live=when_live,  # type: ignore[arg-type]
+        group=_parse_group(body.get("group")),
     )
+
+
+def _parse_group(raw: Any) -> str:
+    """An optional session-group name, by the rule the sidebar holds every name to.
+
+    `session_groups.clean_name` is that rule, so a schedule cannot name a group the
+    sidebar would refuse to show.
+    """
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return ""
+    if not isinstance(raw, str):
+        raise ScheduleError(
+            "invalid_group", "group must be text", fields={"group": "must be text"}
+        )
+    try:
+        return clean_name(raw)
+    except GroupRefused as refusal:
+        raise ScheduleError(
+            "invalid_group", str(refusal), fields={"group": str(refusal)}
+        ) from refusal
 
 
 def _parse_expiry(raw: Any, *, moment: float, run_at: float | None) -> float | None:

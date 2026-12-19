@@ -1115,14 +1115,16 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <span class="fill"></span>
       </div>
       <div class="relgroups">
-        <div><span class="k">Added</span> <span class="sep">7 entries</span></div>
+        <div><span class="k">Added</span> <span class="sep">9 entries</span></div>
         <div><span class="k">Changed</span> <span class="sep">3 entries</span></div>
         <div><span class="k">Fixed</span> <span class="sep">11 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 21 entries</summary>
+        <summary>all 23 entries</summary>
         <div class="changetype">Added</div>
         <ul class="bullets">
+          <li><span><b>Schedule groups.</b> A schedule can name a group. Each time it starts a session, the session is filed under that heading in the sidebar, and the Schedule tab lists schedules in foldable sections by group, with the ungrouped ones split into Recurring and One-off. Which sections are folded is remembered on each device.</span></li>
+          <li><span><b>Agents can run a schedule on demand.</b> The new <code>run_schedule</code> tool does what Run now in the Schedule tab does: it starts the schedule once, right away, with its own instructions and model, and leaves its regular time alone. The schedule's overlap rule and daily cap still apply, and a run they stop is reported as skipped with the reason. An agent may run the schedules it may change, and the run is recorded in the schedule's history with the agent's name.</span></li>
           <li><span><b>Session groups.</b> Sessions in a Project can now be gathered under a named heading in the sidebar that folds to one line. Folded, it still shows how many sessions are running, whether one of them needs you, and whether there is something you have not read. Drag a session onto a group or out of it, or use Session group in its menu; drag a heading to reorder groups, and right-click it, or hold it on a phone, to rename it or break it up. When an agent has two sessions it started still running, they are grouped under its name by themselves, and the agent stays outside the group. An agent can also name a group and move itself or the sessions it started, but never one you placed yourself. Grouping changes only the sidebar, not your tabs, and "Group the sessions an agent starts" in Settings → Prompt queue turns the automatic part off.</span></li>
           <li><span><b>Send a whole queue at once.</b> With two or more messages waiting, the Queue tab has a Send all button. It joins them in order, with a line between each, and sends them as one message, so the agent reads everything before it starts. A message that is a command, such as <code>/compact</code>, has to be sent on its own, and Send all says so instead of sending it.</span></li>
           <li><span><b>Agents can change and stop each other's schedules.</b> Only the session that wrote a schedule could cancel it, and no agent could edit one, so every correction came back to you. An agent can now edit, pause, re-arm or cancel any schedule an agent wrote, through a new <code>update_schedule</code> tool and <code>cancel_schedule</code>. It follows the setting that already lets agents schedule directly, which is on by default; a Project set to approve each agent schedule still does, and schedules you wrote stay yours.</span></li>

@@ -87,7 +87,8 @@ The badge itself is `drawerTabBadge` in `drawerTabs.ts` - one JSX-free rule for 
 `ScheduleTab.tsx`, `schedules.ts`, `scheduleListing.ts`, `scheduleCadence.ts`
 
 The drawer's Project-scoped Schedule tab, with its own Project/all-Projects scope owned by `App.tsx` like the Processes one and resolved by the same `processFleet.resolveProjectScope`, so an unset scope (follow the active Project) and `''` (every Project) stay distinct.
-It draws the inventory in three sections - what needs the reader, what is armed, and what is off and folded - with each row folded to an arm/pause switch, name, countdown, cadence and model.
+It draws the inventory in sections - what needs the reader, what is armed split by schedule group (then ungrouped Recurring and One-off), and what is off and folded - with each row folded to an arm/pause switch, name, countdown, cadence and model.
+Which group sections are folded is per device, in one `localStorage` map keyed by section.
 Run now, Edit, a two-press Delete, the next and last run, the prompt and the run history are in the opened row.
 Its full-column editor replaces the list rather than opening beside it, because at drawer width a form and a list side by side leaves neither usable.
 
@@ -103,7 +104,7 @@ It reads the expression and never computes a fire time.
 
 `schedules.ts` owns the types and the rest of the pure presentation: duration wording, the countdown, ordering (armed and soonest first), and draft/body conversion.
 It also owns `attentionReason`, the one reason a row needs the reader, most urgent first; it is never the install-wide stop, which is stated once above the list, and never a deliberate pause.
-`scheduleSections` and `groupByProject` are the list's three sections and its per-Project grouping, and `advancedOptionsSet` is how many folded editor options a draft has set.
+`scheduleSections` and `groupByProject` are the list's sections and its per-Project grouping, `armedSections` splits the armed rows by schedule group, and `advancedOptionsSet` is how many folded editor options a draft has set.
 `CRON_PRESETS`/`presetForCron` are the named expressions beside the cron field, matched back from the field's own text so an edited one reads as Custom, each carrying the piece of the grammar it demonstrates.
 
 A *resume* schedule is never authored from a blank form here.

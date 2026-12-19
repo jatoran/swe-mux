@@ -392,6 +392,46 @@ class SessionGroups:
         )
         return group.shown if group is not None else ""
 
+    async def scheduled(
+        self, child: Any, name: str, *, by: Placer, schedule_id: str = ""
+    ) -> str:
+        """File a session a schedule started under the group the schedule names.
+
+        Placed by whoever wrote the schedule: ``user`` for a person's, which no agent may
+        move afterwards, and ``agent`` for an agent's. The group is made when it does not
+        exist yet - it disappears with its last session, while the schedule that names it
+        waits for its next run. Returns the group's shown name. Never raises: where a row
+        is drawn may not fail a session that is already running.
+        """
+        try:
+            wanted = clean_name(name)
+            child_id = str(child.id)
+            now = self._clock()
+
+            def change(book: GroupBook) -> SessionGroup | None:
+                place = book.places.get(child_id)
+                if place is not None and place.by == "user" and place.group:
+                    # A brand-new session has no place; this is only belt and braces.
+                    return book.group(place.group)
+                target = book.named(wanted) or book.create(
+                    name=wanted, origin=by, owner="", asked=wanted
+                )
+                book.place(child_id, target.id, by, now)
+                return target
+
+            group = await self._edit(
+                str(child.project_id or ""), change, "scheduled", by, sessions=[child_id]
+            )
+            return group.shown if group is not None else ""
+        except Exception:  # noqa: BLE001 - arrangement never costs a running session
+            log.exception(
+                "session_group_schedule_failed schedule_id=%s session=%s group=%r",
+                schedule_id,
+                getattr(child, "id", ""),
+                name,
+            )
+            return ""
+
     async def follow(self, source_id: str, child: Any) -> None:
         """Keep a session a person branched beside the one it came from."""
 

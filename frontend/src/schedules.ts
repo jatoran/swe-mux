@@ -68,7 +68,12 @@ export type ScheduleRun = {
   outcome: 'started' | 'spawned' | 'delivered' | 'skipped' | 'failed' | 'missed'
   reason: string
   session_id: string | null
-  origin: 'timer' | 'manual'
+  /** `manual` is a person's Run now; `agent` is an agent running it on demand. */
+  origin: 'timer' | 'manual' | 'agent'
+  /** The agent session that asked for an `agent` run; '' for any other origin. */
+  requested_by: string
+  /** That session's display name when it asked; '' for any other origin. */
+  requested_by_name: string
   queued_messages: number
 }
 
@@ -98,6 +103,10 @@ export type Schedule = {
   profile_id: string
   cwd: string
   session_name: string
+  /** The wider system it belongs to, per Project; '' for none. A spawn's sessions are
+   *  filed under the sidebar heading of this name, and the tab lists it in a section of
+   *  this name. The daemon normalizes it (whitespace collapsed, at most 60 characters). */
+  group: string
   prompt: string
   follow_ups: ScheduleFollowUp[]
   daily_run_cap: number
@@ -179,6 +188,8 @@ export type ScheduleDraft = {
   backend: string
   profile_id: string
   session_name: string
+  /** '' for none. Sent on every save, so clearing the field clears the group. */
+  group: string
   daily_run_cap: number
   follow_ups: string[]
   action: ScheduleAction
@@ -341,6 +352,7 @@ export const emptyDraft = (): ScheduleDraft => ({
   backend: '',
   profile_id: '',
   session_name: '',
+  group: '',
   daily_run_cap: 0,
   follow_ups: [],
   action: 'spawn',
@@ -405,6 +417,7 @@ export function draftFromSchedule(schedule: Schedule): ScheduleDraft {
     backend: schedule.backend,
     profile_id: schedule.profile_id,
     session_name: schedule.session_name,
+    group: scheduleGroupName(schedule),
     daily_run_cap: schedule.daily_run_cap,
     follow_ups: schedule.follow_ups.map(item => item.body),
     action: schedule.action,
@@ -442,6 +455,9 @@ export function draftToBody(draft: ScheduleDraft): Record<string, unknown> {
     // that was a spawn a moment ago cannot carry `allow` across the switch.
     overlap: resuming ? 'skip' : draft.overlap,
     session_name: draft.session_name.trim(),
+    // Always sent, for a spawn and a resume alike: the editor shows the group it was
+    // opened with, so an empty field is the person taking the schedule out of it.
+    group: draft.group.trim(),
     daily_run_cap: draft.daily_run_cap || 0,
     follow_ups: draft.follow_ups.map(body => body.trim()).filter(Boolean),
     action: draft.action,
@@ -648,6 +664,104 @@ export function groupByProject(schedules: Schedule[]): ScheduleGroup[] {
   return [...groups.values()]
 }
 
+/** A schedule's group, as the tab compares it. The daemon already normalizes what it
+ *  stores; this repeats the whitespace half so a row from an older daemon, which sends no
+ *  group at all, reads as ungrouped rather than as `undefined`. */
+export function scheduleGroupName(schedule: Pick<Schedule, 'group'>): string {
+  return (schedule.group || '').trim().replace(/\s+/g, ' ')
+}
+
+/** Two spellings of one name are one group: "Intel" typed once and "intel" the next
+ *  time are the same system to the person who typed them. */
+const groupKey = (name: string): string => name.toLowerCase()
+
+const byGroupName = (left: string, right: string): number =>
+  left.localeCompare(right, undefined, { sensitivity: 'base' }) || (left < right ? -1 : left > right ? 1 : 0)
+
+/** One of the sections armed schedules are drawn in.
+ *
+ *  `key` is what a fold is remembered by, so it must not move when the rows do: a named
+ *  group's is its case-folded name, and the two automatic sections have fixed ones. */
+export type ArmedSection =
+  | { kind: 'group'; key: `group:${string}`; name: string; rows: Schedule[] }
+  | { kind: 'recurring'; key: 'recurring'; name: ''; rows: Schedule[] }
+  | { kind: 'oneoff'; key: 'oneoff'; name: ''; rows: Schedule[] }
+
+/** The armed rows, cut by the system each belongs to.
+ *
+ *  A schedule with a group is listed under it, because "these five belong to the nightly
+ *  intelligence run" is what a reader of a long list cannot otherwise reconstruct. The
+ *  rest split by whether they come back: a recurring schedule is standing machinery, and a
+ *  one-off is an errand that will be gone after it fires, and mixing the two is what made
+ *  a long armed list hard to read.
+ *
+ *  Named groups come first, alphabetically, then Recurring, then One-off. A group is
+ *  shown in the first spelling met, which is the soonest-firing row's. Groups are per
+ *  Project, but in the every-Project view one name is one section: a name shared across
+ *  Projects is the same system spanning them, and the rows inside are still grouped by
+ *  Project. Rows keep the order they arrived in, soonest first. Empty sections are left
+ *  out. */
+export function armedSections(armed: readonly Schedule[]): ArmedSection[] {
+  const named = new Map<string, Extract<ArmedSection, { kind: 'group' }>>()
+  const recurring: Schedule[] = []
+  const oneoff: Schedule[] = []
+  for (const schedule of armed) {
+    const name = scheduleGroupName(schedule)
+    if (!name) {
+      (schedule.trigger_kind === 'once' ? oneoff : recurring).push(schedule)
+      continue
+    }
+    const key = groupKey(name)
+    const section = named.get(key)
+    if (section) section.rows.push(schedule)
+    else named.set(key, { kind: 'group', key: `group:${key}`, name, rows: [schedule] })
+  }
+  const sections: ArmedSection[] = [...named.values()].sort((left, right) => byGroupName(left.name, right.name))
+  if (recurring.length) sections.push({ kind: 'recurring', key: 'recurring', name: '', rows: recurring })
+  if (oneoff.length) sections.push({ kind: 'oneoff', key: 'oneoff', name: '', rows: oneoff })
+  return sections
+}
+
+/** Every group these schedules use, once each, in the order the sections are drawn.
+ *
+ *  What the editor offers as it is typed into, so joining an existing system is picking
+ *  its name rather than retyping it - and a near-miss spelling, which would quietly start
+ *  a second section, is the thing the list is there to prevent. */
+export function scheduleGroupNames(schedules: readonly Schedule[]): string[] {
+  const names = new Map<string, string>()
+  for (const schedule of schedules) {
+    const name = scheduleGroupName(schedule)
+    if (name && !names.has(groupKey(name))) names.set(groupKey(name), name)
+  }
+  return [...names.values()].sort(byGroupName)
+}
+
+/** Where the armed sections' folds are kept: per device, like every other fold in the
+ *  drawer, because which systems a person wants out of the way is a property of how they
+ *  read this screen and not of the schedules. */
+export const SCHEDULE_SECTION_FOLDS_KEY = 'mux.schedule.sectionFolds.v1'
+
+/** The stored folds, by section key. Only folded sections are kept, so the map holds what
+ *  a person closed rather than one entry per group that ever existed; anything unreadable
+ *  is no folds at all, which draws every section open. */
+export function parseSectionFolds(raw: string | null): Record<string, true> {
+  if (!raw) return {}
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { return {} }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  const folds: Record<string, true> = {}
+  for (const [key, value] of Object.entries(parsed)) if (value === true) folds[key] = true
+  return folds
+}
+
+/** `folds` with one section's fold flipped, as a new object. */
+export function toggleSectionFold(folds: Readonly<Record<string, true>>, key: string): Record<string, true> {
+  const next = { ...folds }
+  if (next[key]) delete next[key]
+  else next[key] = true
+  return next
+}
+
 /** How many of the editor's folded options a draft has moved off their defaults.
  *
  *  The editor leads with what, when and who, and folds the rest. A folded option that
@@ -661,6 +775,7 @@ export function advancedOptionsSet(draft: ScheduleDraft): number {
     draft.timezone.trim() !== '',
     recurring && draft.expires_local !== '',
     draft.session_name.trim() !== '',
+    draft.group.trim() !== '',
     !resuming && draft.overlap !== 'skip',
     resuming && draft.target_kind !== 'fork_point' && draft.when_live !== 'skip',
     draft.catch_up,

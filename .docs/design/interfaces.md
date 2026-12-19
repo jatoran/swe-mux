@@ -1010,6 +1010,8 @@ A rejected definition answers `400` with a machine `code` (`invalid_cron`, `inva
 It reads only the trigger (`trigger_kind`, `timezone`, and `cron`, `interval_seconds` or `run_at`) and `action`, which sets a `once` trigger's horizon, and ignores every other field, so a definition whose name or prompt is still blank previews.
 A trigger Save would refuse answers the same `400` and `code` here (`invalid_trigger`, `invalid_cron`, `invalid_interval`, `invalid_run_at`, `invalid_timezone`, `invalid_field` for a blank cron, `invalid_action`); a `once` already past answers an empty `next_fires`.
 `POST .../run` is subject to every fire-time guard except lateness, so it cannot walk around the Project opt-in or the overlap policy.
+Its run is recorded with `origin: manual`; an agent's `mux.run_schedule` takes the same path with `origin: agent`, and every run row carries `requested_by` and `requested_by_name` (the asking session, empty unless `origin` is `agent`).
+A definition may carry `group` (optional, `invalid_group` past the sidebar's 60-character one-line rule): the session group a spawn's runs are filed under, and the Schedule tab section the row is listed in.
 The list's `status` block is `{enabled, total, armed}`; it carries no session ceiling because none exists.
 `GET /schedules` answers `{schedules, counts, status}`.
 Each row's `runs_with` is `{backend, model, source}`, the model its next run will use; `source` is `schedule`, `conversation`, `project`, `harness`, `last_run`, or empty when nothing says.

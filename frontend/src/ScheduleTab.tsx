@@ -15,11 +15,13 @@ import {
   rememberScheduleListing, rememberedScheduleListing, scheduleListingPath, type ScheduleListing,
 } from './scheduleListing'
 import {
-  BLOCKED_LABELS, CRON_PRESETS, OUTCOME_LABELS, TARGET_KIND_COPY, absoluteLabel, actionLabel,
-  advancedOptionsSet, attentionReason, authorLabel, cadenceLabel, draftFromSchedule, draftToBody,
-  emptyDraft, frequencyLabel, groupByProject, inactiveLabel, isAgentAuthored, isAwaitingApproval,
-  presetForCron, scheduleSections, targetIsMissing, untilLabel,
-  type Schedule, type ScheduleDraft, type ScheduleTargetKind,
+  BLOCKED_LABELS, CRON_PRESETS, OUTCOME_LABELS, SCHEDULE_SECTION_FOLDS_KEY, TARGET_KIND_COPY,
+  absoluteLabel, actionLabel, advancedOptionsSet, armedSections, attentionReason, authorLabel,
+  cadenceLabel, draftFromSchedule, draftToBody, emptyDraft, frequencyLabel, groupByProject,
+  inactiveLabel, isAgentAuthored, isAwaitingApproval, parseSectionFolds, presetForCron,
+  scheduleGroupName, scheduleGroupNames, scheduleSections, targetIsMissing, toggleSectionFold,
+  untilLabel,
+  type ArmedSection, type Schedule, type ScheduleDraft, type ScheduleRun, type ScheduleTargetKind,
   type ScheduleWhenLive,
 } from './schedules'
 import { transcriptSpeaker } from './transcriptView'
@@ -34,11 +36,14 @@ import type { LaunchProfile, Project } from './types'
 // session still open) are judgements about live sessions, which are legible in the
 // workspace behind the drawer.
 //
-// The list is three sections - what needs the reader, what is armed, and what is off -
-// and a folded row is two lines. Everything a row has to say beyond that waits for the
-// row to be opened, except the one thing it must not hide: that it cannot fire, that it
-// failed, or that an agent is waiting on a decision. A list where every row is quiet is
-// what lets the row with a problem be seen.
+// The list leads with what needs the reader and ends with what is off. Between them, what
+// is armed is cut by the system each schedule belongs to: one foldable section per named
+// group, then the ungrouped ones split into Recurring and One-off, because a long armed
+// list mixed standing machinery with errands and hid which schedules work together. A
+// folded row is two lines. Everything a row has to say beyond that waits for the row to
+// be opened, except the one thing it must not hide: that it cannot fire, that it failed,
+// or that an agent is waiting on a decision. A list where every row is quiet is what lets
+// the row with a problem be seen.
 //
 // Two things it deliberately does not do:
 //
@@ -91,6 +96,32 @@ const MODEL_SOURCE_LABELS: Record<string, string> = {
 
 const REFRESH_MS = 30_000
 
+const readSectionFolds = (): Record<string, true> => {
+  try { return parseSectionFolds(localStorage.getItem(SCHEDULE_SECTION_FOLDS_KEY)) } catch { return {} }
+}
+
+const writeSectionFolds = (folds: Record<string, true>): void => {
+  try { localStorage.setItem(SCHEDULE_SECTION_FOLDS_KEY, JSON.stringify(folds)) }
+  catch { /* private mode: the fold still holds for this mount */ }
+}
+
+/** What a run's line adds after its time: who ran it, when a timer did not. */
+function runOriginLabel(run: ScheduleRun): string {
+  if (run.origin === 'manual') return t("ScheduleTab.c79d3fa09e")
+  if (run.origin !== 'agent') return ''
+  return run.requested_by_name
+    ? t("ScheduleTab.runByAgentNamed", { name: run.requested_by_name })
+    : t("ScheduleTab.runByAgent")
+}
+
+/** An armed section's heading: its group's name, or which kind of ungrouped it holds. */
+function armedSectionHeading(section: ArmedSection): string {
+  const count = section.rows.length
+  if (section.kind === 'group') return t("ScheduleTab.sectionGroup", { name: section.name, count: count })
+  if (section.kind === 'oneoff') return t("ScheduleTab.sectionOneOff", { count: count })
+  return t("ScheduleTab.sectionRecurring", { count: count })
+}
+
 export function ScheduleTab({
   project, projects, profiles, scope, onScope, onOpenSession, seed, onSeedConsumed, onDone,
 }: Props) {
@@ -116,6 +147,9 @@ export function ScheduleTab({
   // they start folded. Per mount on purpose: reopening the tab leads with what is live.
   // They are also not read until they are opened (`scheduleListing.ts`).
   const [showOff, setShowOff] = useState(false)
+  // The armed sections' folds outlive the mount, unlike the record's: a person who folds a
+  // system away has said they do not need to watch it, and that holds until they unfold it.
+  const [folds, setFolds] = useState(readSectionFolds)
   const generation = useRef(0)
 
   const load = async () => {
@@ -162,9 +196,16 @@ export function ScheduleTab({
   }, [seed])
 
   const sections = useMemo(() => scheduleSections(schedules), [schedules, uiLocale.value, catalogRevision.value])
+  const armed = useMemo(() => armedSections(sections.armed), [sections])
   // The Project the list is scoped to, or - while it shows every Project - the one the
   // drawer sits beside, which is where a new schedule would be written.
   const activeProject = projects.find(item => item.id === scope) || project
+
+  const toggleFold = (key: string) => setFolds(current => {
+    const next = toggleSectionFold(current, key)
+    writeSectionFolds(next)
+    return next
+  })
 
   const act = async <T,>(key: string, operation: () => Promise<T>): Promise<T | null> => {
     setBusy(key)
@@ -206,9 +247,13 @@ export function ScheduleTab({
 
   if (editing !== null) {
     const schedule = editing === 'new' ? null : schedules.find(item => item.id === editing.id) || editing
+    // Groups are per Project, so the names offered are the ones the schedule's own Project
+    // already uses - which in the every-Project view is not every name on the screen.
+    const home = schedule ? schedule.project_id : scope || project?.id || ''
     return <ScheduleEditor
       draft={draft}
       onDraft={setDraft}
+      groupNames={scheduleGroupNames(schedules.filter(item => item.project_id === home))}
       profiles={profiles}
       busy={busy === 'save'}
       error={error}
@@ -243,8 +288,13 @@ export function ScheduleTab({
   // row that has something to say - a request to decide, a reason it cannot fire, a
   // run that failed - which is what lets a problem stand out in a list where every
   // other row is quiet. Everything else waits for the row to be opened.
-  const row = (schedule: Schedule) => {
+  //
+  // `tagGroup` is for the sections that are not cut by group: there the row names its
+  // group on its cadence line, so a failing schedule still says which system it belongs
+  // to. Under its own group's heading that would say the heading again.
+  const row = (schedule: Schedule, tagGroup: boolean) => {
     const open = expanded === schedule.id
+    const group = tagGroup ? scheduleGroupName(schedule) : ''
     const pending = isAwaitingApproval(schedule)
     const missing = targetIsMissing(schedule)
     // The install-wide stop silences every schedule at once and is stated once, above
@@ -289,6 +339,7 @@ export function ScheduleTab({
             <span>{cadenceLabel(schedule)}</span>
             {modelOf(schedule)}
             {schedule.action === 'resume' && <span>{actionLabel(schedule)}</span>}
+            {group && <span class="schedule-group-tag" title={t("ScheduleTab.groupTagTitle", { group: group })}>{group}</span>}
           </small>
         </button>
       </div>
@@ -410,7 +461,7 @@ export function ScheduleTab({
           {!schedule.runs.length && <li class="schedule-empty">{t("ScheduleTab.c13e0702db")}</li>}
           {schedule.runs.map(run => <li key={run.id} class={`schedule-run ${run.outcome}`}>
             <span>{OUTCOME_LABELS[run.outcome] || run.outcome}</span>
-            <small>{absoluteLabel(run.started_at)}{run.origin === 'manual' ? t("ScheduleTab.c79d3fa09e") : ''}</small>
+            <small title={run.requested_by || undefined}>{absoluteLabel(run.started_at)}{runOriginLabel(run)}</small>
             {run.reason && <em title={run.reason}>{run.reason}</em>}
             {run.session_id && <button class="link" onClick={() => openSession(run.session_id as string)}>{t("ScheduleTab.3f3af1eceb")}</button>}
           </li>)}
@@ -422,11 +473,11 @@ export function ScheduleTab({
   // One Project's rows are a flat list. Every Project's are grouped under the Project
   // they belong to, in the order the list arrived in, so the Project whose schedule
   // fires soonest leads and a name is said once instead of on every row.
-  const rows = (items: Schedule[]) => scope
-    ? items.map(row)
+  const rows = (items: Schedule[], tagGroup: boolean) => scope
+    ? items.map(item => row(item, tagGroup))
     : groupByProject(items).map(group => <div class="schedule-group" key={group.project_id}>
         <h5>{group.project_name || group.project_id}</h5>
-        {group.rows.map(row)}
+        {group.rows.map(item => row(item, tagGroup))}
       </div>)
 
   // What is off is counted by the daemon and only its rows wait to be asked for, so the
@@ -466,18 +517,25 @@ export function ScheduleTab({
       </p>}
       {sections.attention.length > 0 && <section class="schedule-section attention">
         <h4>{t("ScheduleTab.sectionAttention", { count: sections.attention.length })}</h4>
-        {rows(sections.attention)}
+        {rows(sections.attention, true)}
       </section>}
-      {sections.armed.length > 0 && <section class="schedule-section armed">
-        <h4>{t("ScheduleTab.sectionArmed", { count: sections.armed.length })}</h4>
-        {rows(sections.armed)}
-      </section>}
+      {/* Every armed section folds, and the count stays on the heading while it is
+          folded, so a system put out of the way still says how much of it is armed. */}
+      {armed.map(section => {
+        const open = !folds[section.key]
+        return <section class={`schedule-section armed ${section.kind}`} key={section.key}>
+          <h4><button type="button" aria-expanded={open} onClick={() => toggleFold(section.key)}>
+            {armedSectionHeading(section)}
+          </button></h4>
+          {open && rows(section.rows, false)}
+        </section>
+      })}
       {offCount > 0 && <section class="schedule-section off">
         <h4><button type="button" aria-expanded={showOff} onClick={() => setShowOff(value => !value)}>
           {t("ScheduleTab.sectionOff", { count: offCount })}
         </button></h4>
         {showOff && !sections.off.length && loading && <p class="schedule-empty">{t("ScheduleTab.10646fb3fb")}</p>}
-        {showOff && rows(sections.off)}
+        {showOff && rows(sections.off, true)}
       </section>}
     </div>
   </div>
@@ -592,6 +650,8 @@ function ResumeTargetFields({ draft, onDraft }: {
 type EditorProps = {
   draft: ScheduleDraft
   onDraft: (draft: ScheduleDraft) => void
+  /** The groups the schedule's Project already uses, offered as the field is typed in. */
+  groupNames: string[]
   profiles: LaunchProfile[]
   busy: boolean
   error: string
@@ -600,7 +660,7 @@ type EditorProps = {
   onSave: () => void
 }
 
-function ScheduleEditor({ draft, onDraft, profiles, busy, error, projectName, onCancel, onSave }: EditorProps) {
+function ScheduleEditor({ draft, onDraft, groupNames, profiles, busy, error, projectName, onCancel, onSave }: EditorProps) {
   const [fires, setFires] = useState<number[]>([])
   const [previewError, setPreviewError] = useState('')
   const harnesses = promptDeliveryHarnesses()
@@ -749,6 +809,20 @@ function ScheduleEditor({ draft, onDraft, profiles, busy, error, projectName, on
       placeholder={resuming ? t("ScheduleTab.ef1c3fe8bc") : t("ScheduleTab.f4435ba1d9")}
       onInput={event => change('session_name', event.currentTarget.value)}
     /> })}</label>
+    {/* One name does two jobs, so the hint says which apply. A spawn's sessions are filed
+        under it in the sidebar; a resume reopens a conversation that already has a place
+        there, and moving it would override where somebody put it. */}
+    <label>{rich("ScheduleTab.groupField", { value1: <em>{t("ScheduleTab.ec91fdd925")}</em>, value2: <input
+      value={draft.group}
+      maxLength={60}
+      list="schedule-group-names"
+      autocomplete="off"
+      placeholder={t("ScheduleTab.groupPlaceholder")}
+      onInput={event => change('group', event.currentTarget.value)}
+    />, value3: <small>{resuming ? t("ScheduleTab.groupHintResume") : t("ScheduleTab.groupHintSpawn")}</small> })}</label>
+    <datalist id="schedule-group-names">
+      {groupNames.map(name => <option key={name} value={name} />)}
+    </datalist>
     {!resuming && <label>{rich("ScheduleTab.2823892840", { value1: <Dropdown value={draft.overlap} onChange={value => change('overlap', value as ScheduleDraft['overlap'])} options={[
       { value: 'skip', get label() { return t("ScheduleTab.d0fc7b77ee") } },
       { value: 'allow', get label() { return t("ScheduleTab.c86ae1e9af") } },

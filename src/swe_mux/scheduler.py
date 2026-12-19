@@ -187,6 +187,7 @@ def spec_from_row(row: dict[str, Any]) -> ScheduleSpec:
         model=str(row.get("model") or ""),
         expires_at=row.get("expires_at"),
         when_live=str(row.get("when_live") or "skip"),  # type: ignore[arg-type]
+        group=str(row.get("group") or ""),
     )
 
 
@@ -263,9 +264,13 @@ class ScheduleService:
         history: Any = None,
         automation_store: Any = None,
         schedule_grant: Callable[[str], str] | None = None,
+        session_groups: Any = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.store = store
+        # Files a spawned run under its schedule's session group. Optional so the
+        # existing tests construct the service unchanged; absent, runs stay loose.
+        self._groups = session_groups
         # `(project_root) -> level` for `schedule_grant`, the same resolver the
         # authoring service uses at write time. Absent (older tests), an agent-armed
         # schedule keeps the authority it was armed under.
@@ -349,22 +354,34 @@ class ScheduleService:
 
     # ------------------------------------------------------------------ fire
 
-    async def run_now(self, schedule_id: str) -> dict[str, Any] | None:
-        """Fire one schedule immediately, on a human's explicit request.
+    async def run_now(
+        self,
+        schedule_id: str,
+        *,
+        requested_by: str = "",
+        requested_by_name: str = "",
+    ) -> dict[str, Any] | None:
+        """Fire one schedule immediately, on an explicit request.
 
-        A manual run gets its own occurrence key, so it never consumes or
-        collides with the timer's claim on the next scheduled window, and it does
-        not move `next_fire_at`.
+        A person's press (`origin = 'manual'`) or an agent's `mux.run_schedule`
+        (`origin = 'agent'`, naming the session that asked). Either gets its own
+        occurrence key, so it never consumes or collides with the timer's claim on the
+        next scheduled window, and neither moves `next_fire_at`. The two differ in one
+        place only: an agent's run is judged against its Project's authority like a
+        timer fire, where a person's own press never is (`_agent_authority`).
         """
         schedule = await self.store.get(schedule_id)
         if schedule is None:
             return None
+        origin = "agent" if requested_by else "manual"
         return await self.fire(
             schedule,
             due_at=self._clock(),
-            origin="manual",
-            fire_key=f"manual:{uuid.uuid4().hex[:12]}",
+            origin=origin,
+            fire_key=f"{origin}:{uuid.uuid4().hex[:12]}",
             advance=False,
+            requested_by=requested_by,
+            requested_by_name=requested_by_name,
         )
 
     async def fire(
@@ -376,6 +393,8 @@ class ScheduleService:
         origin: str = "timer",
         fire_key: str | None = None,
         advance: bool = True,
+        requested_by: str = "",
+        requested_by_name: str = "",
     ) -> dict[str, Any] | None:
         moment = self._clock() if now is None else now
         schedule_id = str(schedule["id"])
@@ -400,6 +419,8 @@ class ScheduleService:
                 due_at=due_at,
                 origin=origin,
                 now=moment,
+                requested_by=requested_by,
+                requested_by_name=requested_by_name,
             )
         except ScheduleConflict:
             # Another sweep, or a previous daemon, already owns this occurrence.
@@ -431,6 +452,7 @@ class ScheduleService:
             reason=reason,
             origin=origin,
             due_at=due_at,
+            requested_by=requested_by or None,
         )
         if outcome == "failed" and self._notify is not None:
             await self._notify(
@@ -534,16 +556,39 @@ class ScheduleService:
             return "failed", f"{type(exc).__name__}: {exc}"[:400], None, 0
 
         session_id = str(session.record.id)
+        filed = await self._file_in_group(schedule, spec, session.record)
         queued = await self._queue_messages(schedule, spec, session_id, run_id=str(run["id"]))
         log.info(
-            "scheduled_spawn schedule_id=%s project_id=%s session_id=%s author=%s queued=%d",
+            "scheduled_spawn schedule_id=%s project_id=%s session_id=%s author=%s origin=%s "
+            "group=%r queued=%d",
             schedule_id,
             project.id,
             session_id,
             schedule.get("author_kind") or "user",
+            origin,
+            filed,
             queued,
         )
         return "spawned", "", session_id, queued
+
+    async def _file_in_group(
+        self, schedule: dict[str, Any], spec: ScheduleSpec, record: Any
+    ) -> str:
+        """File a spawned run under its schedule's session group. Returns the group's name.
+
+        Placed by whoever wrote the schedule: a person's schedule files its sessions as a
+        person would, so no agent may move them afterwards, and an agent's files them as
+        an agent. Never raises (`SessionGroups.scheduled`): where a row is drawn may not
+        fail a session that has already started.
+        """
+        if not spec.group or self._groups is None:
+            return ""
+        placer = "agent" if str(schedule.get("author_kind")) == AUTHOR_AGENT else "user"
+        return str(
+            await self._groups.scheduled(
+                record, spec.group, by=placer, schedule_id=str(schedule["id"])
+            )
+        )
 
     # -------------------------------------------------------- agent authority
 
@@ -562,7 +607,9 @@ class ScheduleService:
         `draft` turns it back into a pending request in the Fleet Queue, rather than
         letting it keep firing on an authority nobody would grant it today.
 
-        A manual Run now is a person's own press and is never withheld here.
+        A manual Run now is a person's own press and is never withheld here. An
+        agent's run on demand (`origin = 'agent'`) is judged exactly like a timer fire:
+        it is the same authority, exercised sooner.
         """
         if str(schedule.get("author_kind")) != AUTHOR_AGENT or origin == "manual":
             return None

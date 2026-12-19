@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import {
-  CRON_PRESETS, TARGET_KIND_COPY, actionLabel, advancedOptionsSet, attentionReason, authorLabel,
-  cadenceLabel, draftFromSchedule, draftToBody, durationLabel, emptyDraft, frequencyLabel,
-  groupByProject, inactiveLabel, isAwaitingApproval, needsAttention, orderSchedules, outcomeLabel,
-  presetForCron, resumeDraft, scheduleSections, targetIsMissing, untilLabel, type Schedule,
+  CRON_PRESETS, TARGET_KIND_COPY, actionLabel, advancedOptionsSet, armedSections, attentionReason,
+  authorLabel, cadenceLabel, draftFromSchedule, draftToBody, durationLabel, emptyDraft,
+  frequencyLabel, groupByProject, inactiveLabel, isAwaitingApproval, needsAttention,
+  orderSchedules, outcomeLabel, parseSectionFolds, presetForCron, resumeDraft, scheduleGroupNames,
+  scheduleSections, targetIsMissing, toggleSectionFold, untilLabel, type Schedule,
 } from '../src/schedules.ts'
 
 const schedule = (overrides: Partial<Schedule> = {}): Schedule => ({
@@ -26,6 +27,7 @@ const schedule = (overrides: Partial<Schedule> = {}): Schedule => ({
   profile_id: '',
   cwd: '',
   session_name: '',
+  group: '',
   prompt: 'Check health.',
   follow_ups: [],
   daily_run_cap: 0,
@@ -263,12 +265,116 @@ test('the every-Project view groups rows under their Project without reordering 
   assert.deepEqual(groupByProject([]), [])
 })
 
+test('armed schedules are cut by group, then into recurring and one-off', () => {
+  const once = { trigger_kind: 'once' as const, cron: '', run_at: 5_000 }
+  const armed = scheduleSections(orderSchedules([
+    schedule({ id: 'loose-cron', next_fire_at: 1_000 }),
+    schedule({ id: 'intel-late', group: 'intelligence', next_fire_at: 9_000 }),
+    schedule({ id: 'loose-once', ...once, next_fire_at: 1_500 }),
+    schedule({ id: 'intel-soon', group: 'Intelligence', next_fire_at: 2_000 }),
+    schedule({ id: 'backups', group: 'backups', next_fire_at: 3_000 }),
+    schedule({ id: 'loose-interval', trigger_kind: 'interval', cron: '', interval_seconds: 3_600, next_fire_at: 4_000 }),
+    // A one-off in a group belongs to its system first; being an errand is secondary.
+    schedule({ id: 'intel-once', group: 'INTELLIGENCE', ...once, next_fire_at: 6_000 }),
+  ])).armed
+  const sections = armedSections(armed)
+  // Named groups first, alphabetically whatever their case, then the two automatic ones.
+  assert.deepEqual(sections.map(section => section.key), ['group:backups', 'group:intelligence', 'recurring', 'oneoff'])
+  assert.deepEqual(sections.map(section => section.kind), ['group', 'group', 'recurring', 'oneoff'])
+  // A group is named as its soonest row spells it, and every spelling lands in it.
+  assert.equal(sections[1].name, 'Intelligence')
+  // Rows keep the order they arrived in, which is soonest first.
+  assert.deepEqual(sections.map(section => section.rows.map(row => row.id)), [
+    ['backups'], ['intel-soon', 'intel-once', 'intel-late'], ['loose-cron', 'loose-interval'], ['loose-once'],
+  ])
+  // Every armed row is drawn exactly once.
+  assert.equal(sections.flatMap(section => section.rows).length, armed.length)
+})
+
+test('an armed section is left out when nothing is in it, and keeps its key when rows move', () => {
+  assert.deepEqual(armedSections([]), [])
+  const onlyOnce = armedSections([schedule({ trigger_kind: 'once', cron: '', run_at: 5_000 })])
+  assert.deepEqual(onlyOnce.map(section => section.key), ['oneoff'])
+  const onlyRecurring = armedSections([schedule({ id: 'a' }), schedule({ id: 'b' })])
+  assert.deepEqual(onlyRecurring.map(section => [section.key, section.rows.length]), [['recurring', 2]])
+  // A fold is remembered by the key, so a group's must not change with its spelling or
+  // with which row happens to fire first.
+  const before = armedSections([schedule({ id: 'a', group: 'Nightly  Intel' })])
+  const after = armedSections([schedule({ id: 'b', group: ' nightly intel ' }), schedule({ id: 'a', group: 'Nightly  Intel' })])
+  assert.equal(before[0].key, 'group:nightly intel')
+  assert.equal(after[0].key, before[0].key)
+  assert.equal(after[0].name, 'nightly intel')
+  // A row from a daemon that sends no group at all is ungrouped, not a group named
+  // "undefined".
+  const legacy = schedule()
+  delete (legacy as Partial<Schedule>).group
+  assert.deepEqual(armedSections([legacy]).map(section => section.key), ['recurring'])
+})
+
+test('the every-Project view merges a group shared across Projects into one section', () => {
+  // Groups are stored per Project, but one name on two Projects is one system spanning
+  // them; the rows inside are still grouped by Project when drawn.
+  const sections = armedSections([
+    schedule({ id: 'b1', project_id: 'b', project_name: 'Beta', group: 'Release train', next_fire_at: 1_000 }),
+    schedule({ id: 'a1', project_id: 'a', project_name: 'Alpha', group: 'release train', next_fire_at: 2_000 }),
+  ])
+  assert.equal(sections.length, 1)
+  assert.equal(sections[0].name, 'Release train')
+  assert.deepEqual(groupByProject(sections[0].rows).map(group => group.project_name), ['Beta', 'Alpha'])
+})
+
+test('a group round-trips through the editor, and an empty field clears it', () => {
+  const draft = draftFromSchedule(schedule({ group: 'Intelligence' }))
+  assert.equal(draft.group, 'Intelligence')
+  assert.equal(draftToBody(draft).group, 'Intelligence')
+  assert.equal(draftToBody({ ...draft, group: '  Nightly intel ' }).group, 'Nightly intel')
+  // Sent even when empty: that is the person taking it out of the group.
+  assert.equal(draftToBody({ ...draft, group: '' }).group, '')
+  assert.equal(draftToBody(emptyDraft()).group, '')
+  // Legal on a resume too, where it only places the schedule in this tab.
+  const seeded = resumeDraft({ run_id: 'run_a', label: 'M', backend: 'claude', kind: 'run' })
+  assert.equal(seeded.group, '')
+  assert.equal(draftToBody({ ...seeded, group: 'Migrations' }).group, 'Migrations')
+  assert.equal(draftFromSchedule(resuming({ group: 'Migrations' })).group, 'Migrations')
+})
+
+test('the editor suggests each group once, as the list spells it', () => {
+  assert.deepEqual(scheduleGroupNames([
+    schedule({ id: 'a', group: 'Intelligence' }),
+    schedule({ id: 'b', group: 'backups' }),
+    schedule({ id: 'c', group: 'intelligence' }),
+    schedule({ id: 'd', group: '' }),
+    schedule({ id: 'e', group: '   ' }),
+  ]), ['backups', 'Intelligence'])
+  assert.deepEqual(scheduleGroupNames([]), [])
+})
+
+test('section folds are read defensively and keep only what is folded', () => {
+  assert.deepEqual(parseSectionFolds(null), {})
+  assert.deepEqual(parseSectionFolds(''), {})
+  assert.deepEqual(parseSectionFolds('{not json'), {})
+  assert.deepEqual(parseSectionFolds('[true]'), {})
+  assert.deepEqual(parseSectionFolds('"recurring"'), {})
+  assert.deepEqual(
+    parseSectionFolds('{"recurring":true,"oneoff":false,"group:intel":"yes","group:backups":true}'),
+    { recurring: true, 'group:backups': true },
+  )
+  const folded = toggleSectionFold({}, 'group:intel')
+  assert.deepEqual(folded, { 'group:intel': true })
+  // Unfolding forgets the key, so the stored map does not grow with every group ever seen.
+  assert.deepEqual(toggleSectionFold(folded, 'group:intel'), {})
+  assert.deepEqual(parseSectionFolds(JSON.stringify(folded)), folded)
+})
+
 test('the editor counts the folded options a draft has set, and only ones it can use', () => {
   assert.equal(advancedOptionsSet(emptyDraft()), 0)
   assert.equal(advancedOptionsSet({ ...emptyDraft(), timezone: 'Europe/Oslo', catch_up: true, daily_run_cap: 3 }), 3)
   assert.equal(advancedOptionsSet({ ...emptyDraft(), overlap: 'allow', session_name: 'nightly', follow_ups: ['then this'] }), 3)
-  // A blank follow-up box is not a message, and whitespace is not a timezone.
-  assert.equal(advancedOptionsSet({ ...emptyDraft(), follow_ups: ['  '], timezone: '  ' }), 0)
+  // A blank follow-up box is not a message, and whitespace is not a timezone or a group.
+  assert.equal(advancedOptionsSet({ ...emptyDraft(), follow_ups: ['  '], timezone: '  ', group: ' ' }), 0)
+  // A group is set on a spawn and a resume alike, since both use it.
+  assert.equal(advancedOptionsSet({ ...emptyDraft(), group: 'Intelligence' }), 1)
+  assert.equal(advancedOptionsSet({ ...resumeDraft({ run_id: 'run_a', label: 'M', backend: 'claude', kind: 'run' }), group: 'Migrations' }), 1)
   // An end date belongs to a recurring trigger, so a one-off does not count a stale one.
   assert.equal(advancedOptionsSet({ ...emptyDraft(), expires_local: '2027-01-01T09:00' }), 1)
   assert.equal(advancedOptionsSet({ ...emptyDraft(), trigger_kind: 'once', expires_local: '2027-01-01T09:00' }), 0)

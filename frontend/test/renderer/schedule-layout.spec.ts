@@ -4,7 +4,8 @@ import { chooseDropdown, dropdownValue } from './dropdown'
 /**
  * The Schedule tab lives in the narrowest column in the app. A folded row is two lines -
  * a switch, a name and a countdown, then a cadence and what it does - and everything else
- * opens on demand, in three sections. Most of that is CSS plus a class, which no unit test
+ * opens on demand, in sections: what needs the reader, what is armed by the system it
+ * belongs to, and what is off. Most of that is CSS plus a class, which no unit test
  * can see: `schedules.test.ts` proves the strings and the sectioning, this proves they
  * fit, that a schedule which needs the reader says so where it is read, and that what a
  * press does reaches the daemon.
@@ -81,7 +82,8 @@ test('the list leads with what needs the reader, and folds what is off', async (
   await open(page, ALL)
 
   const headings = page.locator('.schedule-section > h4')
-  await expect(headings).toHaveText(['Needs you · 3', 'Armed · 2', 'Paused and finished · 1'])
+  // Nothing here is in a group, so what is armed is cut only by whether it comes back.
+  await expect(headings).toHaveText(['Needs you · 3', 'Recurring · 2', 'Paused and finished · 1'])
   // An agent's request leads what needs the reader, whenever it would fire.
   await expect(page.locator('.schedule-section.attention ' + ROW).first()).toContainText('Watch the deploy queue')
   // The paused schedule is a record rather than something to act on, so it is not drawn
@@ -93,6 +95,39 @@ test('the list leads with what needs the reader, and folds what is off', async (
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   await expect(row(page, 'Hourly smoke test')).toHaveCount(1)
   await expect(page.locator('.schedule-row.paused .schedule-when')).toHaveText('paused')
+})
+
+test('armed schedules are drawn by the system they belong to, and a fold is remembered', async ({ page }) => {
+  await open(page, ALL + '&groups=1')
+
+  await expect(page.locator('.schedule-section > h4')).toHaveText([
+    'Needs you · 3', 'Health checks · 1', 'Recurring · 1', 'One-off · 1', 'Paused and finished · 1',
+  ])
+  await expect(page.locator('.schedule-section.oneoff ' + ROW)).toContainText('Rotate the staging key')
+  // A row in a section cut another way says which system it belongs to; under its own
+  // group's heading that would only repeat the heading.
+  await expect(row(page, 'Refresh the fixtures').locator('.schedule-group-tag')).toHaveText('Fixture upkeep')
+  await expect(row(page, 'Nightly health check').locator('.schedule-group-tag')).toHaveCount(0)
+
+  const fold = page.locator('.schedule-section.group > h4 > button')
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await expect(row(page, 'Nightly health check')).toHaveCount(0)
+  // A folded system still says how much of it is armed.
+  await expect(fold).toHaveText('Health checks · 1')
+  // Folds are kept per device, so the next mount draws it the way it was left.
+  await page.reload()
+  await page.waitForSelector(ROW)
+  await expect(page.locator('.schedule-section.group > h4 > button')).toHaveAttribute('aria-expanded', 'false')
+  await expect(row(page, 'Nightly health check')).toHaveCount(0)
+  await expect(page.locator('.schedule-section.recurring > h4 > button')).toHaveAttribute('aria-expanded', 'true')
+
+  // The editor offers the groups the new schedule's Project already uses: this Project's,
+  // and not "Fixture upkeep", which belongs to the other one.
+  await page.getByRole('button', { name: 'new…' }).click()
+  await expect(page.locator('#schedule-group-names option')).toHaveCount(1)
+  await expect(page.locator('#schedule-group-names option')).toHaveAttribute('value', 'Health checks')
 })
 
 test('a row says when in words and which model, and never the cron expression', async ({ page }) => {
@@ -214,7 +249,7 @@ test('the switch pauses a schedule without opening its row', async ({ page }) =>
   await expect(page.locator('.schedule-detail')).toHaveCount(0)
   expect(await calls(page)).toContain('PATCH /api/schedules/sch_1 {"enabled":false}')
   // And the row went where a paused schedule lives.
-  await expect(page.locator('.schedule-section > h4')).toHaveText(['Needs you · 3', 'Armed · 1', 'Paused and finished · 2'])
+  await expect(page.locator('.schedule-section > h4')).toHaveText(['Needs you · 3', 'Recurring · 1', 'Paused and finished · 2'])
   await page.locator('.schedule-section.off > h4 > button').click()
   await expect(row(page, 'Nightly health check').getByRole('switch')).toHaveAttribute('aria-checked', 'false')
 })

@@ -1309,11 +1309,13 @@ async def test_initialize_negotiates_and_lists_closed_tool_allowlist() -> None:
         "watch_session",
         "await_session",
         # Scheduling: a read over the schedule store, a grant-bounded write that
-        # arms or files a schedule, and the two that change or stop one.
+        # arms or files a schedule, the two that change or stop one, and the one that
+        # runs one now without touching its timing.
         "list_schedules",
         "request_schedule",
         "update_schedule",
         "cancel_schedule",
+        "run_schedule",
     }
     assert names == {tool["name"] for tool in TOOLS}
     by_name = {tool["name"]: tool for tool in listing["result"]["tools"]}

@@ -8146,7 +8146,6 @@
   "ScheduleTab.factNext": "下次运行",
   "ScheduleTab.lastFailed": "上次运行失败 {when}",
   "ScheduleTab.moreOptions": "更多选项{set, select, yes { · 已设置 {count} 项} other {}}",
-  "ScheduleTab.sectionArmed": "已启用 · {count}",
   "ScheduleTab.sectionAttention": "需要处理 · {count}",
   "ScheduleTab.sectionOff": "已暂停和已结束 · {count}",
   "ScheduleTab.sessionOpen": "会话仍打开",
@@ -8266,5 +8265,15 @@
   "App.sessionGroupBreakUp": "解散会话组",
   "App.sessionGroupStartedBy": "由 {name} 启动",
   "Settings.sessionGroupWorkers": "将智能体启动的会话分组",
-  "Settings.sessionGroupWorkersHint": "当一个智能体启动的会话中有两个仍在运行时，它们会在侧边栏中列在该智能体名下。关闭此项不会影响现有会话组。"
+  "Settings.sessionGroupWorkersHint": "当一个智能体启动的会话中有两个仍在运行时，它们会在侧边栏中列在该智能体名下。关闭此项不会影响现有会话组。",
+  "ScheduleTab.groupField": "分组 {value1}{value2}{value3}",
+  "ScheduleTab.groupHintResume": "在此处的这一分区中列出；它重新打开的对话保持原来的位置。",
+  "ScheduleTab.groupHintSpawn": "它启动的会话会归入侧边栏中的这一标题下，并在此处的这一分区中列出。",
+  "ScheduleTab.groupPlaceholder": "无",
+  "ScheduleTab.groupTagTitle": "属于 {group} 分组",
+  "ScheduleTab.runByAgent": " · 由智能体运行",
+  "ScheduleTab.runByAgentNamed": " · 由 {name} 运行",
+  "ScheduleTab.sectionGroup": "{name} · {count}",
+  "ScheduleTab.sectionOneOff": "一次性 · {count}",
+  "ScheduleTab.sectionRecurring": "周期性 · {count}"
 }

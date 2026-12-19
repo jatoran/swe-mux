@@ -17,6 +17,14 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Added
 
+- **Schedule groups.**
+  A schedule can name a group.
+  Each time it starts a session, the session is filed under that heading in the sidebar, and the Schedule tab lists schedules in foldable sections by group, with the ungrouped ones split into Recurring and One-off.
+  Which sections are folded is remembered on each device.
+- **Agents can run a schedule on demand.**
+  The new `run_schedule` tool does what Run now in the Schedule tab does: it starts the schedule once, right away, with its own instructions and model, and leaves its regular time alone.
+  The schedule's overlap rule and daily cap still apply, and a run they stop is reported as skipped with the reason.
+  An agent may run the schedules it may change, and the run is recorded in the schedule's history with the agent's name.
 - **Session groups.**
   Sessions in a Project can now be gathered under a named heading in the sidebar that folds to one line.
   Folded, it still shows how many sessions are running, whether one of them needs you, and whether there is something you have not read.

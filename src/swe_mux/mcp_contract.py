@@ -143,6 +143,10 @@ WRITE_TOOL_NAMES = (
     # written there; at `draft` an author may only withdraw its own. Never a person's.
     "update_schedule",
     "cancel_schedule",
+    # Fire one of those schedules once, now, through the scheduler's own run-now path:
+    # its cadence is untouched and every fire guard still applies. Allowed exactly where
+    # `update_schedule` is, because running a definition is no more than changing it.
+    "run_schedule",
 )
 
 

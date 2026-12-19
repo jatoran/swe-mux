@@ -42,6 +42,7 @@ const schedule = (overrides: Partial<Schedule>): Schedule => ({
   profile_id: '',
   cwd: '',
   session_name: '',
+  group: '',
   prompt: 'Check every deployed surface for errors, then report PASS or the findings.',
   follow_ups: [],
   daily_run_cap: 0,
@@ -90,13 +91,14 @@ const SCHEDULES: Schedule[] = [
       {
         id: 'run_1', schedule_id: 'sch_1', project_id: 'p1', fire_key: '1', due_at: NOW - 79_200,
         started_at: NOW - 79_200, finished_at: NOW - 79_100, outcome: 'spawned', reason: '',
-        session_id: 'claude-d92695', origin: 'timer', queued_messages: 1,
+        session_id: 'claude-d92695', origin: 'timer', requested_by: '', requested_by_name: '',
+        queued_messages: 1,
       },
       {
         id: 'run_2', schedule_id: 'sch_1', project_id: 'p1', fire_key: '2', due_at: NOW - 165_600,
         started_at: NOW - 165_600, finished_at: NOW - 165_590, outcome: 'skipped',
         reason: "the previous run's session is still live", session_id: null,
-        origin: 'timer', queued_messages: 0,
+        origin: 'timer', requested_by: '', requested_by_name: '', queued_messages: 0,
       },
     ],
   }),
@@ -217,7 +219,27 @@ const BRANCH_POINTS = {
   ],
 }
 
-let rows: Schedule[] = SCHEDULES.map(item => ({ ...item }))
+// `?groups=1` files an armed row of the first Project and a failing row of the second
+// under named groups, and adds an armed one-off, so every kind of armed section is drawn,
+// a group is seen both as a heading and as a row's tag, and the editor's suggestions can
+// be told apart by Project. Off by default, because every other spec counts the sections
+// the plain list has.
+const GROUPED = new URLSearchParams(location.search).has('groups')
+const GROUP_OF: Record<string, string> = { sch_1: 'Health checks', sch_6: 'Fixture upkeep' }
+const ONE_OFF = schedule({
+  id: 'sch_7',
+  label: 'Rotate the staging key',
+  trigger_kind: 'once',
+  cron: '',
+  run_at: NOW + 90_000,
+  next_fire_at: NOW + 90_000,
+  last_fire_at: null,
+  last_session_id: null,
+  last_outcome: '',
+})
+
+let rows: Schedule[] = (GROUPED ? [...SCHEDULES, ONE_OFF] : SCHEDULES)
+  .map(item => ({ ...item, group: GROUPED ? GROUP_OF[item.id] || '' : item.group }))
 const calls: string[] = []
 ;(window as unknown as { __scheduleCalls: string[] }).__scheduleCalls = calls
 

@@ -286,6 +286,36 @@ async def test_run_now_spawns_and_records_the_run(app_and_spawns) -> None:  # ty
         assert listed["status"] == {"enabled": True, "total": 1, "armed": 1}
 
 
+async def test_a_group_round_trips_and_a_full_edit_can_clear_it(app_and_spawns) -> None:  # type: ignore[no-untyped-def]
+    """The tab writes the whole definition on every save, so the group rides it."""
+    app, _ = app_and_spawns
+    async with TestClient(TestServer(app)) as client:
+        created = await client.post(
+            "/api/projects/p1/schedules", json=definition(group="  Ops   desk ")
+        )
+        row = await created.json()
+        assert row["group"] == "Ops desk"
+        listed = await (await client.get("/api/schedules")).json()
+        assert listed["schedules"][0]["group"] == "Ops desk"
+        cleared = await client.patch(
+            f"/api/schedules/{row['id']}",
+            json=definition(group="", revision=row["revision"]),
+        )
+        assert (await cleared.json())["group"] == ""
+        refused = await client.post(
+            "/api/projects/p1/schedules", json=definition(group="x" * 61)
+        )
+        assert refused.status == 400
+        assert (await refused.json())["fields"]["group"]
+        runs = await client.post(f"/api/schedules/{row['id']}/run")
+        run = (await runs.json())["run"]
+        assert (run["origin"], run["requested_by"], run["requested_by_name"]) == (
+            "manual",
+            "",
+            "",
+        )
+
+
 async def test_a_project_without_the_opt_in_reads_blocked(tmp_path: Path) -> None:
     """Writing a schedule is allowed; firing it is what permission gates."""
     app, spawned = build_app(tmp_path, enabled=frozenset())

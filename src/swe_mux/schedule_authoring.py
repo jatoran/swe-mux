@@ -107,7 +107,21 @@ UPDATE_ARGS = (
     "backend",
     "model",
     "name",
+    "group",
 )
+# What an agent's run on demand reports, per outcome: the run row's outcome names what
+# happened, and this says what to do next, because the caller acts on the text.
+RUN_NOTES = {
+    "spawned": "A new session started from this schedule's own prompt, model and backend. "
+    "Its regular timing is unchanged; check on it with get_session.",
+    "delivered": "Its conversation was already open, so the prompt was queued into it "
+    "instead of opening a second one.",
+    "skipped": "Nothing ran; reason says which of the schedule's own rules stopped it "
+    "(its overlap rule, its daily cap, the Project opt-in or the install switch). Its "
+    "regular timing is unchanged.",
+    "failed": "It tried and failed to start; reason says why. Its regular timing is "
+    "unchanged.",
+}
 # A one-off must be at least this far ahead. A "schedule" for the current minute is a
 # spawn the agent should have made directly, and it races the sweep that would fire it.
 MIN_ONCE_LEAD_SECONDS = 60.0
@@ -191,9 +205,13 @@ class ScheduleAuthoringService:
         history: Any = None,
         enqueue: Callable[..., Awaitable[dict[str, Any]]] | None = None,
         delivery_brake: Callable[[], Awaitable[str | None]] | None = None,
+        run_now: Callable[..., Awaitable[dict[str, Any] | None]] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.store = store
+        # The scheduler's own run-now path (`ScheduleService.run_now`), so an agent's run
+        # on demand meets exactly the guards a timer fire and a person's press do.
+        self._run_now = run_now
         self.projects = projects
         self.sessions = sessions
         self.config = config
@@ -592,6 +610,104 @@ class ScheduleAuthoringService:
             )
         return await self._agent_view(updated, caller, status="updated", now=now, extra=extra)
 
+    async def run(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        """`mux.run_schedule`: fire a schedule once, now, as its own definition says.
+
+        The schedule's prompt, model and backend, through the scheduler's run-now path,
+        with its own occurrence key - so its cadence and next fire are untouched and the
+        run lands in its history as `origin = 'agent'`, naming this session. Every fire
+        guard still applies: the install switch, the Project opt-in, the daily cap, the
+        overlap rule, and the Project's `schedule_grant` as it stands now.
+
+        Who may is exactly who may change the schedule (`_changeable` with editing): an
+        agent's schedule in a Project whose level is `granted`. A person's schedule is
+        theirs, and so is pressing Run now on it. A request nobody has approved yet has
+        no authority to run on. The hourly budget is the one that already bounds an
+        agent author, counted over its runs, so a looping caller stops there rather than
+        at the overlap rule.
+        """
+        if self._run_now is None:
+            raise QueueError(
+                "unavailable", "running a schedule now is not available here", status=503
+            )
+        if not bool(getattr(self.config, "scheduled_runs_enabled", True)):
+            raise QueueError(
+                "scheduled_runs_disabled",
+                "scheduled runs are switched off for this whole install, so nothing "
+                "would run; tell the operator if it is needed",
+                status=403,
+            )
+        row = await self._changeable(caller, str(args.get("schedule_id") or ""), editing=True)
+        if str(row.get("approval_state")) in {APPROVAL_PENDING, APPROVAL_DISMISSED}:
+            raise QueueError(
+                "not_approved",
+                "a person has not approved this schedule request, so it has no authority "
+                "to run on; it runs once it is approved",
+                status=409,
+            )
+        now = self._clock()
+        budget = int(getattr(self.config, "agent_schedule_hourly_budget", 60))
+        if budget <= 0:
+            raise QueueError(
+                "agent_schedules_disabled",
+                "this install does not let agents run schedules; ask the operator",
+                status=403,
+            )
+        used = await self.store.agent_runs_since(str(caller.record.id), now - 3600.0)
+        if used >= budget:
+            log.warning(
+                "agent_schedule_run_budget_exhausted session_id=%s used=%d budget=%d",
+                caller.record.id,
+                used,
+                budget,
+            )
+            raise QueueError(
+                "origin_budget_exhausted",
+                f"this session has asked for {used} schedule runs in the last hour, the "
+                "most this install allows; wait, or ask the operator",
+                status=429,
+            )
+        record = caller.record
+        run = await self._run_now(
+            str(row["id"]),
+            requested_by=str(record.id),
+            requested_by_name=str(getattr(record, "name", "") or record.id),
+        )
+        if run is None:
+            raise QueueError(
+                "not_found", "no schedule with that id; list_schedules shows them", status=404
+            )
+        outcome = str(run.get("outcome") or "")
+        log.info(
+            "agent_schedule_run schedule_id=%s project_id=%s by_session=%s run_id=%s "
+            "outcome=%s session_id=%s reason=%r why=%r",
+            row["id"],
+            row["project_id"],
+            record.id,
+            run.get("id"),
+            outcome,
+            run.get("session_id"),
+            str(run.get("reason") or "")[:200],
+            str(args.get("reason") or "")[:200],
+        )
+        current = await self.store.get(str(row["id"])) or row
+        return await self._agent_view(
+            current,
+            caller,
+            status=outcome or "started",
+            now=self._clock(),
+            extra={
+                "run": {
+                    "run_id": run.get("id"),
+                    "outcome": outcome,
+                    "reason": run.get("reason") or None,
+                    "session_id": run.get("session_id"),
+                    "origin": run.get("origin"),
+                },
+                "note": RUN_NOTES.get(outcome, ""),
+            },
+        )
+
     async def list_for_agent(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         """`mux.list_schedules`: what is scheduled in a scope, and what the rules are."""
         scope = resolve_project_scope(args.get("project"), caller.record, self.projects)
@@ -700,6 +816,9 @@ class ScheduleAuthoringService:
             body["label"] = str(args["label"]).strip()[:80]
         if args.get("name") is not None:
             body["session_name"] = str(args["name"]).strip()[:80]
+        if args.get("group") is not None:
+            # "" takes it out of its group, the way an empty `set_session_group` does.
+            body["group"] = str(args["group"])
         body["catch_up"] = tool_flag(args, "catch_up", default=spec.catch_up)
         zone = str(args["timezone"]).strip() if args.get("timezone") is not None else spec.timezone
         if any(args.get(name) not in (None, "") for name in TRIGGER_ARGS):
@@ -884,6 +1003,7 @@ class ScheduleAuthoringService:
             "catch_up": tool_flag(args, "catch_up", default=not recurring),
             "session_name": str(args.get("name") or "").strip()[:80],
             "daily_run_cap": args.get("daily_run_cap") or 0,
+            "group": str(args.get("group") or ""),
         }
         if action == "resume" and resume_row is not None:
             body["target_run_id"] = str(resume_row["id"])
@@ -1142,6 +1262,7 @@ class ScheduleAuthoringService:
                 else {"kind": "user"}
             ),
             "yours": self._owns(caller, row),
+            "group": row.get("group") or None,
             "prompt": str(row.get("prompt") or "")[:LISTING_PROMPT_CHARS],
         }
         if row.get("action") == "resume":

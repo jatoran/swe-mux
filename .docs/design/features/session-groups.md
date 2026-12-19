@@ -28,6 +28,7 @@ Every label, route, setting and tool says "session group" for that reason.
 | --- | --- | --- |
 | A person | dragging the row onto a group, or the session menu's Session group list | `user` |
 | An agent | `set_session_group`, or `group` on `request_spawn` | `agent` |
+| A schedule | its `group`, when a spawn's run starts (`scheduled-runs.md`, "Schedule groups") | its author: `user` for a person's schedule, `agent` for an agent's |
 | swe-mux | the second live worker one session starts | `auto` |
 
 ### Workers are grouped for the session that started them

@@ -49,7 +49,7 @@ from .sqlite_store import (
     write_schema_version,
 )
 
-SCHEDULE_SCHEMA_VERSION = 3
+SCHEDULE_SCHEMA_VERSION = 4
 
 SCHEDULE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS schedules(
@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS schedules(
   approval_reason TEXT NOT NULL DEFAULT '',
   decided_by TEXT NOT NULL DEFAULT '',
   decided_at REAL,
-  fires_per_day INTEGER NOT NULL DEFAULT 0
+  fires_per_day INTEGER NOT NULL DEFAULT 0,
+  group_name TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS schedules_project ON schedules(project_id);
 CREATE INDEX IF NOT EXISTS schedules_due ON schedules(enabled, next_fire_at);
@@ -117,7 +118,9 @@ CREATE TABLE IF NOT EXISTS schedule_runs(
   reason TEXT NOT NULL DEFAULT '',
   session_id TEXT,
   origin TEXT NOT NULL DEFAULT 'timer',
-  queued_messages INTEGER NOT NULL DEFAULT 0
+  queued_messages INTEGER NOT NULL DEFAULT 0,
+  requested_by TEXT NOT NULL DEFAULT '',
+  requested_by_name TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS schedule_runs_occurrence
   ON schedule_runs(schedule_id, fire_key);
@@ -154,6 +157,17 @@ _ADDED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("decided_by", "TEXT NOT NULL DEFAULT ''"),
     ("decided_at", "REAL"),
     ("fires_per_day", "INTEGER NOT NULL DEFAULT 0"),
+    # Schema 4: the session group a schedule's runs are filed under, and the section of
+    # the Schedule tab it is listed in. Empty is ungrouped, which every older row was.
+    ("group_name", "TEXT NOT NULL DEFAULT ''"),
+)
+
+# Schema 4 on the run history: which agent asked for a run on demand (`origin =
+# 'agent'`, `mux.run_schedule`). Empty on every timer fire and every person's Run now,
+# which is what every older row was.
+_ADDED_RUN_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("requested_by", "TEXT NOT NULL DEFAULT ''"),
+    ("requested_by_name", "TEXT NOT NULL DEFAULT ''"),
 )
 
 # Indexes over schema-3 columns. Created after `_migrate` rather than in the schema
@@ -270,6 +284,7 @@ def _row_to_schedule(row: sqlite3.Row) -> dict[str, Any]:
         "decided_by": str(row["decided_by"] or ""),
         "decided_at": row["decided_at"],
         "fires_per_day": int(row["fires_per_day"] or 0),
+        "group": str(row["group_name"] or ""),
     }
 
 
@@ -311,6 +326,8 @@ def _row_to_run(row: sqlite3.Row) -> dict[str, Any]:
         "session_id": row["session_id"],
         "origin": str(row["origin"] or "timer"),
         "queued_messages": int(row["queued_messages"] or 0),
+        "requested_by": str(row["requested_by"] or ""),
+        "requested_by_name": str(row["requested_by_name"] or ""),
     }
 
 
@@ -363,6 +380,12 @@ class ScheduleStore:
         for column, declaration in _ADDED_COLUMNS:
             if column not in present:
                 self._db.execute(f"ALTER TABLE schedules ADD COLUMN {column} {declaration}")
+        present_runs = {
+            str(row["name"]) for row in self._db.execute("PRAGMA table_info(schedule_runs)")
+        }
+        for column, declaration in _ADDED_RUN_COLUMNS:
+            if column not in present_runs:
+                self._db.execute(f"ALTER TABLE schedule_runs ADD COLUMN {column} {declaration}")
         for statement in _ADDED_INDEXES:
             self._db.execute(statement)
 
@@ -416,9 +439,9 @@ class ScheduleStore:
                 "target_cut_message_id,target_cut_mode,context_ceiling_pct,"
                 "model,expires_at,when_live,author_kind,author_session_id,author_run_id,"
                 "author_name,author_project_id,request_reason,approval_state,"
-                "approval_reason,disabled_reason,fires_per_day)"
+                "approval_reason,disabled_reason,fires_per_day,group_name)"
                 " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,"
-                "?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     schedule_id,
                     project_id,
@@ -461,6 +484,7 @@ class ScheduleStore:
                     approval_reason,
                     disabled_reason,
                     int(fires_per_day),
+                    spec.group,
                 ),
             )
             self._db.commit()
@@ -524,6 +548,7 @@ class ScheduleStore:
                 spec.expires_at,
                 spec.when_live,
                 int(fires_per_day),
+                spec.group,
             ]
             if agent_edit is None:
                 settled = (
@@ -571,7 +596,7 @@ class ScheduleStore:
                 "updated_at=?,"
                 "action=?,target_run_id=?,target_kind=?,target_cut_message_id=?,"
                 "target_cut_mode=?,context_ceiling_pct=?,model=?,expires_at=?,when_live=?,"
-                "fires_per_day=?,"
+                "fires_per_day=?,group_name=?,"
                 f"{settled}"
                 "revision=revision+1"
                 f" WHERE id=?{clause}",
@@ -867,6 +892,8 @@ class ScheduleStore:
         due_at: float | None,
         origin: str = "timer",
         now: float | None = None,
+        requested_by: str = "",
+        requested_by_name: str = "",
     ) -> dict[str, Any]:
         """Insert the run row that claims one occurrence.
 
@@ -882,8 +909,19 @@ class ScheduleStore:
             try:
                 self._db.execute(
                     "INSERT INTO schedule_runs(id,schedule_id,project_id,fire_key,due_at,"
-                    "started_at,outcome,origin) VALUES(?,?,?,?,?,?,'started',?)",
-                    (run_id, schedule_id, project_id, fire_key, due_at, moment, origin),
+                    "started_at,outcome,origin,requested_by,requested_by_name)"
+                    " VALUES(?,?,?,?,?,?,'started',?,?,?)",
+                    (
+                        run_id,
+                        schedule_id,
+                        project_id,
+                        fire_key,
+                        due_at,
+                        moment,
+                        origin,
+                        requested_by,
+                        requested_by_name[:120],
+                    ),
                 )
             except sqlite3.IntegrityError as exc:
                 self._db.rollback()
@@ -994,6 +1032,23 @@ class ScheduleStore:
                 ):
                     found.setdefault(str(row["schedule_id"]), []).append(_row_to_run(row))
             return found
+
+        return await self._run(op)
+
+    async def agent_runs_since(self, session_id: str, since: float) -> int:
+        """Runs this agent session asked for on demand since an instant, for its budget.
+
+        Every request counts, whatever it came to: the budget bounds a looping caller,
+        and a loop of refused runs is still a loop.
+        """
+
+        def op() -> int:
+            row = self._db.execute(
+                "SELECT COUNT(*) AS total FROM schedule_runs WHERE origin='agent'"
+                " AND requested_by=? AND started_at>=?",
+                (session_id, since),
+            ).fetchone()
+            return int(row["total"] if row else 0)
 
         return await self._run(op)
 
