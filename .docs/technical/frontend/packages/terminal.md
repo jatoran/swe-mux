@@ -50,10 +50,13 @@ It also names the `PASTE_UNCLAIMED_PHASE` its content-free sibling reports under
 
 `terminalCaretPlacement.ts` is the tap-routing and caret-steering arithmetic, and the single declared home for per-harness caret deviations.
 Routing keys on the terminal's **measured mouse mode** rather than on a harness name, so any application that negotiated tracking is handed a forwarded touch tap and positions its own caret.
-`caretResolverForBackend` is the registry the mouse-less harnesses (Codex, OMP, pi, agy) are steered through; each resolver encodes one measured composer contract and the refusals that keep arrow keys out of that harness's pickers.
+`caretResolverForBackend` is the registry the mouse-less harnesses (Codex, OMP, pi, agy, and inline Claude) are steered through; each resolver encodes one measured composer contract and the refusals that keep arrow keys out of that harness's pickers.
+Claude is also forwarded to when it runs fullscreen and takes the mouse; the mouse mode picks the path, never a renderer check.
 A CLI that redraws its composer breaks its resolver silently, so a new contract is added beside the old one, pinned by a capture in `frontend/test/fixtures/composer/`, and `unreadComposerTap` reports a tap on a screen no resolver recognised.
 A resolver also returns that contract as a `ComposerRegion` rectangle, so reading a draft back and steering a caret into it cannot disagree about where the composer is.
-`composerRegionForBackend` is the wider registry over the same measurements: it adds Claude, which negotiates mouse tracking and therefore needs no caret resolver but whose draft is still on screen.
+`composerRegionForBackend` is the registry of readable drafts over the same measurements.
+Claude's reader is the one not derived from its resolver: both share `claudeComposerFrame`, and the reader refuses shell mode's `!` prompt, which the resolver steers.
+`drawnRowText` is the one definition of a composer row's drawn characters, shared by the resolvers' placeholder checks and `composerText.ts`.
 
 `composerText.ts` is the pure assembly on top: dim cells dropped so a placeholder hint and a ghost completion never reach the clipboard, soft wraps rejoined at the measured wrap column, trailing box padding discarded, and `null` reserved for "this screen is not showing a readable draft" as distinct from an empty one.
 `readComposerState` classifies the same region for the daemon as `empty`, `placeholder` (a harness's declared undimmed hint, with the caret parked), `draft`, or `unreadable`, and uses the caret to catch text it cannot see; `TerminalPane` sends it as a `composer_reading` frame once output settles and only when its parsed position equals the server's (`../../../design/features/terminal-input.md`).

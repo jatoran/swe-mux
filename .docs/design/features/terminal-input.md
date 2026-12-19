@@ -58,13 +58,14 @@ Selection drags, long-press selection, modified clicks, read/select mode, scroll
 
 Routing is decided by the terminal's measured mouse mode, not by which harness is running.
 An application that turned mouse reporting on asked for clicks and positions its own caret from them, so a still touch release in such a pane is forwarded and nothing harness-specific is involved.
-Claude and opencode both negotiate tracking and both behave this way; a shell application that enables reporting gets the same treatment for free.
+Fullscreen Claude and opencode both negotiate tracking and both behave this way; a shell application that enables reporting gets the same treatment for free.
 Desktop mouse events already enter xterm directly - measured against a live opencode pane, a plain click moves its caret with no help from this layer - so only touch needs the synthesized `mousedown`/`mouseup` pair, because a touch's own compatibility mouse event is the one the pane suppresses.
 That suppression is also why one tap produces exactly one press/release pair.
 
 Everything else enables no terminal mouse mode, so its path is bounded cursor steering rather than a fabricated mouse sequence.
 `caretResolverForBackend` is the single declared home for those per-harness deviations: a harness either appears in that registry or gets no tap behaviour, and adding one means measuring its composer rather than adding a name check anywhere else.
-Codex, OMP, pi, and agy are the four entries.
+Codex, OMP, pi, agy, and Claude are the five entries.
+Claude is on both sides of the routing and the measured mouse mode alone picks one: fullscreen Claude takes the mouse and is handed the tap, while inline Claude - the default since at least v2.1.353, measured 2026-12-19 with `"tui": "fullscreen"` set and not honoured - takes none and is steered.
 The client recognizes the Codex composer from its `›`/`!`/`»` prefix, two-column text inset, visible hardware cursor, tail position, and its frame, then sends unicast Left/Right batches through xterm's ordinary input path.
 The frame is two full-width `─` rules with nothing between them and the draft, measured on 0.178.0 (2026-12-18, inline as mux launches it, at 100x30 and 46x40).
 Codex up to at least 0.163.0 drew a background block instead, or blank rows on the terminal's default background when its palette probe was unavailable, and both still resolve.
@@ -85,7 +86,15 @@ agy negotiates no mouse protocol and parks its visible hardware cursor on the ca
 It word-wraps, so a row ends at its own last visible character rather than at a fixed column; Left and Right step one character through the draft across both soft wraps and line breaks, and are inert past either end, so a batch that overshoots cannot do anything but move back.
 Its dialogs are refused by structure rather than by name: the tool approval marks its options with the same `>` at column 0 but draws no bottom rule and hides the caret, the folder-trust dialog draws no rules at all, and `/model` leaves the composer drawn while parking the hidden caret in the picker below it, where Left and Right would change the effort level.
 The `/` completion list draws below the bottom rule and leaves the caret in the draft, so the draft stays steerable while it is open, and so does a composer under a running turn.
-The Codex and agy contracts and refusals are asserted against real captured screens (`frontend/test/fixtures/composer/`), parsed by the app's own xterm.
+The inline Claude composer is its measured 2.1.353 shape (2026-12-19, a real ConPTY at 46x40 and 100x30): two full-width `─` rules bracket the draft, the first visible row carries `❯` at column 0 and U+00A0 at column 1, continuation rows leave both columns blank, text runs from column 2, and the last two columns are never written.
+Shell mode (`!` typed first) draws `!` in place of `❯` and is otherwise the same composer, so it is steered too.
+Claude shows its hardware cursor on the caret in the composer and hides it in every picker and dialog, and the resolver refuses a hidden cursor first.
+Its dialogs are also refused by structure: folder trust, tool approval, `/model`, `/permissions` and `/config` mark their selection with `❯` at column 1 or 2 rather than 0, and none sits between two rules - which is what refuses the tool approval's amend field, the one dialog state that shows the cursor.
+The agents view (`←` on an empty composer) draws a new session's composer in the same frame and is refused by its hidden cursor and by its footer.
+Claude word-wraps, so a row ends one past its last character; a row one word fills to column `cols-3` continues at the next row's start, and the boundary after it is reached only when that row ends the draft.
+`/` and `@` lists draw below the bottom rule and leave the caret in the draft.
+The region reader accepts only `❯`: steering a shell-mode caret is safe, but reading an empty shell-mode composer as `empty` would let a queued message be delivered into it and run as a command.
+The Codex, agy and Claude contracts and refusals are asserted against real captured screens (`frontend/test/fixtures/composer/`), parsed by the app's own xterm.
 Each batch waits for the CLI's redraw and re-reads the hardware cursor before continuing.
 If the movement crosses the target it switches to single-key precision; popup height changes are handled by anchoring the target row to the composer's own anchor row.
 The operation stops on user input, selection, resize, replay, ownership loss, buffer changes, hidden panes, missing progress, or a changed composer.
@@ -444,12 +453,15 @@ that mux never sent. The screen is the truth.
   for caret steering; `ComposerRegion` re-expresses that same measurement as a readable
   rectangle, and the readers for Codex, OMP and pi are their existing caret resolvers - which is
   also what refuses a dialog, a picker, or ordinary output sitting under the cursor.
-- **Claude appears there and only there.** It negotiates mouse tracking, so it positions its own
-  caret and needs no caret resolver, but its draft is still on screen. Measured against
-  v2.1.238 at 100x30: two full-width `─` rules bracket the draft, the first visible row carries
-  `❯` plus U+00A0, continuation rows leave those two columns blank, text runs from column 2, and
-  the editor wraps at `cols-2`. Its `/` completion list renders above the top rule, outside the
-  composer entirely, so unlike pi there is no picker to refuse.
+- **Claude's reader is not derived from its caret resolver.** Both stand on one frame detection
+  (`claudeComposerFrame`), measured against v2.1.238 and re-measured against v2.1.353: two
+  full-width `─` rules bracket the draft, the first visible row carries `❯` plus U+00A0,
+  continuation rows leave those two columns blank, text runs from column 2, and the editor wraps
+  at `cols-2`. Its `/` completion list renders outside the rules (above them on v2.1.238, below
+  on v2.1.353), so unlike pi there is no picker inside the frame to refuse.
+  The two differ in exactly one declared place: the reader accepts only `❯`, and the resolver
+  also accepts shell mode's `!`, because an empty shell-mode composer read as `empty` would let a
+  queued message be delivered into it and run as a command.
   Its **agents view** (`←` on an empty composer, v2.1.302) is refused: it draws a composer of its
   own in the same frame, for a *new* session, and its footer ("enter to return", "enter to
   create") is the positive detection.

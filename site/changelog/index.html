@@ -1117,10 +1117,10 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       <div class="relgroups">
         <div><span class="k">Added</span> <span class="sep">9 entries</span></div>
         <div><span class="k">Changed</span> <span class="sep">3 entries</span></div>
-        <div><span class="k">Fixed</span> <span class="sep">12 entries</span></div>
+        <div><span class="k">Fixed</span> <span class="sep">13 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 24 entries</summary>
+        <summary>all 25 entries</summary>
         <div class="changetype">Added</div>
         <ul class="bullets">
           <li><span><b>Schedule groups.</b> A schedule can name a group. Each time it starts a session, the session is filed under that heading in the sidebar, and the Schedule tab lists schedules in foldable sections by group, with the ungrouped ones split into Recurring and One-off. Which sections are folded is remembered on each device.</span></li>
@@ -1148,6 +1148,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
           <li><span><b>A message queued for an agent that is still starting waits until it is ready.</b> Text sent too early reached the agent damaged, most often in a session that had just been reopened. The Queue tab now says the agent is still starting, and the message goes a few seconds after it is ready. If a message does arrive damaged, the Queue tab says what went missing.</span></li>
           <li><span><b>Clicking or tapping in a Codex message moves the cursor there again.</b> Newer Codex versions draw their input box differently, and swe-mux no longer recognised it. Copy input works in Codex again for the same reason, and a queued message is no longer held back because swe-mux could not see that the box was empty.</span></li>
           <li><span><b>A tap on a Codex menu no longer sends it arrow keys.</b> swe-mux could take an open menu such as <code>/permissions</code> for a message being written.</span></li>
+          <li><span><b>Clicking or tapping in a Claude message moves the cursor there.</b> Recent Claude Code versions draw their input box in the terminal itself rather than full screen, and there they do not take clicks, so a tap in the message did nothing, most noticeably on a phone. swe-mux now moves the cursor there itself, as it does for Codex and Antigravity, including in shell mode (<code>!</code>). A tap on a Claude dialog or menu, such as a permission prompt, still does nothing, and a full-screen Claude still places the cursor itself.</span></li>
           <li><span><b>A Claude limit you reset yourself can be marked as a manual reset.</b> Only Codex offered it. When two providers reset at once, each now has its own answer.</span></li>
           <li><span><b>Closing a session takes you back to the one you were on before it.</b> Focus often landed on the first tab instead, because the list refreshing while the session shut down put that tab in front. It now always returns to the previous session while its tab is open, also in another split, after a page reload, and through a whole run of closes.</span></li>
           <li><span><b>The Schedule tab opens quickly in a Project with many schedules.</b> A Project with about 200 schedules took around ten seconds to list them. They are now read together, paused and finished ones are read when you open their section, and reopening the tab shows the last list straight away.</span></li>
