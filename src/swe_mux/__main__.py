@@ -23,6 +23,7 @@ from .listener_guard import ListenerGuard, ledger_writer
 from .logsetup import enable_crash_tracebacks, setup_daemon_logging
 from .proactor_accept import resilient_event_loop
 from .process_reaper import process_in_job
+from .search_path import CMD_PATH_LIMIT, normalize_environment_in_place
 from .server import create_app, wait_runtime_ready
 from .spawn_contract import shed_inherited_session_identity
 from .tailscale import enable_mobile_voice_serve, listener_hosts, reconcile_gateway_serve
@@ -421,6 +422,40 @@ def _shed_inherited_session_identity() -> None:
         )
 
 
+def _normalize_inherited_search_path() -> None:
+    """Drop duplicate PATH entries this daemon inherited from whatever launched it.
+
+    A redeploy run from inside a session hands the successor that session's PATH:
+    the old daemon's plus one more copy of the session shell's own layer, so it grew
+    by about a dozen entries per in-session redeploy until cmd.exe's 8191-character
+    limit made `node` and every `.cmd` shim unresolvable (`search_path`). Duplicates
+    only, first occurrence kept, so no lookup this process or a child makes can
+    change; the bundle's own `_internal` entries stay here and are removed for
+    sessions instead. Before anything is spawned, so every child starts bounded.
+    """
+    report = normalize_environment_in_place(os.environ)
+    logger = logging.getLogger(__name__)
+    if report is None:
+        logger.info("daemon search path absent; nothing to normalize")
+        return
+    logger.info(
+        "daemon search path normalized entries=%d->%d chars=%d->%d duplicates=%d",
+        report.entries_before,
+        report.entries_after,
+        report.chars_before,
+        report.chars_after,
+        report.duplicates_removed,
+    )
+    if report.exceeds_cmd_limit:
+        logger.warning(
+            "daemon search path is %d characters after removing duplicates, over "
+            "cmd.exe's %d-character limit; commands run through cmd will not resolve "
+            "in sessions - shorten the system or user PATH",
+            report.chars_after,
+            CMD_PATH_LIMIT,
+        )
+
+
 def _print_path_hint(config: Config) -> None:
     """Tell a first-time user where their commands are, when they are unreachable.
 
@@ -511,6 +546,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     apply_gil_switch_interval(config.gil_switch_interval_ms)
     _warn_if_inside_job(config)
     _shed_inherited_session_identity()
+    _normalize_inherited_search_path()
     _print_path_hint(config)
     if args.relaunch_wait:
         wait_for_port_free(config.host, config.port)
