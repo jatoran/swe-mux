@@ -432,6 +432,12 @@
     is a conversation that grew while no reconcile ran for that whole week; opening it in History
     measures it and reindexes then. The listing's time-summary refresh skips a compressed row that
     already has a summary for the same reason.
+  - A Codex thread that continued in a new file is discovered **once, at its newest file**
+    (`reconcile.newest_file_per_conversation`,
+    declared by `ConversationDiscovery.conversation_spans_files`): every file of the thread names the thread, and an older
+    one read alone is only the conversation's first part. Reporting each file made every start
+    re-index a split thread from the oldest file it reached (measured 2026-12-20: 13 of 77
+    messages, restored to that after every repair).
   Compression keeps a conversation's name and its `(0, total)` watermark, so a row indexed while
   plain stays current; before 2026-12-20 swe-mux could not read the compressed form at all, and
   1,720 of 2,155 Codex rows on the development host had a transcript that would not open, page,

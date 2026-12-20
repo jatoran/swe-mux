@@ -87,7 +87,7 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   Codex compresses a conversation about a week after its last message, and swe-mux could not read the compressed file, so most Codex sessions older than a week would not open in History, could not be resumed or branched, and their transcript stopped where swe-mux had last read it.
   They now read exactly as before they were compressed, and resuming one works.
 - **Codex conversations resumed more than once are no longer cut short.**
-  When a resumed Codex conversation continues in a new file, swe-mux lost the thread from the third file on: the transcript would not open, and History and search kept only the start of the conversation.
+  When a resumed Codex conversation continues in a new file, swe-mux lost the thread from the third file on, and every start of swe-mux re-indexed such a conversation from its first file alone: the transcript would not open, and History and search kept only the start of the conversation.
   The whole conversation now reads, and its search index catches up.
 - **Claude Code no longer shows as ready right after you send a message with an image.**
   Sending a pasted image, or a message that arrives with an agent's message or a reminder attached, could mark the session ready a second later and keep it that way until the agent's next tool call, up to a couple of minutes, including while it compacted.

@@ -422,19 +422,49 @@ def scan_external_transcripts(
                     except OSError:
                         continue
         discovered.sort(key=lambda item: item[0], reverse=True)
+        inspected: list[ExternalTranscript] = []
         for _, path in discovered if limit is None else discovered[:limit]:
             if should_cancel is not None and should_cancel():
-                return found
+                return found + inspected
             try:
                 transcript = inspect(path)
             except OSError:
                 transcript = None
             if transcript:
-                found.append(transcript)
+                inspected.append(transcript)
             scanned += 1
             if on_progress is not None:
                 on_progress(scanned)
+        if discovery.conversation_spans_files:
+            inspected = newest_file_per_conversation(inspected)
+        found.extend(inspected)
     return found
+
+
+def newest_file_per_conversation(items: list[ExternalTranscript]) -> list[ExternalTranscript]:
+    """Each conversation once, at the file it is read from: its newest.
+
+    For a harness whose conversation can span files
+    (`ConversationDiscovery.conversation_spans_files`). A Codex resume can continue a
+    thread in a new file, and every file of the thread names the thread in its own
+    first record, so each one inspects as the conversation. The newest chains back
+    through the others (`codex_history`); any older file read on its own is the
+    conversation's first part only. Reporting them all made every
+    reconcile re-index a split conversation from whichever file it reached last,
+    which was the oldest: measured 2026-12-20, a thread of three files indexed at
+    13 of its 77 messages, put back there at every start. File names begin with
+    their creation time, so the newest sorts last; the same rule
+    `CodexAdapter.transcript_path` locates a thread by.
+    """
+    newest: dict[str, ExternalTranscript] = {}
+    for item in items:
+        held = newest.get(item.native_id)
+        if held is None or (
+            item.path is not None and held.path is not None and item.path.name > held.path.name
+        ):
+            newest[item.native_id] = item
+    kept = {id(item) for item in newest.values()}
+    return [item for item in items if id(item) in kept]
 
 
 async def scan_external_transcripts_async(

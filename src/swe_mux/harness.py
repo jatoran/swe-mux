@@ -142,6 +142,12 @@ class ConversationDiscovery:
     rollout a week after its last write, so without it discovery stops seeing a
     conversation exactly when it goes cold.
 
+    `conversation_spans_files` marks a CLI that can continue one conversation in a
+    new file, every file of which names the conversation; the newest (whose name sorts
+    last) is the one it is read from, so discovery reports only that one. Codex does
+    this on a resume, and reporting each file made every reconcile re-index such a
+    conversation from its oldest part.
+
     `None` on the whole field is a *declared* refusal: mux does not discover this
     harness's past conversations, and the reason belongs beside the declaration.
     """
@@ -151,6 +157,7 @@ class ConversationDiscovery:
     cwd_scoped: bool = False
     store: bool = False
     compressed_suffix: str | None = None
+    conversation_spans_files: bool = False
 
     def __post_init__(self) -> None:
         if self.store:
@@ -1426,7 +1433,10 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         rollout_file_prefix="rollout-",
         conversation_store_file=None,
         conversation_discovery=ConversationDiscovery(
-            subdirectory=("sessions",), pattern="rollout-*.jsonl", compressed_suffix=".zst"
+            subdirectory=("sessions",),
+            pattern="rollout-*.jsonl",
+            compressed_suffix=".zst",
+            conversation_spans_files=True,
         ),
         reports_transcript_path=True,
         provider_account_management=True,

@@ -418,6 +418,20 @@ def test_discovery_finds_a_cold_conversation_under_its_plain_name(tmp_path: Path
     assert found[SEGMENT_2].path == both and not found[SEGMENT_2].compressed
 
 
+def test_discovery_reports_a_split_thread_once_at_its_newest_file(tmp_path: Path) -> None:
+    """Every file of a thread names the thread; only the newest is the conversation.
+
+    Reporting each file made the startup reconcile re-index the thread from the
+    oldest one, which holds its first part only - every start, after any repair.
+    """
+    first, _second, third = segmented_thread(tmp_path / ".codex" / "sessions")
+    compress(first)
+
+    found = scan_external_transcripts(tmp_path, backends=["codex"])
+
+    assert [(item.native_id, item.path) for item in found] == [(THREAD, third)]
+
+
 def test_an_indexed_cold_conversation_is_current_without_decoding_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
