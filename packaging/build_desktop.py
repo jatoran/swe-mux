@@ -701,6 +701,10 @@ def verify_no_gpl_av(bundle_root: Path) -> None:
 # while the graph itself keeps existing. That reasoning is in the spec, next to
 # the line that does it. It shows up here as extension modules
 # (`_msi.pyd`, `_wmi.pyd`, `winsound.pyd`) rather than as package directories.
+#
+# `zstandard` (1.2 MB, since 2026-12-20) is a base dependency the daemon imports
+# at module scope: Codex compresses every rollout a week after its last write, and
+# `swe_mux.transcript_files` is how History, Resume and Branch read one.
 EXPECTED_BUNDLE_PACKAGES = frozenset(
     {
         "PIL",
@@ -733,6 +737,7 @@ EXPECTED_BUNDLE_PACKAGES = frozenset(
         "win32",
         "winpty",
         "yarl",
+        "zstandard",
     }
 )
 
