@@ -802,6 +802,48 @@ async def test_claude_local_command_records_never_begin_turns() -> None:
     assert drain(queue) == []
 
 
+async def test_claude_hidden_records_never_close_a_running_hook_turn() -> None:
+    """A hidden record is injected context, not the local command the empty-turn close
+    is for: Claude writes one beside a pasted image, a hook's injected context and a
+    timer, seconds into a turn that goes on to run."""
+    session = cast(Any, ReplaySession("claude"))
+    events = EventBus()
+    queue = events.subscribe()
+    await apply_hook_observation(session, "UserPromptSubmit", {}, events)
+    assert session.record.state == "working"
+
+    for content in (
+        [{"type": "text", "text": "[Image: source: D:\\PROJECTS\\app\\shot.png]"}],
+        "<system-reminder>The user sent their latest message while you were working.",
+        "Another Claude session sent you a message.",
+        [{"type": "text", "text": "Timer set by the user has fired."}],
+    ):
+        await _claude(
+            session, {"type": "user", "isMeta": True, "message": {"content": content}}, events
+        )
+        assert session.record.state == "working"
+
+    assert "turn_ended" not in [item.type for item in drain(queue)]
+
+
+async def test_claude_local_command_closes_the_empty_turn_its_hook_opened() -> None:
+    """The case the empty-turn close exists for, and still its only trigger."""
+    session = cast(Any, ReplaySession("claude"))
+    events = EventBus()
+    queue = events.subscribe()
+    await apply_hook_observation(session, "UserPromptSubmit", {}, events)
+    assert session.record.state == "working"
+
+    await _claude(
+        session,
+        {"type": "user", "message": {"content": "<command-name>/model</command-name>"}},
+        events,
+    )
+
+    assert session.record.state == "idle"
+    assert "turn_ended" in [item.type for item in drain(queue)]
+
+
 async def test_claude_interrupt_record_aborts_turn_even_after_hook_authority() -> None:
     session = cast(Any, ReplaySession("claude"))
     events = EventBus()

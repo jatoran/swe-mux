@@ -83,6 +83,9 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   Recent Claude Code versions write new kinds of record into their transcripts, and swe-mux took them for a format it did not understand and stopped reporting the session's model and token use, often for the whole session.
   A fresh Codex session could also miss its model, because Codex names it once at the start of a turn, in the second before swe-mux had confirmed the transcript was the session's own.
   Both now report from the first reply, and a session that already ended without them is filled in from its transcript.
+- **Claude Code no longer shows as ready right after you send a message with an image.**
+  Sending a pasted image, or a message that arrives with an agent's message or a reminder attached, could mark the session ready a second later and keep it that way until the agent's next tool call, up to a couple of minutes, including while it compacted.
+  It now stays working until the turn ends.
 - **Codex no longer shows as ready while it is still working.**
   Any Codex turn longer than a minute could flip to ready whenever Codex paused to think or write a long change, and messages waiting in the queue could be sent into the middle of the turn.
   swe-mux now goes by Codex's own record of when a turn starts and ends.

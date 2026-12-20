@@ -1117,10 +1117,10 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       <div class="relgroups">
         <div><span class="k">Added</span> <span class="sep">9 entries</span></div>
         <div><span class="k">Changed</span> <span class="sep">3 entries</span></div>
-        <div><span class="k">Fixed</span> <span class="sep">13 entries</span></div>
+        <div><span class="k">Fixed</span> <span class="sep">14 entries</span></div>
       </div>
       <details class="relmore">
-        <summary>all 25 entries</summary>
+        <summary>all 26 entries</summary>
         <div class="changetype">Added</div>
         <ul class="bullets">
           <li><span><b>Schedule groups.</b> A schedule can name a group. Each time it starts a session, the session is filed under that heading in the sidebar, and the Schedule tab lists schedules in foldable sections by group, with the ungrouped ones split into Recurring and One-off. Which sections are folded is remembered on each device.</span></li>
@@ -1143,6 +1143,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
         <ul class="bullets">
           <li><span><b><code>npm</code> and other <code>.cmd</code> tools no longer stop working in sessions after repeated redeploys.</b> Each redeploy or daemon restart run from inside a session gave new sessions a longer PATH, because the same folders were added again every time. After enough of them PATH passed 8191 characters, and Windows' command prompt then ignores it entirely, so <code>node</code>, <code>npm</code> and every <code>.cmd</code> tool stopped resolving in those sessions. New sessions now get each folder once, and the daemon removes duplicate folders from its own PATH when it starts. Sessions that were already open keep their PATH until they are restarted.</span></li>
           <li><span><b>Sessions report their model and token use again.</b> Recent Claude Code versions write new kinds of record into their transcripts, and swe-mux took them for a format it did not understand and stopped reporting the session's model and token use, often for the whole session. A fresh Codex session could also miss its model, because Codex names it once at the start of a turn, in the second before swe-mux had confirmed the transcript was the session's own. Both now report from the first reply, and a session that already ended without them is filled in from its transcript.</span></li>
+          <li><span><b>Claude Code no longer shows as ready right after you send a message with an image.</b> Sending a pasted image, or a message that arrives with an agent's message or a reminder attached, could mark the session ready a second later and keep it that way until the agent's next tool call, up to a couple of minutes, including while it compacted. It now stays working until the turn ends.</span></li>
           <li><span><b>Codex no longer shows as ready while it is still working.</b> Any Codex turn longer than a minute could flip to ready whenever Codex paused to think or write a long change, and messages waiting in the queue could be sent into the middle of the turn. swe-mux now goes by Codex's own record of when a turn starts and ends. For every agent, when swe-mux can only guess from the screen that a turn is over, it no longer sends waiting messages or announces that the agent has finished.</span></li>
           <li><span><b>A Resume later message is no longer cut off.</b> The message was pasted into the reopened session, and one that landed while the agent was still starting could lose its first words or its line breaks. Claude, Codex and Antigravity now start on the message. It still waits in the Queue tab while auto-delivery is off or paused, and during quiet hours.</span></li>
           <li><span><b>A message queued for an agent that is still starting waits until it is ready.</b> Text sent too early reached the agent damaged, most often in a session that had just been reopened. The Queue tab now says the agent is still starting, and the message goes a few seconds after it is ready. If a message does arrive damaged, the Queue tab says what went missing.</span></li>

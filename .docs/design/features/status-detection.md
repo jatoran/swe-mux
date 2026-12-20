@@ -216,6 +216,13 @@ Measured 2026-10-18, 36 of the 37 PTY-backstop recoveries in the preceding four 
 Closing a turn there would be wrong the other way, because a mid-turn compaction writes the same record inside a turn that goes on; before the rule, that record also superseded the running turn and restarted its timer.
 Fixtures: `claude-compaction-idle`, `claude-compaction-mid-turn`.
 
+**A hidden record is not a turn boundary either.**
+Claude writes `user` records flagged `isMeta: true` that nobody submitted: one beside every pasted image (`[Image: source: …]`), every hook-injected context block (agent messages, system reminders), every timer and skill body.
+They open no turn and close none.
+The only record that closes a turn nothing will finish is a local command's own (`<command-…>`, `<local-command-…>`), and only inside the empty-turn window after the hook-opened turn (`_complete_empty_hook_turn`), because a local command never reaches the model and so never produces a `Stop`.
+Reading every hidden record as that evidence was a measured failure: over the 30 days to 2026-12-20 it closed 263 turns, 255 of which went on to produce output, so the pane read `idle` for a median of 7 s and up to 134 s while the agent worked, including straight through a compaction.
+Fixture: `claude-hidden-record-keeps-hook-turn`.
+
 **Terminal latch.** `exited`/`crashed` is process ground truth, so once a record is in one of
 them only `source="daemon"` may move it out; every other source is refused and ledgered
 (`kind: transition_refused`, `reason: terminal_latch`). `force` does not override it — force

@@ -52,6 +52,11 @@
       "guard": "tests/test_session_reliability.py::test_natural_exit_releases_conpty_but_retains_scrollback",
       "root_cause": "A process death mid-turn produces no transcript terminal record; PTY ground truth maps the exit code to crashed/exited and permanently blocks delivery."
     },
+    "hidden_record_closed_hook_turn": {
+      "fixture": "claude-hidden-record-keeps-hook-turn.json",
+      "guard": "tests/test_observation.py::test_claude_hidden_records_never_close_a_running_hook_turn",
+      "root_cause": "The empty-turn close for local commands also fired on any isMeta record, and Claude writes one beside every pasted image, hook-injected context block and timer in the first seconds of a turn that goes on to run; 255 of 263 such closes in 30 days showed idle for a median of 7 s and up to 134 s while the agent worked, including across a compaction."
+    },
     "compaction_mid_turn": {
       "fixture": "claude-compaction-mid-turn.json",
       "guard": "tests/test_status_contract.py::test_compaction_records_never_disturb_turn_state",

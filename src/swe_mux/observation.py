@@ -2730,6 +2730,16 @@ async def _complete_empty_hook_turn(session: Session, events: EventBus) -> None:
     command. Such a turn never reaches the model, so no Stop/completion evidence
     will ever arrive; without this it stays "working" forever. A genuinely active
     turn is protected by the recency and no-activity guards.
+
+    Only a local command's own record (`_is_local_command_text`) is evidence of
+    that. A hidden ``isMeta`` record is not, and used to be read as one: Claude
+    writes one beside every pasted image (``[Image: source: …]``), every
+    hook-injected context block (agent messages, system reminders) and every
+    timer, in the first seconds of a turn that goes on to run. Measured over 30
+    days to 2026-12-20, 263 turns were closed that way and 255 of them went on
+    to produce output, showing ``idle`` for a median of 7 s and up to 134 s
+    while the agent worked; the other 8 ended through an interrupt record or the
+    next prompt, which close a turn on their own.
     """
     state = _observation_state(session)
     if not state.get("root_turn_active") or state.get("turn_saw_activity"):
@@ -5452,8 +5462,12 @@ async def _claude(session: Session, event: dict[str, Any], events: EventBus) -> 
             return
         content = message.get("content")
         text = _claude_user_text(content)
-        if event.get("isMeta") is True or _is_local_command_text(text):
+        if _is_local_command_text(text):
             await _complete_empty_hook_turn(session, events)
+            return
+        if event.get("isMeta") is True:
+            # Injected context, never a submission and never a turn boundary: it
+            # neither opens a turn nor closes one (`_complete_empty_hook_turn`).
             return
         if _is_interrupt_text(text):
             await _finish_root_turn(
