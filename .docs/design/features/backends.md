@@ -442,8 +442,10 @@ The guarded assertions themselves did not move: a real turn still has to produce
   frozen windowed swe-mux.exe also attaches to the invoking shim's console and forwards
   its std streams before spawning the agent, so children run in the caller's terminal
   instead of fresh visible console windows.
+- `inbox_hook` declares whether a local helper can deliver [inbox context](agent-inbox.md) inline (Claude) or by receipt (Codex).
+  Other harnesses retain the terminal path.
 - Claude receives atomically generated per-session hook settings for `SessionStart`,
-  `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`,
+  `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`,
   `PermissionRequest`, `Notification`, `SubagentStart`, `SubagentStop`, `Stop`, and
   `SessionEnd`. The subagent pair feeds the `subagents` standing-activity count but does not
   own it: `SubagentStop` fires every time an async agent comes to rest and long before it

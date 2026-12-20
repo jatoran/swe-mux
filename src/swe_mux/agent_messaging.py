@@ -583,6 +583,8 @@ class AgentMessagingService:
         delivery: str | None = None,
         envelope: str | None = None,
         dry_run: bool = False,
+        priority: str = "normal",
+        expected_run: str | None = None,
     ) -> dict[str, Any]:
         """Stage a message from the calling session into ``target``'s queue.
 
@@ -616,6 +618,8 @@ class AgentMessagingService:
                 "agent-to-agent messaging is disabled on this mux install",
                 status=403,
             )
+        if priority not in {"normal", "urgent", "fyi"}:
+            raise QueueError("invalid_priority", "use normal, urgent or fyi", status=400)
         text = str(body or "").strip()
         if not text:
             raise QueueError("invalid_body", "body must not be empty", status=400)
@@ -844,6 +848,8 @@ class AgentMessagingService:
             body=text,
             envelope=effective_envelope,
         )
+        if expected_run and destination.record.agent_run_id != expected_run:
+            raise QueueError("target_run_replaced", "the subscriber changed runs")
         message = await self.queue.enqueue(
             message_id=message_id,
             target_session_id=target_id,
@@ -869,7 +875,8 @@ class AgentMessagingService:
                 "reason": str(reason or "")[:500] or None,
                 "created_at": time.time(),
             },
-            payload={"kind": "agent_notify", "version": 2},
+            payload={"kind": "agent_notify", "version": 2,
+                     **({"priority": priority} if priority != "normal" else {})},
             constraints={"expires_at": expires_at, "delivery": mode},
         )
         deduplicated = bool(message.get("deduplicated"))
@@ -982,9 +989,8 @@ class AgentMessagingService:
         """How the delivery itself will happen, once something presses send."""
         if mode == DELIVERY_NOW:
             return (
-                " If the target is mid-turn it is written into that turn as soon as"
-                " that is safe - the CLI takes it at its next turn boundary, so the"
-                " turn is not stopped - and otherwise it is delivered at the prompt."
+                " It can attach at the next root hook mid-turn or arrive at the"
+                " next safe prompt. The turn is not stopped."
             )
         return " It waits for the target's prompt and never interrupts an active turn."
 
@@ -1079,7 +1085,7 @@ class AgentMessagingService:
             return f"Staged as an inert draft; a human must arm and send it.{fallen_back}"
         if outlook.get("auto_delivery"):
             return (
-                "Armed. It waits for head-of-line order and delivery readiness."
+                "Armed in the recipient's inbox."
                 f"{AgentMessagingService._delivery_sentence(mode)}{fallen_back}"
             )
         return (

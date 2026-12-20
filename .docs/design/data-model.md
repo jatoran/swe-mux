@@ -408,7 +408,11 @@ Fields and invariants: `features/daemon-resilience.md`.
   including `deleted_at`. Delete blanks the body and action-bearing JSON immediately, hides
   the row from every read surface, and retains the content-free row until normal retention
   so sender correlation retries resolve to the deleted identity instead of recreating it.
-- `queue_deliveries`: the delivery audit — per attempt: revision, target identity,
+- `inbox_members` and `inbox_posts` (prompt queue schema 10) persist project channel memberships, conversation cursors and ordered posts.
+  The existing queue retention sweep also ages out old posts and inactive subscriptions.
+  [Agent inbox](features/agent-inbox.md) describes the lifetime and limits.
+- `queue_deliveries` records one attempt per revision and target identity,
+  including the `hook` initiator with a batch receipt even for a single attachment,
   readiness state + reasons, explicit-confirmation flag, `interjected` (the write landed in a
   running turn — not derivable from the other two, since an interject is neither `safe` nor a
   human override, and it is the one delivery shape that had to be separately authorized),

@@ -219,7 +219,7 @@ async def test_a_dry_run_reports_the_mode_and_any_fallback_without_spending(
         harness.manager.sessions["s1"], target="s2", body="check", dry_run=True
     )
     assert preview["delivery"] == "now"
-    assert "written into that turn" in preview["note"]
+    assert "next root hook" in preview["note"]
     assert harness.messaging._interjects_by_origin.get("s1", []) == []
 
 

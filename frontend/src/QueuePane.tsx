@@ -281,6 +281,7 @@ export function QueuePane({
   const [auto, setAuto] = useState<QueueAutoStatus | null>(null)
   const [autoOpen, setAutoOpen] = useState(false)
   const [showDone, setShowDone] = useState(false)
+  const [inbox, setInbox] = useState(false)
   const alive = useRef(true)
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const editorSessionRef = useRef(sessionId)
@@ -397,11 +398,15 @@ export function QueuePane({
     if (key) void queueDraftSaver.flush(key).then(() => queueDraftSaver.close(key))
   }, [sessionId])
   useEffect(() => {
+    setInbox(false)
     setEditing(null); setDraftState(null); setDeleteConfirmId('')
     setMenuId(''); setRetargetFor(''); setSendingAll(false); dismissNotice()
   }, [sessionId])
 
-  const messages = view?.messages ?? []
+  const messages = useMemo(
+    () => (view?.messages ?? []).filter(item => !!item.inbox === inbox), [view, inbox])
+  const pendingInbox = (view?.messages ?? []).filter(
+    item => item.inbox && isPendingQueueState(item.state)).length
   const head = useMemo(() => queueHead(messages), [messages, uiLocale.value, catalogRevision.value])
   const editingMessage = editing?.messageId
     ? messages.find(item => item.id === editing.messageId) ?? null
@@ -500,6 +505,7 @@ export function QueuePane({
    *  which is what makes pressing this cheap and what stops an abandoned one leaving a row
    *  behind. From the first non-empty keystroke it is an ordinary queued draft. */
   const startDraft = () => {
+    setInbox(false)
     if (editingRef.current?.floating) { editorRef.current?.focus(); return }
     openEditor(
       { key: `draft:${browserUuid()}`, messageId: '', body: '', floating: true, interrupt: false },
@@ -534,6 +540,23 @@ export function QueuePane({
     setEditing(null)
     setDraftState(null)
     void refresh()
+  }
+
+  const changeLane = async (next: boolean) => {
+    if (next === inbox || busyId || sendingAll) return
+    const editor = editingRef.current
+    if (editor) {
+      const saved = await queueDraftSaver.flush(editor.key)
+      if (saved?.dirty && (saved.messageId || saved.status === 'error')) {
+        say(t("QueuePane.sendAllUnsaved"))
+        return
+      }
+      await closeEditor()
+    }
+    setMenuId('')
+    setDeleteConfirmId('')
+    setShowDone(false)
+    setInbox(next)
   }
 
   /** Drop a draft that was never persisted. Once autosave has created the item this is not
@@ -592,6 +615,9 @@ export function QueuePane({
    *  stops: going on would deliver the version before it. */
   const sendAll = async () => {
     const open = editingRef.current
+    if (open && editorRef.current && editorRef.current.value !== open.body) {
+      onEditorInput(editorRef.current)
+    }
     setSendingAll(true)
     setDeleteConfirmId('')
     say('')
@@ -960,7 +986,10 @@ export function QueuePane({
         <span class={`queue-state queue-state-${message.state}`}>
           {STATE_LABEL[message.state] || message.state}
         </span>
-        {isHead && <span class="queue-next-marker">{t("QueuePane.c6c1c9a9c8")}</span>}
+        {isHead && !inbox && <span class="queue-next-marker">{t("QueuePane.c6c1c9a9c8")}</span>}
+        {message.delivered_by === 'hook' && <span class="queue-next-marker">{t("QueuePane.hook")}</span>}
+        {message.payload?.priority === 'fyi' && <span class="queue-item-schedule">{t("QueuePane.quiet")}</span>}
+        {message.payload?.priority === 'urgent' && <span class="queue-item-damage">{t("QueuePane.urgent")}</span>}
         {from && (<span class="queue-item-sender" title={message.origin?.reason || undefined}>
             {from}
             {message.chain_depth > 1 ? t("QueuePane.5c33ed947d", { chain_depth: message.chain_depth }) : ''}
@@ -1138,6 +1167,14 @@ export function QueuePane({
             ↗
           </button>)}
       </header>
+      {targetable && <div class="queue-lanes">
+        <button type="button" aria-pressed={!inbox} onClick={() => void changeLane(false)}>
+          {t("QueuePane.prompts")} <span>{Math.max(0, (view?.pending ?? 0) - pendingInbox)}</span>
+        </button>
+        <button type="button" aria-pressed={inbox} onClick={() => void changeLane(true)}>
+          {t("QueuePane.agentInbox")} <span>{pendingInbox}</span>
+        </button>
+      </div>}
       {/* Whether this target can take a message right now, and why not.
          *
          * Permanently on screen rather than behind a disclosure, because the
@@ -1152,7 +1189,8 @@ export function QueuePane({
          * what the list was being pushed down by. It opens over the list from the
          * mark instead: on hover with a mouse, on focus from the keyboard, and on a
          * press, which is what a touch screen has and what keeps it open to read. */}
-      {sessionTargeted && verdict && (<div class={`queue-readiness queue-readiness-${verdict.state}`}>
+      {inbox && <div class="queue-inbox-note">{t("QueuePane.inboxDelivery")}</div>}
+      {!inbox && sessionTargeted && verdict && (<div class={`queue-readiness queue-readiness-${verdict.state}`}>
           <div class="queue-readiness-line">
             <span class="queue-readiness-headline">{verdict.headline}</span>
             {verdict.summary && <span class="queue-readiness-summary" title={verdict.summary}>{verdict.summary}</span>}
@@ -1295,6 +1333,7 @@ export function QueuePane({
          * centred with its explanation when there is nothing queued, which is the one
          * state where the button is the whole content of the tab. */}
       <ul class={`queue-list${listEmpty ? ' queue-list-empty' : ''}`}>
+        {inbox && listEmpty && <li class="queue-empty">{t("QueuePane.inboxEmpty")}</li>}
         {listed.map(row)}
         {draftRow()}
         {!targetable && (<li class="queue-empty">{t("QueuePane.7d086337f3")}</li>)}
@@ -1302,7 +1341,7 @@ export function QueuePane({
             <button type="button" aria-expanded={showDone} onClick={() => setShowDone(value => !value)}>{rich("QueuePane.29dcece0e9", { value1: <span aria-hidden="true">{showDone ? '▾' : '▸'}</span>, length: done.length })}{damagedCount > 0 && (<span class="queue-item-damage">{' · '}{t("QueuePane.arrivedDamagedCount", { count: damagedCount })}</span>)}</button>
           </li>)}
         {showDone && done.map(row)}
-        {targetable && live && (<li ref={composeRef} class={`queue-compose${listEmpty ? ' queue-compose-alone' : ''}`}>
+        {!inbox && targetable && live && (<li ref={composeRef} class={`queue-compose${listEmpty ? ' queue-compose-alone' : ''}`}>
             {/* In the row that is always there and always in view, so a second message
                 brings the button in without moving the list. */}
             {(sendable.length > 1 || sendingAll) && (<button

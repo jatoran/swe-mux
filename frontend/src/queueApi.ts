@@ -28,6 +28,9 @@ export interface QueueConstraints {
 }
 
 export interface QueueMessage {
+  inbox?: boolean
+  delivered_by?: 'user' | 'auto' | 'hook' | null
+  payload?: { priority?: 'urgent' | 'fyi' } | null
   id: string
   target_session_id: string
   target_agent_run_id: string | null

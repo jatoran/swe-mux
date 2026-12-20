@@ -12,6 +12,10 @@ The install-wide master switch is off by default. Once an operator enables it, e
 Claude/Codex conversation receives a bounded default-on grant. Nothing here can arm a queue
 message on behalf of the user; a per-conversation opt-out remains available.
 
+The [agent inbox](agent-inbox.md) uses the same policy for a separate selection of armed peer messages and solicited replies.
+An idle batch consumes one automatic send.
+A hook attachment avoids terminal input and incurs no wake charge.
+
 ## Key concepts
 
 - **One master authorization, bounded per-conversation grants.** `auto_delivery_enabled`

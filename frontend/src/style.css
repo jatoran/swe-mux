@@ -5763,6 +5763,11 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .queue-pane-header{display:flex;align-items:center;gap:8px;min-height:34px;padding:4px 10px;border-bottom:1px solid var(--line)}
 .queue-pane-header .queue-popout{min-height:22px;padding:0 6px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);font:inherit;cursor:pointer}
 .queue-pane-header strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.queue-lanes{display:flex;gap:12px;padding:0 10px;border-bottom:1px solid var(--line)}
+.queue-lanes button{display:flex;align-items:center;gap:6px;background:none;color:var(--muted);font:inherit;cursor:pointer;padding:7px 2px;border:0;border-bottom:2px solid transparent}
+.queue-lanes button[aria-pressed=true]{border-bottom-color:var(--accent);color:var(--text)}
+.queue-lanes button span{padding:0 5px;border-radius:5px;background:var(--panel2);font-variant-numeric:tabular-nums}
+.queue-inbox-note{padding:7px 10px;color:var(--muted);font-size:12px;line-height:1.45;border-bottom:1px solid var(--line)}
 .queue-pane-header .queue-pane-status{margin-left:auto;color:var(--muted);white-space:nowrap}
 /* What the pane has to report - a refused send, a failed write, a recorded report - is an
    event, so it floats over the foot of the pane and leaves by itself. As a paragraph above

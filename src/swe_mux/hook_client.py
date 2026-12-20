@@ -102,6 +102,34 @@ def _post_for_decision(url: str, secret: str, body: bytes) -> tuple[bool, object
     return True, decision if isinstance(decision, dict) else None
 
 
+def _print_inbox(url: str, secret: str, raw: bytes) -> None:
+    """Only relay contextual output. This path cannot allow a permission."""
+    try:
+        result = json.loads(raw)
+    except ValueError:
+        return
+    inbox = result.get("inbox") if isinstance(result, dict) else None
+    if not isinstance(inbox, dict) or not isinstance(inbox.get("receipt"), str):
+        return
+    output = inbox.get("output")
+    if not isinstance(output, dict):
+        return
+    detail = output.get("hookSpecificOutput")
+    if isinstance(detail, dict) and isinstance(detail.get("additionalContext"), str):
+        reply: dict[str, object] = {"hookSpecificOutput": {
+            "hookEventName": detail.get("hookEventName"),
+            "additionalContext": detail["additionalContext"],
+        }}
+    elif output.get("decision") == "block" and isinstance(output.get("reason"), str):
+        reply = {"decision": "block", "reason": output["reason"]}
+    else:
+        return
+    sys.stdout.write(json.dumps({**reply, "systemMessage": output.get("systemMessage", "")}))
+    sys.stdout.flush()
+    ack = json.dumps({"event": "InboxAck", "receipt": inbox["receipt"]}).encode()
+    _post_once(url, secret, ack, 1.0)
+
+
 def _post(url: str, secret: str, body: bytes) -> bool | None:
     """Deliver ``body``: True when delivered, False when not, None when refused.
 
@@ -114,8 +142,15 @@ def _post(url: str, secret: str, body: bytes) -> bool | None:
     last_error: OSError | None = None
     for attempt in range(_ATTEMPTS):
         try:
-            urllib.request.urlopen(request, timeout=_TIMEOUTS[attempt]).close()
-            return True
+            # Old helpers and spooled events must never consume an inbox.
+            # A retry reports telemetry only, since an earlier response may be lost.
+            request.add_header("X-Mux-Inbox", "1" if attempt == 0 else "0")
+            response = urllib.request.urlopen(request, timeout=_TIMEOUTS[attempt])
+            try:
+                reply = response.read(64 * 1024)
+            finally:
+                response.close()
+            break
         except urllib.error.HTTPError as error:
             if 400 <= error.code < 500:
                 sys.stderr.write(f"swe-mux hook POST refused: HTTP {error.code}\n")
@@ -125,9 +160,12 @@ def _post(url: str, secret: str, body: bytes) -> bool | None:
             last_error = error
         if attempt + 1 < _ATTEMPTS:
             time.sleep(0.2 * (attempt + 1))
-    if last_error is not None:
+    else:
         sys.stderr.write(f"swe-mux hook POST failed after {_ATTEMPTS} attempts: {last_error}\n")
-    return False
+        return False
+    if b'"inbox"' in reply:
+        _print_inbox(url, secret, reply)
+    return True
 
 
 # The hook credentials this process must use, named by `--identity <path>` in the
@@ -370,6 +408,9 @@ def main() -> None:
         if translated is None:
             return
         event, payload = translated
+    if event == "PostToolBatch" and isinstance(payload, dict):
+        # Each tool already reported separately. Don't ship its output twice.
+        payload.pop("tool_calls", None)
     if event == "codex_notify" and isinstance(payload, dict) and payload.get("type"):
         event = str(payload["type"])
     if event == "SessionStart" and isinstance(payload, dict):

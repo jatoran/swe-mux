@@ -30,12 +30,9 @@ Roadmap Phase 4.5 (reads), Phase 5.6 (situational-awareness reads), Phase 5
 and Codex session — no user setup — and reachable by a user-typed `claude`/`codex` inside a
 mux shell session via the agent shims.
 
-**No messaging tool here delivers anything.** The one read that produces a message at all is
-`watch_session`, and it produces exactly one, addressed to the caller itself, through the
-ordinary queue where the same head-of-line order and readiness contract apply (see
-"Session-settle watches" below). `notify`
-stages a message in another session's Phase 4 queue, where head-of-line order, receiver
-readiness, and the receiver's arming policy still apply; `request_spawn` acts per the target
+The [agent inbox](agent-inbox.md) receives `notify`, single and group watch results and channel notifications.
+The receiver authorizes a message and the daemon controls delivery.
+`request_spawn` acts per the target
 Project's grant - directly under the default `granted` (2026-08-25), as an inert Fleet Queue
 approval draft against a Project lowered to `draft`. `notify(dry_run=true)` stages nothing at
 all - it is
@@ -51,10 +48,11 @@ is what a `notify` that names no mode gets (`agent_message_default_delivery`, si
 2026-11-08); it still delivers nothing itself, is unavailable where the target's Project
 switched it off or the target session opted out (Projects grant it by default) - an explicit
 `"now"` is refused there and a defaulted one waits for the prompt instead, saying so in
-`delivery_fallback` - and is authorized at delivery time by a strictly narrower
-readiness predicate (`agent-messaging.md`, `delivery-readiness.md`). It does not stop the
-turn - the CLI buffers the text and takes it at the turn boundary - so it is a latency
-choice, and `interrupt` remains the way to stop one. The Phase 7.6 tools `interrupt` and `end_session`
+`delivery_fallback`).
+A supported root hook can receive the message during work without touching the composer.
+A terminal write uses the separate readiness predicate in `delivery-readiness.md`.
+`interrupt` remains the way to stop a turn.
+The Phase 7.6 tools `interrupt` and `end_session`
 are the first that act on a running agent, under a per-Project grant that defaults to acting
 directly since 2026-08-25 and is lowered to `draft` to put an inert approval in front of a
 human (see "Session control" below).
@@ -387,6 +385,13 @@ pair one level up: search broadly across runs, then read one run's spine deeply.
   `search_history(run_ids, message_after, message_before)` and then `read_transcript(hit_id)`.
   `read_transcript` has no time-window argument of its own, so an agent told only "use the
   window" would try something that does not exist.
+
+## Coordinating workers
+
+See [Agent inbox](agent-inbox.md) for the complete delivery and subscription rules.
+`watch_sessions` and `read_inbox` are reads scoped to the caller.
+`report_result` and `agent_channel` are bounded writes.
+The legacy single watch also accepts a result from the watched conversation.
 
 ## Session-settle watches
 

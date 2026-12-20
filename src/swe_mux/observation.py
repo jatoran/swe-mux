@@ -5428,6 +5428,17 @@ async def _claude(session: Session, event: dict[str, Any], events: EventBus) -> 
         )
         return
     if event_type in {"queue-operation", "attachment"}:
+        attachment = event.get("attachment")
+        if isinstance(attachment, dict) and attachment.get("type") == "hook_additional_context":
+            parts = attachment.get("content", [])
+            for part in parts if isinstance(parts, list) else [parts]:
+                match = re.match(r"\[mux inbox ([a-f0-9-]{36})\]", str(part))
+                if match:
+                    await events.emit(
+                        "inbox_context_observed", session_id=session.record.id,
+                        source="transcript", receipt=match[1], run=session.record.agent_run_id,
+                    )
+            return
         # Deliberately not turn activity - `_CLAUDE_TAIL_IGNORED` skips both when
         # judging whether a turn ended, and that stays true. They are read here
         # for one thing: they are the carriers a background-task completion uses

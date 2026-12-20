@@ -87,6 +87,7 @@ const message = (row: Row) => ({
   body: row.body,
   revision: row.revision,
   sender_kind: row.sender_kind ?? 'user',
+  inbox: params.has('inbox') && row.sender_kind === 'agent',
   sender_id: null,
   sender_label: row.sender_label ?? null,
   origin_session_id: null,

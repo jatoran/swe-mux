@@ -271,6 +271,11 @@ async def hook_ingress(request: web.Request) -> web.Response:
     if not isinstance(body, dict):
         raise ValueError(ui_message("agent_ingress.8081a46fcf"))
     event_type = str(body.get("event") or body.get("type") or "hook")
+    if event_type == "InboxAck":
+        accepted = await request.app[keys.AUTO_DELIVERY].inbox.acknowledge(
+            session, str(body.get("receipt") or "")
+        )
+        return json_response({"ok": accepted})
     if event_type not in _HOOK_EVENT_TYPES:
         raise ValueError(ui_message("agent_ingress.0056b95d27"))
     payload = body.get("payload") or {}
@@ -453,6 +458,20 @@ async def hook_ingress(request: web.Request) -> web.Response:
         # rather than in the shim, which runs as a fresh interpreter for every
         # hook and imports nothing from the package.
         return json_response({"ok": True, "hookSpecificOutput": hook_decision})
+    if (
+        request.headers.get("X-Mux-Inbox") == "1" and scope == "root"
+        and foreign_conversation_hook_id(session, payload) is None
+        and event_type in {"UserPromptSubmit", "PostToolUse", "PostToolUseFailure",
+                           "PostToolBatch", "Stop"}
+    ):
+        inbox = request.app[keys.AUTO_DELIVERY].inbox
+        try:
+            offer = await inbox.attach(session, event_type, payload)
+        except Exception:
+            log.exception("hook inbox unavailable session=%s event=%s", sid, event_type)
+        else:
+            if offer:
+                return json_response({"ok": True, "inbox": offer})
     return json_response({"ok": True})
 
 

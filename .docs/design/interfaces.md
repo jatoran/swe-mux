@@ -1203,6 +1203,10 @@ adds Enter or submits.
 
 ## Prompt queue (Phase 4) and its Phase 5 callers
 
+The target view exposes `inbox` and `delivered_by` on each row.
+The hook route accepts `X-Mux-Inbox: 1` on a live helper request and `InboxAck` with the returned receipt after the helper flushes stdout.
+The [inbox contract](features/agent-inbox.md) defines the new MCP calls and their scopes.
+
 ```text
 GET    /queue                                       per-target aggregates
 GET    /queue/messages?target_session_id=           one target's ordered queue, plus

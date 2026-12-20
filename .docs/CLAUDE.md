@@ -450,6 +450,7 @@
   fixed daemon-authored template, the run that asked, a per-request cap, and off with the
   authority that accepted the request. Arming is still not delivery, and refusing to arm is
   never refusing the message.
+- Changing inbox delivery, worker results, group watches or project channels: `design/features/agent-inbox.md`, `design/features/mux-mcp.md`, `design/features/prompt-queue.md`, `design/features/auto-delivery.md`.
 - Changing agent-to-agent messages, the fleet queue (the app-wide authorship view, served
   by the older-named `/api/queue/mailbox`), sender provenance, or drafted spawn requests:
   `design/features/agent-messaging.md`, `design/features/mux-mcp.md`,

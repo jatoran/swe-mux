@@ -135,7 +135,9 @@ def test_the_session_queue_and_the_fleet_queue_have_non_overlapping_scopes() -> 
     tabs = localized_source((ROOT / "drawerTabs.ts").read_text(encoding="utf-8"))
 
     assert not source_contains(queue, "fetchFleetQueue")
-    assert not source_contains(queue, "inbox")
+    # A session has its own agent inbox. Fleet-wide author filters stay in FleetQueue.
+    assert source_contains(queue, "Agent inbox")
+    assert source_contains(queue, "My prompts")
     assert not source_contains(queue, "outbox")
     assert source_contains(fleet, "agents + automation")
     assert source_contains(fleet, "human")

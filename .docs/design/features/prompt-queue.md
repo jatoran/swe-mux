@@ -2,20 +2,19 @@
 
 ## What it is
 
-Durable, ordered messages staged against a target agent run, delivered through one typed
-operation, surviving daemon and browser restarts without duplicate delivery. Roadmap
-Phase 4. The storage model is mailbox-shaped, so Phase 5's senders (agent messages, remote
-devices) and the control-plane queue-draft channel (`CONTROL_PLANE_ROADMAP.md` §13) are new
-*callers* of the same typed operations, not new delivery paths.
+My prompts keeps your drafts in order.
+Send all combines the prompts you see into one turn.
+Agent inbox holds messages from other agents and the results of watches you requested.
+Your queued drafts stay separate from those updates.
 
-Phase 4 delivers only on an explicit user act. Phase 5 adds two bounded callers on top,
-documented separately: `auto-delivery.md` (who else may press send, and under what gate)
-and `agent-messaging.md` (who else may put a message in a queue). The auto-delivery install
-master is off by default; once enabled, each live Claude/Codex conversation gets a bounded
-default-on grant that can be turned off for that conversation. Agent-authored queueing stays
-separately opt-in.
+With automatic delivery enabled, updates can join a running turn without changing what you are typing.
+An idle agent waits for you to submit or clear its input before waking.
+Several updates can arrive together.
+Use the controls in Queue to pause automatic delivery or change which messages a session accepts.
 
 ## Key concepts
+
+[Agent inbox](agent-inbox.md) defines the run-bound delivery and batching policy for agent-authored and solicited items.
 
 - **The daemon owns the queue and every safety predicate (CP §7.1).** Ordering, revision
   checks, readiness evaluation, target-identity checks, and the audit trail live in
@@ -66,8 +65,8 @@ separately opt-in.
     A path (`/home/me/x`) is not a command.
   - Each message keeps its own row and its own `queue_deliveries` row, sharing a `batch_id`.
     The prompt counts as a person's (`queue_delivery_mark`) if any message in it is.
-  - It is a person's act only: `send_all` has no `initiator`, and auto-delivery keeps sending one
-    message a turn.
+  - A person initiates `send_all`.
+    Automatic inbox batches use `wake_inbox` and cannot confirm an unsafe send.
 - **Delete is distinct from cancel/skip.** `DELETE /api/queue/messages/{id}` accepts every
   state except `delivering`, erases the body and action payloads, hides the item immediately,
   and releases head-of-line order. A `delivering` item returns `409 delivery_in_progress`

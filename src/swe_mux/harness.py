@@ -817,6 +817,9 @@ class HarnessDescriptor:
     tool_catalog_source: ToolCatalogSource
     mcp_tool_source: McpToolSource
     hook_events: tuple[str, ...]
+    # A reporter that can also receive context. Use a receipt where hook text
+    # is privileged. A missing capability always keeps the guarded PTY route.
+    inbox_hook: Literal["inline", "receipt"] | None = None
 
     # Some CLIs use SessionStart/startup for an in-process conversation change.
     # The named proof is required before the generic foreign-startup guard yields.
@@ -1158,6 +1161,7 @@ _CLAUDE_HOOK_EVENTS = (
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
+    "PostToolBatch",
     "PermissionRequest",
     "Notification",
     "SubagentStart",
@@ -1398,6 +1402,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         # reaches neither account connectors nor plugin gating.
         mcp_tool_source="client_dial",
         hook_events=_CLAUDE_HOOK_EVENTS,
+        inbox_hook="inline",
     ),
     "codex": HarnessDescriptor(
         name="codex",
@@ -1557,6 +1562,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         # the only interface that reports `codex_apps` and account connectors.
         mcp_tool_source="app_server",
         hook_events=_CODEX_HOOK_EVENTS,
+        inbox_hook="receipt",
     ),
     "omp": HarnessDescriptor(
         name="omp",
@@ -2112,6 +2118,11 @@ def host_executable(harness: HarnessDescriptor) -> str:
 
 def descriptor(name: str) -> HarnessDescriptor:
     return HARNESSES[name]
+
+
+def inbox_hook(name: str) -> Literal["inline", "receipt"] | None:
+    harness = HARNESSES.get(name)
+    return harness.inbox_hook if harness else None
 
 
 def native_id_matches(name: object, native_id: str) -> bool:

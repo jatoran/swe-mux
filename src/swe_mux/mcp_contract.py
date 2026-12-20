@@ -65,6 +65,8 @@ READ_TOOL_NAMES = (
     # Permission-gating it would put an approval prompt in front of the
     # monitoring call an orchestrator makes most often, buying nothing.
     "watch_session",
+    "watch_sessions",
+    "read_inbox",
     # The synchronous sibling: block inside the call until the target settles
     # or ends, under a bounded timeout, sharing watch_session's settle rules.
     # A read in the same sense - it addresses nobody and actuates nothing -
@@ -82,6 +84,8 @@ READ_TOOL_NAMES = (
 
 WRITE_TOOL_NAMES = (
     "notify",
+    "report_result",
+    "agent_channel",
     # Withdraw one still-undelivered message the caller itself sent. A write,
     # and the narrowest one here: it can only cancel a message already attributed
     # to the caller, and nothing it touches has reached anyone. It is on this

@@ -64,6 +64,7 @@
 - Legacy hook compatibility: `features/meta-hooks.md`
 - Durable operational evidence: `features/operational-telemetry.md`
 - Process ownership and previews: `features/processes-and-previews.md`
+- Agent inbox, group watches and project channels in [Agent inbox](features/agent-inbox.md)
 - Prompt library: `features/prompt-library.md`
 - Session and reset notifications: `features/notifications.md`
 - Remote access and browser boundary: `features/remote-access.md`

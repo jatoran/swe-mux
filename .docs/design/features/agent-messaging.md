@@ -2,12 +2,15 @@
 
 ## What it is
 
+[Agent inbox](agent-inbox.md) defines hook delivery, idle batching and channel subscriptions.
+Peer and solicited messages share queue storage and have their own eligibility order.
+
 Bounded messaging *between sessions that already exist*, plus a way for an agent to ask a
 human to create one. Roadmap Phase 5; `CONTROL_PLANE_ROADMAP.md` §7.2. Fleet Queue is the
 one human review surface for both kinds of request:
 
 - `mux.notify(target, body, delivery?, dry_run=)` - an agent stages a message in a sibling
-  session's prompt queue. A caller over `PromptQueueService.enqueue`, never a second delivery
+  session's agent inbox. A caller over `PromptQueueService.enqueue`, never a second delivery
   path.
   `delivery="now"` lets it land in a turn that is already running, which three gates and two
   bounds decide whether the message may ask for; it is the install default
@@ -380,7 +383,7 @@ GET  /api/queue/mailbox?author=all|non_human|human[&project_id=...][&target_sess
      (the route keeps its original name; the surface it backs is the fleet queue)
 POST /api/queue/messages/{id}/cancel            {kind: revoked}
 POST /api/projects/{pid}/observations/{oid}/decide  {decision: approve|dismiss, …overrides}
-MCP  notify(target, body, delivery?, reason?, correlation_id?, project?, envelope?, dry_run?)
+MCP  notify(target, body, delivery?, priority?, reason?, correlation_id?, project?, envelope?, dry_run?)
 MCP  revoke_message(message_id, reason?)
 MCP  request_spawn(prompt, backend?, model?, name?, reason?, project?,
                    watch?, watch_timeout_minutes?, pane?, group?, correlation_id?)

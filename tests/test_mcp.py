@@ -1307,6 +1307,10 @@ async def test_initialize_negotiates_and_lists_closed_tool_allowlist() -> None:
         "request_land",
         "request_verify",
         "watch_session",
+        "watch_sessions",
+        "report_result",
+        "agent_channel",
+        "read_inbox",
         "await_session",
         # Scheduling: a read over the schedule store, a grant-bounded write that
         # arms or files a schedule, the two that change or stop one, and the one that

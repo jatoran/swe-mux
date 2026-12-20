@@ -166,6 +166,13 @@ Every refusal is a typed `WatchRefusal` (a `QueueError`).
 
 ## Prompt delivery
 
+### Agent inbox
+
+`agent_inbox.py` owns hook selection, receipts and run-scoped reads.
+`agent_channels.py` owns stream operations submitted to the prompt queue worker.
+`session_watch.py` holds group membership and worker reports until resolution.
+See [Agent inbox](../../../design/features/agent-inbox.md).
+
 ### `prompt_queue.py`
 
 The persistent prompt queue.

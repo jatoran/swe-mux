@@ -13,6 +13,10 @@ Settings → General and the setup flow share a saved language preference.
 Changing language updates mounted UI while retaining terminal and editor state.
 See [UI localization](localization.md) for the rendering and identity boundaries.
 
+The Queue pane separates My prompts from Agent inbox and shows pending counts for each.
+The inbox marks hook deliveries, quiet items and urgent items.
+See [Agent inbox](agent-inbox.md).
+
 ## Desktop chrome and sidebar
 
 - Scrollable surfaces share one compact scrollbar treatment: a 7 px interaction gutter with

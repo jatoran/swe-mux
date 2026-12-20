@@ -102,7 +102,10 @@ def test_every_write_tool_is_covered_by_a_live_wire_test() -> None:
     # the dispatcher.
     # `run_schedule` fires through the scheduler's run-now path, which the schedule tests
     # already drive end to end; its authority rules are `test_run_schedule.py`'s.
-    covered_elsewhere = {"run_action", "update_schedule", "set_session_group", "run_schedule"}
+    covered_elsewhere = {
+        "run_action", "update_schedule", "set_session_group", "run_schedule",
+        "agent_channel", "report_result",  # test_agent_inbox.py
+    }
     assert set(WRITE_TOOL_NAMES) == driven_on_the_wire | covered_elsewhere
     assert not (driven_on_the_wire & covered_elsewhere)
 

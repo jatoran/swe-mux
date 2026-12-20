@@ -59,9 +59,10 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from typing import Any
 
+from .agent_inbox import AgentInbox, batch
 from .background_tasks import background
 from .config import Config, agent_message_bounds
-from .harness import delivers_prompts_through_pty
+from .harness import delivers_prompts_through_pty, inbox_hook
 from .prompt_queue import (
     AUTO_POLICY_GLOBAL,
     DELIVERY_NOW,
@@ -163,6 +164,7 @@ class AutoDeliveryController:
         tick_seconds: float = TICK_SECONDS,
     ) -> None:
         self.queue = queue
+        self.inbox = AgentInbox(queue, self)
         self.sessions = sessions
         self.config = config
         self._tick_seconds = tick_seconds
@@ -834,6 +836,7 @@ class AutoDeliveryController:
     async def tick(self) -> list[str]:
         """One pass. Returns the message ids delivered (for tests and logs)."""
         self._ticks += 1
+        await self.inbox.expire()
         delivered: list[str] = []
         if self._ticks % EXPIRY_SWEEP_TICKS == 1:
             # Expiry is enforced even when auto-delivery is off: an expired
@@ -967,6 +970,12 @@ class AutoDeliveryController:
             self._backoff.pop(session_id, None)
 
         head = await self.queue.store.pending_head(session_id)
+        inbox: list[dict[str, Any]] = []
+        if not head or head["state"] != "armed" or schedule_status(head, now) != "due":
+            inbox = batch(
+                await self.queue.store.inbox_pending(session_id), policy, record.agent_run_id,
+            )
+            head = inbox[0] if inbox else None
         if head is None or head["state"] != "armed":
             # Only an armed head is authorized. A draft was never armed, and a
             # blocked one carries a refusal the user has not resolved: both
@@ -996,6 +1005,13 @@ class AutoDeliveryController:
             return None
 
         evaluation = self.queue.readiness.evaluate(session)
+        idle_wake = bool(inbox and inbox_hook(record.backend))
+        if idle_wake and (
+            record.state != "idle" or getattr(getattr(session, "composer", None), "pending", False)
+            or record.awaiting_reason
+        ):
+            self._stability.pop(session_id, None)
+            return None
         if str(evaluation.get("delivery_state")) != "safe":
             # An item that asked to land mid-turn is authorized by the readiness
             # tracker's separate, strictly narrower predicate. Every gate above
@@ -1025,16 +1041,14 @@ class AutoDeliveryController:
             return None
         self._stability.pop(session_id, None)
         try:
-            await self.queue.send_next(
-                str(head["id"]),
-                revision=int(head["revision"]),
-                # Deterministic per (message, revision): a controller restart
-                # mid-send replays the recorded outcome instead of delivering
-                # the same body twice.
-                idempotency_key=f"auto:{head['id']}:{head['revision']}",
-                confirm=False,
-                initiator="auto",
-            )
+            if inbox and evaluation["delivery_state"] == "safe":
+                await self.queue.wake_inbox(inbox)
+            else:
+                await self.queue.send_next(
+                    str(head["id"]), revision=int(head["revision"]),
+                    idempotency_key=f"auto:{head['id']}:{head['revision']}",
+                    confirm=False, initiator="auto",
+                )
         except QueueError as exc:
             await self.queue.store.release_auto_send(session_id)
             if exc.code == "delivery_failed":

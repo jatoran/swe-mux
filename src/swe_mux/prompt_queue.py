@@ -93,7 +93,7 @@ DELIVERY_JUDGEMENT_ATTEMPTS = 3
 READ_CACHE_LIMIT = 512
 _MISS = object()
 
-QUEUE_SCHEMA_VERSION = 9
+QUEUE_SCHEMA_VERSION = 10
 QUEUE_EVENT_LOOP = "prompt-queue-events"
 
 # States exactly per the roadmap. `delivering` is transient but persisted so a
@@ -467,6 +467,19 @@ CREATE TABLE IF NOT EXISTS queue_auto_policy (
 );
 -- Proving-period instrumentation: the promotion criteria are quantitative, so
 -- the counts behind them are persisted rather than recomputed from logs.
+CREATE TABLE IF NOT EXISTS inbox_members (
+  project TEXT NOT NULL, channel TEXT NOT NULL, session TEXT NOT NULL,
+  run TEXT NOT NULL, mode TEXT NOT NULL, cursor INTEGER NOT NULL, updated REAL NOT NULL,
+  PRIMARY KEY(project, channel, session)
+);
+CREATE TABLE IF NOT EXISTS inbox_posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project TEXT NOT NULL, channel TEXT NOT NULL, session TEXT NOT NULL,
+  run TEXT NOT NULL, body TEXT NOT NULL, mentions TEXT NOT NULL,
+  reply_to INTEGER, created REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS inbox_posts_stream ON inbox_posts(project,channel,id);
+CREATE INDEX IF NOT EXISTS inbox_posts_origin ON inbox_posts(session,created);
 CREATE TABLE IF NOT EXISTS queue_auto_counters (
   name TEXT PRIMARY KEY,
   value REAL NOT NULL DEFAULT 0,
@@ -536,6 +549,8 @@ def _tune_connection(db: sqlite3.Connection) -> None:
 
 def _row_to_message(row: sqlite3.Row) -> dict[str, Any]:
     item = dict(row)
+    item["inbox"] = item["sender_kind"] == "agent" or bool(item.get("solicited_by"))
+    item.setdefault("delivered_by", None)
     for column, key in _MESSAGE_JSON_FIELDS:
         raw = item.pop(column, None)
         item[key] = json.loads(raw) if raw else None
@@ -924,7 +939,9 @@ class PromptQueueStore:
     async def messages_for_target(self, target_session_id: str) -> dict[str, Any]:
         def op() -> dict[str, Any]:
             rows = self._db.execute(
-                "SELECT * FROM queue_messages WHERE target_session_id=? AND state!='deleted' "
+                "SELECT m.*, (SELECT d.initiator FROM queue_deliveries d"
+                " WHERE d.message_id=m.id AND d.outcome='sent' LIMIT 1) AS delivered_by"
+                " FROM queue_messages m WHERE target_session_id=? AND state!='deleted' "
                 "ORDER BY position LIMIT ?",
                 (target_session_id, HISTORY_LIMIT + 64),
             ).fetchall()
@@ -958,6 +975,46 @@ class PromptQueueStore:
         ).fetchall()
         return self._remember("summary", tuple(dict(row) for row in rows))
 
+    async def channel(self, **params: Any) -> dict[str, Any]:
+        from .agent_channels import channel_operation
+
+        def op() -> dict[str, Any]:
+            result = channel_operation(self._db, **params)
+            self._db.commit()
+            return result
+        return await self._run(op)
+
+    async def inbox_pending(self, target: str) -> list[dict[str, Any]]:
+        """One cache entry per target. Empty hooks cost no SQLite round trip."""
+        key = ("inbox", target)
+        cached = self._cached(key)
+        if cached is _MISS:
+            def op() -> list[dict[str, Any]]:
+                rows = self._db.execute(
+                    "SELECT * FROM queue_messages WHERE target_session_id=? AND state='armed'"
+                    " AND (sender_kind='agent' OR solicited_by IS NOT NULL)"
+                    " ORDER BY position", (target,),
+                )
+                return self._remember(key, [_row_to_message(row) for row in rows])
+
+            cached = await self._run(op)
+        return [dict(item) for item in cached]
+
+    async def inbox_receipt(
+        self, target: str, run: str, receipt: str
+    ) -> list[dict[str, Any]]:
+        def op() -> list[dict[str, Any]]:
+            return [
+                _row_to_message(row) for row in self._db.execute(
+                    "SELECT m.* FROM queue_messages m JOIN queue_deliveries d"
+                    " ON m.id=d.message_id WHERE m.target_session_id=?"
+                    " AND m.target_agent_run_id=? AND d.batch_id=? AND d.initiator='hook'"
+                    " AND d.outcome='sent' AND m.state='sent' ORDER BY m.position",
+                    (target, run, receipt),
+                )
+            ]
+        return await self._run(op)
+
     async def pending_head(self, target_session_id: str) -> dict[str, Any] | None:
         """The first draft, armed or blocked item in a target's queue order.
 
@@ -972,6 +1029,7 @@ class PromptQueueStore:
             def op() -> dict[str, Any] | None:
                 row = self._db.execute(
                     "SELECT * FROM queue_messages WHERE target_session_id=?"
+                    " AND sender_kind!='agent' AND solicited_by IS NULL"
                     " AND state IN ('draft','armed','blocked') ORDER BY position LIMIT 1",
                     (target_session_id,),
                 ).fetchone()
@@ -1283,8 +1341,9 @@ class PromptQueueStore:
         idempotency_key: str | None,
         *,
         initiator: str = "user",
+        expected_inbox: Sequence[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Atomically claim the first ``len(items)`` pending messages of one queue.
+        """Claim leading user prompts or an independent inbox selection.
 
         ``items`` is ``(message id, revision)`` in the order the caller saw them. One
         transaction re-checks existence, pending state, and revision for each, then
@@ -1300,7 +1359,7 @@ class PromptQueueStore:
         its first.
         """
         now = time.time()
-        batch_id = str(uuid.uuid4()) if len(items) > 1 else None
+        batch_id = str(uuid.uuid4()) if len(items) > 1 or initiator == "hook" else None
 
         def op() -> dict[str, Any]:
             if idempotency_key:
@@ -1342,11 +1401,32 @@ class PromptQueueStore:
                     "messages sent together must be different messages in one queue",
                     status=400,
                 )
-            leading = self._db.execute(
+            if expected_inbox is not None:
+                for expected, actual in zip(expected_inbox, rows, strict=True):
+                    snapshot = _row_to_message(actual)
+                    if any(expected[k] != snapshot[k] for k in (
+                        "target_session_id", "target_agent_run_id", "constraints", "state",
+                        "updated_at",
+                    )) or schedule_status(snapshot, now) != "due":
+                        raise QueueError("inbox_changed", "inbox item changed before delivery")
+            lanes = {r["sender_kind"] == "agent" or bool(r["solicited_by"]) for r in rows}
+            if len(lanes) != 1 and initiator != "user":
+                raise QueueError("invalid_batch", "send inbox and user prompts separately")
+            # Legacy clients can manually select a mixed batch. In that case
+            # enforce the original ordering across every item they saw.
+            inbox = lanes == {True}
+            if initiator != "user" and any(r["state"] != "armed" for r in rows):
+                raise QueueError("not_armed", "automatic delivery requires armed messages")
+            if initiator == "hook" and not inbox:
+                raise QueueError("invalid_batch", "only inbox messages can attach to hooks")
+            # Only user prompts have strict head-of-line order. A peer's draft,
+            # scheduled update or muted channel must not block an unrelated reply.
+            leading = rows if inbox else self._db.execute(
                 "SELECT id, state FROM queue_messages WHERE target_session_id=?"
+                " AND (? OR (sender_kind!='agent' AND solicited_by IS NULL))"
                 " AND state IN ('draft','armed','blocked','delivering')"
                 " ORDER BY position LIMIT ?",
-                (target, len(rows)),
+                (target, len(lanes) > 1, len(rows)),
             ).fetchall()
             for row, actual in zip(rows, leading, strict=True):
                 if row["id"] == actual["id"]:
@@ -1455,7 +1535,7 @@ class PromptQueueStore:
                     "UPDATE queue_deliveries SET outcome=?, delivery_state=?, reasons_json=?,"
                     " confirmed=?, interjected=?, submitted=?, error=?, bytes=?, completed_at=?,"
                     " idempotency_key=CASE WHEN ?='refused' THEN NULL ELSE idempotency_key END"
-                    " WHERE id=?",
+                    " WHERE id=? AND outcome='pending'",
                     (
                         result.outcome,
                         result.delivery_state,
@@ -1474,7 +1554,7 @@ class PromptQueueStore:
                     "UPDATE queue_messages SET state=?, blocked_reasons_json=?,"
                     " stranded_reason=?, cancel_kind=COALESCE(?,cancel_kind),"
                     " sent_at=CASE WHEN ?='sent' THEN ? ELSE sent_at END, updated_at=?"
-                    " WHERE id=?",
+                    " WHERE id=? AND state NOT IN ('failed','stranded','cancelled','deleted')",
                     (
                         result.message_state,
                         _dumps(result.blocked_reasons),
@@ -2141,6 +2221,8 @@ class PromptQueueStore:
             for message_id in ids:
                 self._db.execute("DELETE FROM queue_messages WHERE id=?", (message_id,))
                 self._db.execute("DELETE FROM queue_deliveries WHERE message_id=?", (message_id,))
+            self._db.execute("DELETE FROM inbox_posts WHERE created<?", (cutoff,))
+            self._db.execute("DELETE FROM inbox_members WHERE updated<?", (cutoff,))
             self._db.execute("DELETE FROM queue_deliveries WHERE created_at<?", (cutoff,))
             self._db.commit()
 
@@ -2210,7 +2292,15 @@ class PromptQueueService:
         while True:
             event = await self._queue.get()
             with background.iteration(QUEUE_EVENT_LOOP):
-                if event.type in {"session_exited", "session_crashed"} and event.session_id:
+                if event.type == "inbox_context_observed" and event.session_id:
+                    rows = await self.store.inbox_receipt(
+                        event.session_id, str(event.payload["run"]), str(event.payload["receipt"])
+                    )
+                    if rows:
+                        await self._record_arrival(
+                            [row["id"] for row in rows], event.session_id, INTACT
+                        )
+                elif event.type in {"session_exited", "session_crashed"} and event.session_id:
                     await self._strand(event.session_id, "target session ended")
                 elif event.type == "backend_demoted" and event.session_id:
                     await self._strand(
@@ -2646,6 +2736,17 @@ class PromptQueueService:
         (final,) = result.pop("messages")
         return {**result, "message": final}
 
+    async def wake_inbox(self, messages: Sequence[dict[str, Any]]) -> None:
+        """One guarded, idle-only paste for one bounded set of compatible items."""
+        claim = await self.store.claim_batch(
+            [(m["id"], m["revision"]) for m in messages],
+            None, initiator="auto", expected_inbox=messages,
+        )
+        await self._deliver(
+            claim["claimed"], batch_id=claim["batch_id"], confirm=False,
+            initiator="auto", idle_only=True,
+        )
+
     async def send_all(
         self,
         items: Sequence[tuple[str, int]],
@@ -2719,6 +2820,7 @@ class PromptQueueService:
         batch_id: str | None,
         confirm: bool,
         initiator: str,
+        idle_only: bool = False,
     ) -> dict[str, Any]:
         """Write claimed messages to their target as one prompt, and submit it once.
 
@@ -2929,13 +3031,19 @@ class PromptQueueService:
             evaluation = self.readiness.evaluate(session)
             delivery_state = str(evaluation["delivery_state"])
             reasons = [str(reason) for reason in evaluation.get("reasons", [])]
+            if idle_only and (
+                record.state != "idle"
+                or getattr(getattr(session, "composer", None), "pending", False)
+                or getattr(record, "awaiting_reason", None)
+            ):
+                raise await refuse("delivery_not_safe", "idle wake deferred", reasons=reasons)
             blocking = protected_reasons(record, reasons)
             if blocking:
                 raise await refuse(
                     "delivery_protected",
                     "delivery is blocked by a protection that cannot be overridden",
                     about=[head],
-                    message_state="blocked",
+                    message_state=None if idle_only else "blocked",
                     delivery_state=delivery_state,
                     reasons=blocking,
                     protected=True,
@@ -2950,7 +3058,9 @@ class PromptQueueService:
                 # evidence and the CLI's own screen agree is running, with no
                 # composer content to land on top of. Several messages sent as one
                 # need every one of them to have asked.
-                wants_now = all(delivery_mode(item.message) == DELIVERY_NOW for item in claimed)
+                wants_now = not idle_only and all(
+                    delivery_mode(item.message) == DELIVERY_NOW for item in claimed
+                )
                 if wants_now and str(evaluation.get("interject_state")) == "safe":
                     interjected = True
                 elif not confirm:
@@ -2967,7 +3077,7 @@ class PromptQueueService:
                         "delivery_not_safe",
                         f"delivery readiness is {delivery_state}; confirm to send anyway",
                         about=[head],
-                        message_state="blocked",
+                        message_state=None if idle_only else "blocked",
                         delivery_state=delivery_state,
                         reasons=refusal_reasons,
                     )

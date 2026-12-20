@@ -173,9 +173,8 @@ _SENDER_LABEL = "Session watch"
 NOTICE_DELIVERY_NOTE = (
     "the notice is the bounded answer to the watch you armed, so it is staged "
     "armed rather than as an inert draft, exactly like a land-queue handback. "
-    "Armed is not delivered: your own auto-delivery grant, head-of-line order, "
-    "delivery readiness, quiet hours, and the caps each still decide the send, "
-    "and if any of them refuses it the notice waits in your queue for a person"
+    "Armed is not delivered. Your grant and quiet hours still apply. "
+    "The notice can join an active hook or wait for a safe, budgeted idle wake"
 )
 
 #: Why a notice was staged as a draft rather than armed, recorded on the
@@ -224,6 +223,12 @@ class Watch:
     settled_since: float | None = None
     armed_state: str = ""
     reason: str = ""
+    target_run: str = ""
+    report: str = ""
+    members: dict[str, Watch] = field(default_factory=dict)
+    threshold: int = 1
+    results: dict[str, str] = field(default_factory=dict)
+    alerted: set[str] = field(default_factory=set)
 
 
 @dataclass(slots=True)
@@ -471,6 +476,11 @@ class SessionWatchService:
                     "is unchanged and still one-shot. Nothing was armed twice."
                 ),
             }
+        if any(
+            w.watcher_session_id == caller.record.id and record.id in w.members
+            for w in self._watches.values()
+        ):
+            raise WatchRefusal("already_grouped", "already covered by a group watch")
         open_watches = self._count_for(str(caller.record.id))
         ceiling = self._max_per_session()
         if open_watches >= ceiling:
@@ -494,6 +504,7 @@ class SessionWatchService:
             deadline=now + minutes * 60.0,
             observed_working=str(record.state) in WORKING_STATES,
             armed_state=str(record.state),
+            target_run=str(getattr(record, "agent_run_id", "") or ""),
         )
         self._watches[watch.id] = watch
         self._counters.armed += 1
@@ -512,6 +523,154 @@ class SessionWatchService:
             timeout_minutes=minutes,
         )
         return {**self._view(watch, record, scope), "status": "watching"}
+
+    async def watch_sessions(
+        self, caller: Any, targets: Any, until: Any = "all", *,
+        project: str = "", timeout_minutes: Any = None,
+    ) -> dict[str, Any]:
+        """A fixed membership set costs one slot and has one deadline."""
+        if not self._enabled():
+            raise WatchRefusal("session_watch_disabled", "session watches disabled", status=403)
+        if not is_agent_harness(caller.record.backend) or not caller.record.agent_run_id:
+            raise WatchRefusal("not_agent_watcher", "a live agent run is required")
+        if not isinstance(targets, list) or not 1 <= len(targets) <= 32:
+            raise WatchRefusal("invalid_targets", "supply 1 to 32 distinct sessions")
+        threshold = len(targets) if until == "all" else 1 if until == "any" else until
+        if type(threshold) is not int or not 1 <= threshold <= len(targets):
+            raise WatchRefusal("invalid_threshold", "until must be any, all or a member count")
+        minutes = self._resolve_timeout(timeout_minutes)
+        now = self._clock()
+        sid = caller.record.id
+        gid = f"group_{uuid.uuid4().hex[:12]}"
+        group = Watch(
+            gid, sid, caller.record.agent_run_id, gid, f"{len(targets)} workers",
+            caller.record.project_id, minutes, now, now + minutes * 60, threshold=threshold,
+        )
+        for identity in targets:
+            target, _ = self._resolve_target(caller, identity, project, allow_ended=True)
+            r = target.record
+            if r.id in group.members:
+                raise WatchRefusal("duplicate_target", "each worker must be distinct")
+            group.members[r.id] = Watch(
+                gid, sid, group.watcher_run_id, r.id, str(r.name or r.id)[:80],
+                r.project_id, minutes, now, group.deadline, observed_working=r.state == "working",
+                target_run=str(r.agent_run_id or ""),
+            )
+        for existing in self._watches.values():
+            if existing.watcher_session_id != sid:
+                continue
+            other = existing.members.keys() or {existing.target_session_id}
+            overlap = group.members.keys() & other
+            if not overlap:
+                continue
+            if existing.members.keys() == group.members.keys() and existing.threshold == threshold:
+                return {"status": "already_watching", "watch_id": existing.id,
+                        "expires_at": existing.deadline, "results": dict(existing.results)}
+            raise WatchRefusal("already_watching", "a worker already has a watch from this run")
+        if self._count_for(sid) >= self._max_per_session():
+            raise WatchRefusal("watch_limit_reached", "watch limit reached", status=429)
+        self._watches[gid] = group
+        self._counters.armed += 1
+        log.info("watch group armed watch=%s watcher=%s members=%s threshold=%s",
+                 gid, sid, list(group.members), threshold)
+        await self._emit("session_watch_armed", group, members=list(group.members),
+                         threshold=threshold, timeout_minutes=minutes)
+        return {"status": "watching", "watch_id": gid, "targets": list(group.members),
+                "until": threshold, "expires_at": group.deadline,
+                "note": "One final digest. Early warnings for blockers and failures. "
+                        "Workers can report_result to avoid waiting for inferred idle."}
+
+    def report_result(self, caller: Any, status: str) -> dict[str, Any]:
+        """A worker can report only its own state to already interested watchers."""
+        if not self._enabled():
+            raise WatchRefusal("session_watch_disabled", "session watches disabled", status=403)
+        if status not in {"completed", "failed", "blocked"}:
+            raise WatchRefusal("invalid_result", "use completed, failed or blocked")
+        sid = caller.record.id
+        count = 0
+        for watch in self._watches.values():
+            member = watch.members.get(sid) if watch.members else watch
+            if (member and member.target_session_id == sid and member.target_run
+                    and member.target_run == caller.record.agent_run_id
+                    and (sid not in watch.results or watch.results[sid] == "blocked")
+                    and member.report not in {"completed", "failed"}):
+                member.report = status
+                count += 1
+        log.info("watch result worker=%s status=%s matched=%s", sid, status, count)
+        return {"status": status, "matched": count}
+
+    def _member_state(self, member: Watch, now: float) -> str:
+        if member.report in {"completed", "failed"}:
+            return member.report
+        session = self._sessions.sessions.get(member.target_session_id)
+        if session is None:
+            return "ended"
+        record = session.record
+        if member.target_run and record.agent_run_id != member.target_run:
+            return "replaced"
+        if record.state in ENDED_STATES:
+            return "crashed" if record.state == "crashed" else "ended"
+        if not member.target_run and record.agent_run_id:
+            member.target_run = record.agent_run_id
+        if member.report == "blocked":
+            return "blocked"
+        if record.state == "working":
+            member.observed_working = True
+        if record.state not in SETTLED_STATES or running_work(record):
+            member.settled_since = None
+        elif member.observed_working or record.state == "awaiting":
+            if member.settled_since is None:
+                member.settled_since = now
+            held = now - member.settled_since
+            if record.state == "awaiting" and held >= SWEEP_INTERVAL_SECONDS:
+                return "awaiting " + str(getattr(record, "awaiting_reason", "") or "input")
+            if record.state == "idle" and held >= SETTLE_HOLD_SECONDS:
+                return "settled (idle, outcome unknown)"
+        return ""
+
+    async def _advance_group(self, group: Watch, now: float) -> dict[str, Any] | None:
+        alerts = []
+        finished = 0
+        for sid, member in group.members.items():
+            previous = group.results.get(sid, "")
+            if previous and not previous.startswith(("blocked", "awaiting")):
+                finished += 1
+                continue
+            state = self._member_state(member, now)
+            if not state:
+                group.results.pop(sid, None)
+                continue
+            group.results[sid] = state
+            if not state.startswith(("blocked", "awaiting")):
+                finished += 1
+            if state.startswith(("blocked", "awaiting", "failed", "crashed", "replaced")):
+                if sid not in group.alerted:
+                    alerts.append(sid)
+        if finished >= group.threshold:
+            return await self._resolve(group, "threshold")
+        if now >= group.deadline:
+            return await self._resolve(group, "timeout")
+        if alerts:
+            group.alerted.update(alerts)
+            return await self._resolve(group, "attention")
+        return None
+
+    @staticmethod
+    def _group_summary(group: Watch, case: str) -> str:
+        counts: dict[str, int] = {}
+        for sid in group.members:
+            state = group.results.get(sid, "outstanding").split()[0]
+            counts[state] = counts.get(state, 0) + 1
+        return f"{group.id} {case}: " + ", ".join(f"{n} {key}" for key, n in counts.items())
+
+    def _group_digest(self, group: Watch, case: str) -> str:
+        status = "still watching" if case == "attention" else "watch closed"
+        lines = [f"Watch {group.id}: {case}, {status}. Threshold "
+                 f"{group.threshold}/{len(group.members)}. Completion reports are self-reported."]
+        for sid, member in group.members.items():
+            state = group.results.get(sid, "outstanding")
+            lines.append(f"- {member.target_name!r} ({sid}): {state}")
+        return "\n".join(lines)
 
     # -- synchronous waits ----------------------------------------------------
 
@@ -934,6 +1093,10 @@ class SessionWatchService:
             self._drop(watch, "watcher_rolled")
             return None
 
+        if watch.members:
+            return await self._advance_group(watch, now)
+        if watch.report:
+            return await self._resolve(watch, "reported")
         target = self._sessions.sessions.get(watch.target_session_id)
         if target is None:
             # Gone from the registry entirely: ended and already reaped.
@@ -980,14 +1143,25 @@ class SessionWatchService:
     async def _resolve(
         self, watch: Watch, case: str, *, record: Any = None
     ) -> dict[str, Any]:
-        """Close a watch and stage its one notice."""
-        self._watches.pop(watch.id, None)
-        self._counters.resolved[case] = self._counters.resolved.get(case, 0) + 1
+        """Stage a final notice or a bounded group warning."""
+        correlation = watch.id
+        if case == "attention":
+            correlation = f"{watch.id}:attention:{len(watch.alerted)}"
+        else:
+            self._watches.pop(watch.id, None)
+            self._counters.resolved[case] = self._counters.resolved.get(case, 0) + 1
         if record is None:
             target = self._sessions.sessions.get(watch.target_session_id)
             record = target.record if target is not None else None
         state = describe_state(record) if record is not None else "ended (session gone)"
-        body = self._notice_body(watch, case, state)
+        if watch.members:
+            body = self._group_digest(watch, case)
+            state = f"{len(watch.results)} updates"
+        elif case == "reported":
+            body = (f"Watch {watch.id} closed. Worker {watch.target_session_id} "
+                    f"self-reported {watch.report}. Verify its results before acting.")
+        else:
+            body = self._notice_body(watch, case, state)
         message_id = ""
         armed, arming_reason = self._notice_arming(watch)
         if self._queue_message is not None:
@@ -1000,7 +1174,9 @@ class SessionWatchService:
                     sender_kind="rule",
                     sender_id=_SENDER_ID,
                     sender_label=_SENDER_LABEL,
-                    correlation_id=watch.id,
+                    correlation_id=correlation,
+                    **({"payload": {"watch_summary": self._group_summary(watch, case)}}
+                       if watch.members else {}),
                 )
                 message_id = str((message or {}).get("id") or "")
                 # Read the arming back off the row rather than reporting what was
@@ -1175,7 +1351,7 @@ class SessionWatchService:
             "project_scope": scope.requested,
             "note": (
                 "Nothing is delivered now. Exactly one message will enter your "
-                "prompt queue - when this session leaves working for a settled "
+                "inbox - when the worker reports a result or leaves working for a settled "
                 "state (idle or awaiting) and holds it, when it ends, or when "
                 f"the {watch.timeout_minutes}-minute timeout elapses, whichever "
                 f"happens first. It arrives as a queue item, and {NOTICE_DELIVERY_NOTE}. "
@@ -1223,6 +1399,8 @@ class SessionWatchService:
                 "timeout_minutes": watch.timeout_minutes,
                 "expires_in_seconds": max(0, int(watch.deadline - self._clock())),
                 "observed_working": watch.observed_working,
+                **({"targets": list(watch.members), "results": dict(watch.results),
+                    "threshold": watch.threshold} if watch.members else {}),
             }
             for watch in sorted(
                 (

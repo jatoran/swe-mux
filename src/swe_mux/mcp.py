@@ -667,12 +667,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "notify",
         "description": (
-            "Send a short message to another agent session. It "
-            "enters that session's prompt queue and, by default, reaches it "
-            "even while it is working: the message is written into its running "
-            "turn as soon as that is safe (the CLI takes it at its next turn "
-            "boundary, so the turn is not stopped), or delivered at its prompt "
-            "when it is idle. It never answers an approval prompt. Whether it "
+            "Send a message to another agent's inbox. Delivered via a root hook "
+            "while working or batched at a safe idle prompt. FYIs never wake an agent. "
+            "It never answers an approval prompt. Whether it "
             "arrives armed or as a draft a human must approve is the target's "
             "own setting, and the result says which. Use it to hand off "
             "or to flag something the other session needs; do not use it to "
@@ -710,6 +707,8 @@ TOOLS: list[dict[str, Any]] = [
                     ),
                 },
                 "body": {"type": "string", "description": "The message text"},
+                "priority": {"type": "string", "enum": ["normal", "urgent", "fyi"],
+                             "description": "Use urgent for blockers, fyi for quiet updates."},
                 "reason": {
                     "type": "string",
                     "description": "Short note on why you are sending it (kept as provenance)",
@@ -2283,11 +2282,57 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "read_inbox",
+        "description": "Read all peer messages in a hook receipt issued to this conversation.",
+        "inputSchema": {"type": "object", "required": ["receipt"],
+                        "properties": {"receipt": {"type": "string"}},
+                        "additionalProperties": False},
+    },
+    {
+        "name": "watch_sessions",
+        "description": (
+            "Watch up to 32 workers using one slot. Return immediately. Get one digest "
+            "at all (default), any, or a numeric threshold, plus early alerts for blockers "
+            "and failures. Unresolved work times out. Ask workers to report_result."
+        ),
+        "inputSchema": {"type": "object", "required": ["targets"], "properties": {
+            "targets": {"type": "array", "items": {"type": "string"},
+                        "minItems": 1, "maxItems": 32},
+            "until": {"anyOf": [{"type": "integer"}, {"type": "string",
+                                                       "enum": ["all", "any"]}]},
+            "project": _PROJECT_ARG, "timeout_minutes": {"type": "integer"},
+        }, "additionalProperties": False},
+    },
+    {
+        "name": "report_result",
+        "description": "Report your own status to active watches. No message body or recipient.",
+        "inputSchema": {"type": "object", "required": ["status"], "properties": {
+            "status": {"type": "string", "enum": ["completed", "failed", "blocked"]},
+        }, "additionalProperties": False},
+    },
+    {
+        "name": "agent_channel",
+        "description": (
+            "Join, leave, read or post in a named project channel. Each session joins itself. "
+            "Read advances your cursor. Mentions takes member session IDs. Default mentions "
+            "wakes on direct mentions, all adds quiet updates, quiet is read on demand. "
+            "Posts are visible to participating sessions. Use reply_to for threads."
+        ),
+        "inputSchema": {"type": "object", "required": ["action", "channel"], "properties": {
+            "action": {"type": "string", "enum": ["join", "leave", "post", "read"]},
+            "channel": {"type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$"},
+            "mode": {"type": "string", "enum": ["mentions", "all", "quiet"]},
+            "body": {"type": "string", "maxLength": 2000},
+            "mentions": {"type": "array", "items": {"type": "string"}},
+            "reply_to": {"type": "integer"},
+        }, "additionalProperties": False},
+    },
+    {
         "name": "watch_session",
         "description": (
             "Be told when another session stops working, instead of polling for "
             "it. Arms a one-shot watch and returns immediately, having delivered "
-            "nothing. Exactly one message then enters YOUR prompt queue, "
+            "nothing. Exactly one message then enters YOUR agent inbox, "
             "whichever of these happens first: the session leaves working for a "
             "settled state and holds it (idle or awaiting - the notice says "
             "which, because 'awaiting' means blocked on a person and not "
@@ -2297,9 +2342,8 @@ TOOLS: list[dict[str, Any]] = [
             "measured as a working -> settled edge that holds, so a session that "
             "is already idle when you ask will be answered by the timeout, and a "
             "session idling with its own subagents still running is not counted "
-            "as settled. The notice arrives as a queue item under the ordinary "
-            "delivery contract, so it reaches you between turns rather than "
-            "mid-turn. It is the bounded answer to the watch you armed, so it is "
+            "as settled. Explicit report_result also resolves a watch. The notice "
+            "can join a running turn via a root hook. It is "
             "staged armed rather than as an inert draft - but armed is not "
             "delivered, and your own auto-delivery grant and the ordinary queue "
             "gates still decide whether it reaches you without a person. "
@@ -5666,6 +5710,7 @@ class McpService:
             delivery=delivery or None,
             envelope=str(args.get("envelope") or "") or None,
             dry_run=dry_run,
+            priority=str(args.get("priority", "normal")),
         )
         return dict(result)
 
@@ -6025,6 +6070,29 @@ class McpService:
             raise QueueError(refusal.code, refusal.message, status=409) from refusal
         return dict(result)
 
+    async def read_inbox(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        return dict(await self._messaging().auto.inbox.read(caller, str(args.get("receipt", ""))))
+
+    async def agent_channel(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_channels import channel_call
+
+        self.writes += 1
+        return await channel_call(self._messaging(), caller, args)
+
+    async def report_result(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        if self.session_watch is None:
+            raise QueueError("unavailable", "session watches unavailable", status=503)
+        self.writes += 1
+        return dict(self.session_watch.report_result(caller, str(args.get("status", ""))))
+
+    async def watch_sessions(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        if self.session_watch is None:
+            raise QueueError("unavailable", "session watches unavailable", status=503)
+        return dict(await self.session_watch.watch_sessions(
+            caller, args.get("targets"), args.get("until", "all"),
+            project=str(args.get("project") or ""), timeout_minutes=args.get("timeout_minutes"),
+        ))
+
     async def watch_session(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         """`mux.watch_session`: arm a one-shot settle watch on another session.
 
@@ -6312,6 +6380,10 @@ class McpService:
             "code_context": self.code_context,
             "test_gap": self.test_gap,
             "watch_session": self.watch_session,
+            "watch_sessions": self.watch_sessions,
+            "read_inbox": self.read_inbox,
+            "agent_channel": self.agent_channel,
+            "report_result": self.report_result,
             "await_session": self.await_session,
             "notify": self.notify,
             "revoke_message": self.revoke_message,
@@ -6399,12 +6471,13 @@ class McpService:
                             "An empty result means nothing relevant exists in the scope you "
                             "asked for. The write tools are bounded and each answers "
                             "with what it actually did: `notify` puts a message into "
-                            "another session's prompt queue (by default it reaches "
-                            "that session even mid-turn, at its next turn boundary, "
-                            "and otherwise at its prompt; pass `dry_run` to see "
+                            "another session's inbox (through a root hook or one "
+                            "batched wake at a safe prompt). Use `watch_sessions` for "
+                            "groups, `report_result` for worker status and `agent_channel` "
+                            "for opt-in project streams. Pass `dry_run` to notify to see "
                             "whether anything would deliver it, and "
                             "`revoke_message` to withdraw one that has not been "
-                            "delivered); "
+                            "delivered. "
                             "`request_spawn` starts a session now, or drafts one for a "
                             "person where the Project asks for that, and with "
                             "`branch_from` starts it as a copy of your conversation or "
