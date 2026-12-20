@@ -2243,7 +2243,7 @@ class HistoryIndex:
         await self._run(op)
 
     def _repair_owned_transcript_op(
-        self, backend: str, native_id: str, transcript_path: str
+        self, backend: str, native_id: str, transcript_path: str, *, supersedes: bool = False
     ) -> bool:
         """Repair a mux-owned row's transcript path from a scan; whether one owns it.
 
@@ -2254,6 +2254,12 @@ class HistoryIndex:
         (`transcript_repair`). Without this the scanner walked past every relocated
         row it found - it saw the file and dropped it on the floor, which is why 132
         of them stayed broken on the development host.
+
+        ``supersedes`` is for a harness whose conversation spans files
+        (`ConversationDiscovery.conversation_spans_files`): the scan reports the file
+        the conversation is read from, so a row recording any other file of it is
+        repaired even while that file exists. An older file read alone is the
+        conversation's first part: one row showed 8 of its 97 messages (2026-12-20).
         """
         exists = self._db.execute(
             "SELECT id,transcript_path FROM history WHERE backend=? AND native_id=? AND external=0",
@@ -2262,7 +2268,10 @@ class HistoryIndex:
         if not exists:
             return False
         recorded = str(exists["transcript_path"] or "")
-        if recorded != transcript_path and not transcript_files.exists(Path(recorded)):
+        moved = not transcript_files.exists(Path(recorded)) or (
+            supersedes and transcript_path_key(recorded) != transcript_path_key(transcript_path)
+        )
+        if recorded != transcript_path and moved:
             self._db.execute(
                 "UPDATE history SET transcript_path=?,transcript_mtime_ns=NULL,"
                 "transcript_size=NULL,time_summary_mtime_ns=NULL,"
@@ -2283,11 +2292,13 @@ class HistoryIndex:
         return True
 
     async def repair_owned_transcript(
-        self, backend: str, native_id: str, transcript_path: str
+        self, backend: str, native_id: str, transcript_path: str, *, supersedes: bool = False
     ) -> bool:
         """The path repair `upsert_external` makes for an owned conversation, alone."""
         return await self._run(
-            lambda: self._repair_owned_transcript_op(backend, native_id, transcript_path)
+            lambda: self._repair_owned_transcript_op(
+                backend, native_id, transcript_path, supersedes=supersedes
+            )
         )
 
     async def owned_transcript_paths(self) -> dict[tuple[str, str], set[str]]:

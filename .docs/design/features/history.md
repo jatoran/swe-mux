@@ -437,7 +437,10 @@
     declared by `ConversationDiscovery.conversation_spans_files`): every file of the thread names the thread, and an older
     one read alone is only the conversation's first part. Reporting each file made every start
     re-index a split thread from the oldest file it reached (measured 2026-12-20: 13 of 77
-    messages, restored to that after every repair).
+    messages, restored to that after every repair). For the same reason an owned row that
+    records an older file of its conversation is moved to the newest one even though the older
+    file still exists (`repair_owned_transcript(supersedes=True)`); the missing-file repair
+    never fires there, and the reader went on showing the first part (8 of 97 messages).
   Compression keeps a conversation's name and its `(0, total)` watermark, so a row indexed while
   plain stays current; before 2026-12-20 swe-mux could not read the compressed form at all, and
   1,720 of 2,155 Codex rows on the development host had a transcript that would not open, page,

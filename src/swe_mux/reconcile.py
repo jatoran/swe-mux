@@ -441,6 +441,12 @@ def scan_external_transcripts(
     return found
 
 
+def _conversation_spans_files(backend: str) -> bool:
+    harness = HARNESSES.get(backend)
+    discovery = harness.conversation_discovery if harness else None
+    return bool(discovery and discovery.conversation_spans_files)
+
+
 def newest_file_per_conversation(items: list[ExternalTranscript]) -> list[ExternalTranscript]:
     """Each conversation once, at the file it is read from: its newest.
 
@@ -853,7 +859,10 @@ async def reconcile_external_history(
             if owned is not None:
                 if item.path is not None:
                     await history.repair_owned_transcript(
-                        item.backend, item.native_id, str(item.path)
+                        item.backend,
+                        item.native_id,
+                        str(item.path),
+                        supersedes=_conversation_spans_files(item.backend),
                     )
             else:
                 if item.cwd not in projects:

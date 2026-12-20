@@ -29,7 +29,14 @@ from swe_mux import transcript_view as tv
 from swe_mux.adapters.codex import CodexAdapter
 from swe_mux.conversation_index import ConversationIndexRegistry, calls_at
 from swe_mux.harness import HARNESSES
-from swe_mux.reconcile import ExternalTranscript, index_currency, scan_external_transcripts
+from swe_mux.history import HistoryIndex
+from swe_mux.models import SessionRecord
+from swe_mux.reconcile import (
+    ExternalTranscript,
+    index_currency,
+    reconcile_external_history,
+    scan_external_transcripts,
+)
 from tests.test_conversation_index import (
     codex_event,
     codex_meta,
@@ -430,6 +437,33 @@ def test_discovery_reports_a_split_thread_once_at_its_newest_file(tmp_path: Path
     found = scan_external_transcripts(tmp_path, backends=["codex"])
 
     assert [(item.native_id, item.path) for item in found] == [(THREAD, third)]
+
+
+async def test_a_row_recording_an_older_file_of_its_thread_is_moved_to_the_newest(
+    tmp_path: Path,
+) -> None:
+    """The older file exists, so the missing-file repair never fired, and the History
+    reader went on reading the conversation's first part (8 of 97 messages)."""
+    first, _second, third = segmented_thread(tmp_path / ".codex" / "sessions")
+    history = HistoryIndex(tmp_path / "mux.db")
+    try:
+        record = SessionRecord(
+            "mux-run", "owned", "default", "codex", THREAD, "D:\\work", "codex.exe", []
+        )
+        await history.session_started(record, str(first))
+
+        await reconcile_external_history(history, tmp_path)
+
+        row = await history.history_entry("mux-run")
+        assert row is not None and row["transcript_path"] == str(third)
+        page = await history.history_messages_page("mux-run", limit=100)
+        assert [m["text"] for m in page["messages"] if m["role"] == "user"] == [
+            "question A",
+            "question B",
+            "question C",
+        ]
+    finally:
+        history.close()
 
 
 def test_an_indexed_cold_conversation_is_current_without_decoding_it(
