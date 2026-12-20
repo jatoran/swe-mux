@@ -464,6 +464,15 @@ and differs where § Static document previews says it does.
   Its ports are its own plumbing, and the probe is a plaintext `GET /`: agy's two local HTTPS servers log each one as `http: TLS handshake error ... client sent an HTTP request to an HTTPS server` on stderr, which is the agent's terminal, so every probe wrote a line into its screen and the backoff repeated it for the pane's whole life (measured 2026-11-21, the daemon the only client).
   What an agent starts, such as a dev server, is a child process and is still probed.
   A terminal-link click, Processes action, or explicit `POST /previews` also promotes the stable identity to `listed=true`.
+- **Test fixtures stay route-only.**
+  A server a test runner started is a fixture of the run, never probed and so never listed on its own.
+  - Why: a browser-test run starts real servers (Playwright `webServer` entries, a pytest fixture's `http.server`) that answer `GET /` with HTML like any dev server. One sharded Playwright run listed sixteen `server :182xx` rows under one session for the five minutes it ran (open-calc, 2026-12-20).
+  - How it is known: the sampling pass reads each new loopback listener's command line and its live lineage, at most `MAX_TEST_RUNNER_DEPTH` (12) ancestors, and matches `processes.command_test_runner` (Playwright, vitest, jest, mocha, Cypress, pytest, `cargo test`/nextest, `go test`, `dotnet test`, `node --test`, `bun test`, `deno test`). `npm test` is deliberately not a runner: it runs whatever the script says, and the runner it starts is matched instead.
+  - The walk follows the pass's parent map under the same creation-time rule as every downward walk, so a recycled parent pid ends it, and it stops at any of swe-mux's own processes.
+  - The result is `OwnedProcess.test_runner`: the runner's name, `""` for none, `null` while unread. It is read once and carried for the process's life, because a fixture routinely outlives its runner and nothing above it says what it was afterwards. It is not persisted, so a restart re-reads it, and a fixture whose runner has already exited then reads `""`.
+  - A listener whose lineage is still unread is reported as `test_runner_pending` and is not probed that pass; a pass reads at most `MAX_TEST_RUNNER_WALKS_PER_PASS` (32) new listeners, so a burst is read over the passes after it rather than listed first.
+  - A fixture keeps its route-only identity, so a sibling Preview still reaches it, and Processes names the runner in the row's detail. An explicit action lists it like any other listener.
+  - What it cannot see: a runner that exits before the pass first samples its server. That server reads `""` and is probed as it always was.
   `GET /previews` and the sidebar expose listed Previews only.
 - A wildcard bind is reported at its loopback address: `0.0.0.0` becomes `127.0.0.1` and
   `::` becomes `::1`, so a server that binds every interface — the default for most dev
@@ -507,7 +516,7 @@ and differs where § Static document previews says it does.
   Every detected loopback listener receives a route-only identity owned by its actual session without opening a workspace tab.
   Browser classification may add navigation without opening a workspace tab.
   Selecting a raw listener in Processes lists, opens, or activates that registered endpoint.
-- Sidebar child rows are listed Previews only.
+- Sidebar child rows are listed Previews only, in port order, folded into one row past three (`ui.md`, "A session's server rows fold past three").
   Raw listeners are not asserted to be application servers because agent runtimes, browser debuggers, and tool bridges also bind loopback ports.
   Current-version ownership, liveness, and loopback reachability make a listener eligible as a Processes candidate; the browser probe or an explicit action makes it navigation.
   Rejected/stale records, exited records, and non-loopback listeners remain excluded, and a port bound on both `127.0.0.1` and `::1` collapses to one candidate.
@@ -883,6 +892,10 @@ with its viewport presets, refresh, copy-URL, external open, and capture.
   (the notice wording), `tests/test_preview_port_conflict.py` (including two real processes
   sharing a port on Windows), `frontend/test/previewPortConflict.test.ts`,
   `frontend/test/renderer/preview-port-conflict.spec.ts`
+- Test fixtures: `src/swe_mux/processes.py` (`command_test_runner`,
+  `ProcessInspector._classify_test_runners`, `OwnedProcess.test_runner_pending`,
+  `PreviewRegistry.ensure_detected`), `tests/test_preview_test_runner_fixtures.py`
+- Sidebar server fold: `frontend/src/sidebarServers.ts`, `frontend/test/sidebarServers.test.ts`
 - Paused previews after a renderer recovery: `frontend/src/rendererRecovery.ts`,
   `frontend/src/RecoveryBanner.tsx`, `frontend/test/rendererRecovery.test.ts`
 - Headless capture (optional Playwright): `src/swe_mux/preview_capture.py`,

@@ -55,6 +55,7 @@ export type RowProcess = {
   exit_evidence?: string
   attribution_version?: number
   attribution_source?: string
+  test_runner?: string | null
 }
 
 export type ProcessDetail = { label: string; value: string; title?: string }
@@ -165,6 +166,9 @@ export function processDetails(process: RowProcess, formatTime: (epoch: number) 
     get label() { return t("processRows.3ee591fcb2") },
     value: `${process.attribution_source || 'unknown'} v${process.attribution_version || 1} · ${process.job_assignment || t("processRows.c077149961")}`,
   })
+  // Why a server that answers with a page has no sidebar row: detection keeps a test
+  // run's fixtures out of the list, and this is the one place that says so.
+  if (process.test_runner) details.push({ get label() { return t("processRows.testRunner") }, value: process.test_runner })
   const verified = process.last_verified_at || process.last_seen
   if (verified) details.push({ get label() { return t("processRows.e61a3d78c6") }, value: formatTime(verified) })
   if (process.first_seen) {

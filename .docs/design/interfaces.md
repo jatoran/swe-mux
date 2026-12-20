@@ -3076,6 +3076,7 @@ Process snapshots expose bounded observational states `active | exited | escaped
 suspected_orphan | stale | inaccessible`. Actions revalidate PID, creation-time identity,
 and ownership immediately before signaling; no state triggers automatic termination.
 Each process carries stable `attribution_version`, `attribution_source`, `last_attributed_at`, nullable `last_job_confirmed_at`, and derived `server_eligible`.
+A loopback listener also carries `test_runner` (the runner that started it, such as `"playwright"`; `""` for none; `null` while its lineage is unread) and derived `test_runner_pending`, which holds it back from preview probing until the lineage is read (`features/processes-and-previews.md`, "Test fixtures stay route-only").
 Fleet and session responses carry a bounded command-free `ownership_diagnostics` list for rejected causal edges, infrastructure claims, ownership conflicts, and legacy repair.
 `GET /processes` returns running processes only; `include_ended=1` adds records that ended
 during the current daemon run. Ended records never contribute to resource totals.

@@ -74,6 +74,13 @@ MAX_HANDLE_CACHE = 4096
 # kept for the process's life, so the bound matters only on a daemon's first pass over
 # a host full of listeners: the rest are read on the passes after it.
 MAX_INHERITED_READS_PER_PASS = 16
+# How many new loopback listeners one pass may read the lineage of, and how far up
+# it reads. A walk constructs a handle and reads a command line per ancestor, but
+# ancestors are shared - one Playwright run's servers all sit under one runner - so
+# a pass memoizes them, and each verdict is kept for its process's life. A listener
+# over the budget is held back from preview detection until a later pass reads it.
+MAX_TEST_RUNNER_WALKS_PER_PASS = 32
+MAX_TEST_RUNNER_DEPTH = 12
 # `swe-mux.exe -m swe_mux.<module>` is a helper an agent session spawned inside its
 # own tree -- hook_client runs on every PreToolUse/PostToolUse. It shares the app's
 # image with the shell and the daemon and must stay session-owned, so the image test
@@ -292,6 +299,13 @@ class OwnedProcess:
     # orphan grace measures from that moment; deriving it from last_seen could never
     # elapse, because last_seen is refreshed on every pass.
     root_ended_at: float | None = None
+    # The test runner this process was started under (`"playwright"`, `"pytest"`...),
+    # `""` when its lineage was read and holds none, and `None` while it has not been
+    # read. Decided once, while the process holds a loopback listener, and carried for
+    # the rest of its life: a fixture server routinely outlives the runner that
+    # started it, and from then on nothing above it says what it was
+    # (`ProcessInspector._classify_test_runners`).
+    test_runner: str | None = None
 
     def snapshot(self) -> dict[str, Any]:
         """Every field plus `server_eligible`, with the nested lists copied.
@@ -307,7 +321,22 @@ class OwnedProcess:
         for name in _OWNED_PROCESS_LIST_FIELDS:
             result[name] = [dict(item) if isinstance(item, dict) else item for item in result[name]]
         result["server_eligible"] = self.server_eligible()
+        result["test_runner_pending"] = self.test_runner_pending()
         return result
+
+    def test_runner_pending(self) -> bool:
+        """Whether this process serves loopback and its lineage is still unread.
+
+        Preview detection holds such a listener back for a pass rather than probing
+        it, because a listener probed before its lineage is read would be listed as a
+        page even when a test runner started it - the one outcome the classification
+        exists to prevent.
+        """
+        return (
+            self.test_runner is None
+            and self.exited_at is None
+            and any(item.get("loopback") is True for item in self.listeners)
+        )
 
     def observation(self) -> dict[str, Any]:
         """The durable projection `record_process_observations` writes, and nothing more."""
@@ -1802,6 +1831,7 @@ class ProcessInspector:
             session_seen.add(key)
             self.owned[key] = item
             result.append(item)
+        self._classify_test_runners(result, infrastructure)
         attributed_pids = {item.pid for item in result}
         self._daemon_resources = self._collect_daemon_resources(
             attributed_pids, daemon_seen, conn_map, candidates=daemon_candidates
@@ -2366,6 +2396,102 @@ class ProcessInspector:
         self._inherited = verdicts
         return result
 
+    def _classify_test_runners(
+        self, result: list[OwnedProcess], infrastructure: set[tuple[int, float]]
+    ) -> None:
+        """Say which loopback servers a test runner started.
+
+        A browser-test run starts real servers as fixtures - Playwright's `webServer`
+        entries, a pytest fixture's `http.server` - and they answer `GET /` with HTML
+        like any dev server, so the probe listed every one as a Preview. One sharded
+        Playwright run put sixteen rows under one session for the five minutes it ran
+        (open-calc, 2026-12-20: eight parts, each an editor and a fixtures server).
+        What separates them from a dev server an agent started is the process that
+        launched them, so each listener's live lineage is read once, up to
+        `MAX_TEST_RUNNER_DEPTH` ancestors, and matched by `command_test_runner`.
+
+        Only listeners are read, because only a listener can become a Preview, and a
+        verdict is never revisited (`_observe_owned` carries it). A listener whose
+        runner exited before its first pass reads `""` and is probed as before; that
+        is the one case this cannot see, and it is the old behaviour rather than a
+        new failure.
+        """
+        budget = MAX_TEST_RUNNER_WALKS_PER_PASS
+        # pid -> (creation time, command), or None when unreadable or swe-mux's own.
+        # Ancestors are shared across a run's servers, so one pass reads each once.
+        ancestors: dict[int, tuple[float, str] | None] = {}
+        for item in result:
+            if budget <= 0:
+                return
+            if not item.test_runner_pending():
+                continue
+            budget -= 1
+            item.test_runner = self._test_runner_of(item, infrastructure, ancestors)
+            if item.test_runner:
+                log.info(
+                    "listener started by a test runner pid=%d session_id=%s runner=%s "
+                    "listeners=%s",
+                    item.pid,
+                    item.session_id,
+                    item.test_runner,
+                    ",".join(f"{entry['host']}:{entry['port']}" for entry in item.listeners),
+                )
+
+    def _test_runner_of(
+        self,
+        item: OwnedProcess,
+        infrastructure: set[tuple[int, float]],
+        ancestors: dict[int, tuple[float, str] | None],
+    ) -> str:
+        """The runner in ``item``'s own command or live lineage, else ``""``.
+
+        The walk follows `_parents`, so it needs the same guard every downward walk
+        here has: Windows keeps a dead parent's pid in the child's record and recycles
+        pids, so a link is followed only while the parent was created no later than
+        its child. A broken link ends the walk rather than skipping past it, because
+        everything above a recycled pid belongs to some other tree. So does any of
+        swe-mux's own processes: the supervisor parents every session, and nothing
+        above a session root is the session's.
+        """
+        runner = command_test_runner(item.command)
+        if runner:
+            return runner
+        child_started = float(item.started_at or 0.0)
+        pid = item.parent_pid
+        for _ in range(MAX_TEST_RUNNER_DEPTH):
+            if pid is None or pid <= 0 or pid == item.pid:
+                return ""
+            if pid not in ancestors:
+                ancestors[pid] = self._read_ancestor(pid, infrastructure)
+            entry = ancestors[pid]
+            if entry is None:
+                return ""
+            created, command = entry
+            if created > child_started + _CREATE_TIME_TOLERANCE_SECONDS:
+                return ""
+            runner = command_test_runner(command)
+            if runner:
+                return runner
+            child_started = created
+            pid = self._parents.get(pid)
+        return ""
+
+    def _read_ancestor(
+        self, pid: int, infrastructure: set[tuple[int, float]]
+    ) -> tuple[float, str] | None:
+        """``(creation time, command)`` for one ancestor, or None to end the walk."""
+        handle = self._handle(pid)
+        if handle is None:
+            return None
+        try:
+            created = float(handle.create_time())
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            return None
+        if self._is_infrastructure((pid, created), infrastructure):
+            return None
+        _name, command, _hash = self._identity(handle, pid)
+        return (created, command)
+
     def _read_inherited(
         self, pid: int, parent: int | None, infrastructure: set[tuple[int, float]]
     ) -> tuple[int | None, float, str | None] | None:
@@ -2484,6 +2610,10 @@ class ProcessInspector:
                 if existing
                 else None
             ),
+            # Once read, a lineage verdict is the process's for life: the runner
+            # that started a fixture server usually exits first, and a re-read
+            # after that would find nothing above it.
+            test_runner=existing.test_runner if existing else None,
         )
         if attribution_source == "job_membership":
             # Same state and confidence as a walked descendant -- the process
@@ -3069,6 +3199,60 @@ def is_static_file_server(command: str) -> bool:
     return any(pattern.search(command) for pattern in _STATIC_FILE_SERVER_COMMANDS)
 
 
+#: Test runners, by the name a log line and the Processes detail give them. Matched
+#: against a whole command line (argv joined by spaces, so a token may be a path
+#: holding spaces), so each pattern names the program and, where the program is also
+#: something else, its test subcommand: `cargo test` and not `cargo run`, `go test`
+#: and not `go run`. Deliberately absent: `npm test` and its siblings, which run
+#: whatever a package's script says - the runner the script starts is matched instead.
+_TEST_RUNNER_COMMANDS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    # `npx playwright test`, `playwright.cmd test`, and what both end in:
+    # `node ...\@playwright\test\cli.js test` (or the `playwright` package's cli.js).
+    (
+        "playwright",
+        re.compile(
+            r"(?:^|[\s\\/])playwright(?:\.cmd|\.ps1|\.exe)?\s+test(?:\s|$)"
+            r"|[\\/]@?playwright[\\/](?:test[\\/])?cli\.js\s+test(?:\s|$)"
+        ),
+    ),
+    ("vitest", re.compile(r"(?:^|[\s\\/])vitest(?:\.cmd|\.ps1|\.mjs|\.js)?(?:\s|$)")),
+    (
+        "jest",
+        re.compile(r"(?:^|[\s\\/])jest(?:\.cmd|\.ps1|\.js)?(?:\s|$)|[\\/]jest-cli[\\/]bin[\\/]"),
+    ),
+    ("mocha", re.compile(r"(?:^|[\s\\/])_?mocha(?:\.cmd|\.ps1|\.js)?(?:\s|$)")),
+    ("cypress", re.compile(r"(?:^|[\s\\/])cypress(?:\.cmd|\.ps1|\.exe)?\s+(?:run|open)(?:\s|$)")),
+    (
+        "pytest",
+        re.compile(r"(?:^|\s)-m\s+pytest(?:\s|$)|(?:^|[\s\\/])(?:py\.test|pytest)(?:\.exe)?(?:\s|$)"),
+    ),
+    (
+        "cargo test",
+        re.compile(
+            r"(?:^|[\s\\/])cargo(?:\.exe)?\s+(?:\+\S+\s+)?(?:test|nextest)(?:\s|$)"
+            r"|(?:^|[\s\\/])cargo-nextest(?:\.exe)?(?:\s|$)"
+        ),
+    ),
+    ("go test", re.compile(r"(?:^|[\s\\/])go(?:\.exe)?\s+test(?:\s|$)")),
+    ("dotnet test", re.compile(r"(?:^|[\s\\/])dotnet(?:\.exe)?\s+test(?:\s|$)")),
+    ("node --test", re.compile(r"(?:^|[\s\\/])node(?:\.exe)?\s+--test(?:[\s=]|$)")),
+    ("bun test", re.compile(r"(?:^|[\s\\/])bun(?:\.exe)?\s+test(?:\s|$)")),
+    ("deno test", re.compile(r"(?:^|[\s\\/])deno(?:\.exe)?\s+test(?:\s|$)")),
+)
+
+
+def command_test_runner(command: str) -> str:
+    """The test runner a command line starts, or ``""``.
+
+    A loopback server under one is a fixture of a test run, not something to
+    preview, so detection keeps it route-only (`PreviewRegistry.ensure_detected`).
+    """
+    for name, pattern in _TEST_RUNNER_COMMANDS:
+        if pattern.search(command):
+            return name
+    return ""
+
+
 @dataclass(frozen=True, slots=True)
 class PreviewProbeResult:
     browser_preview: bool
@@ -3154,6 +3338,8 @@ class PreviewRegistry:
         # (session id, pid, port) already logged as an agent CLI's own listener, so
         # the skip is recorded once per listener rather than on every poll.
         self._agent_cli_listeners_logged: set[tuple[str, int, int]] = set()
+        # (preview id, process identity) already logged as a test runner's fixture.
+        self._test_runner_listeners_logged: set[tuple[str, str]] = set()
         # The loopback ports swe-mux itself serves on - the daemon's own port and
         # whatever its infrastructure (supervisor, desktop WebView2) listens on. A
         # callable because the infrastructure half is only known after sampling.
@@ -3521,7 +3707,7 @@ class PreviewRegistry:
             session = self.sessions.sessions.get(str(group.get("session_id") or ""))
             if session is None:
                 continue
-            endpoints: dict[tuple[str, int], tuple[str, str, str, bool]] = {}
+            endpoints: dict[tuple[str, int], tuple[str, str, str, bool, str, bool]] = {}
             for process in group.get("processes", []):
                 agent_cli = self.agent_cli_process(session, process)
                 if agent_cli is not None:
@@ -3550,8 +3736,14 @@ class PreviewRegistry:
                             url,
                             process_identity,
                             is_static_file_server(str(process.get("command") or "")),
+                            str(process.get("test_runner") or ""),
+                            process.get("test_runner_pending") is True,
                         )
-            for (_, port), (host, url, process_identity, static_server) in endpoints.items():
+            for (_, port), entry in endpoints.items():
+                host, url, process_identity, static_server, test_runner, pending = entry
+                # Registered either way: a route-only identity is what lets one
+                # sandboxed Preview reach a sibling service, and what an explicit
+                # action (a printed link, a Processes row) promotes.
                 item = self._record_detected(
                     session,
                     url,
@@ -3561,6 +3753,18 @@ class PreviewRegistry:
                     static_server=static_server,
                 )
                 if item.listed:
+                    continue
+                if test_runner:
+                    # A fixture of a test run is not a page anyone asked to see, and
+                    # a parallel run starts them by the dozen. Never probed, so never
+                    # listed on its own; Processes and a link click still reach it.
+                    self._note_test_runner_listener(
+                        session, item, test_runner, process_identity
+                    )
+                    continue
+                if pending:
+                    # Its lineage is read on a later pass; probing first would list a
+                    # test fixture before anything could say it was one.
                     continue
                 previous = self._preview_probe_state.get(item.id)
                 if previous is not None and previous[0] == process_identity and now < previous[2]:
@@ -3628,6 +3832,28 @@ class PreviewRegistry:
 
         if probe_targets:
             await asyncio.gather(*(classify(item, url) for item, url in probe_targets))
+
+    def _note_test_runner_listener(
+        self, session: Any, item: PreviewRegistration, runner: str, process_identity: str
+    ) -> None:
+        """Log, once per listening process, that a test fixture stays route-only."""
+        key = (item.id, process_identity)
+        if key in self._test_runner_listeners_logged:
+            return
+        self._test_runner_listeners_logged.add(key)
+        if len(self._test_runner_listeners_logged) > 4096:
+            # Fixtures come and go by the dozen per run; the set only has to stop a
+            # repeat line per poll, so forgetting old runs costs one more line each.
+            self._test_runner_listeners_logged = {key}
+        log.info(
+            "preview detection keeps test-runner listener route-only session_id=%s "
+            "project_id=%s preview_id=%s runner=%s url=%s",
+            getattr(session.record, "id", ""),
+            item.project_id,
+            item.id,
+            runner,
+            item.url,
+        )
 
     def _note_agent_cli_listeners(
         self, session: Any, process: dict[str, Any], harness: str, signal: str

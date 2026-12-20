@@ -71,6 +71,7 @@ def test_snapshot_is_exactly_what_asdict_produced() -> None:
     process = owned(7)
     expected = dataclasses.asdict(process)
     expected["server_eligible"] = process.server_eligible()
+    expected["test_runner_pending"] = process.test_runner_pending()
 
     snapshot = process.snapshot()
 

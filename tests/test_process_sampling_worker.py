@@ -98,7 +98,9 @@ def mirror_of(source: ProcessInspector) -> ProcessInspector:
 
 def _copy(item: OwnedProcess) -> OwnedProcess:
     snapshot = item.snapshot()
+    # The two derived readings, which are not fields.
     snapshot.pop("server_eligible")
+    snapshot.pop("test_runner_pending")
     return OwnedProcess(**snapshot)
 
 

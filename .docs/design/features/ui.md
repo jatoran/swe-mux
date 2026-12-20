@@ -138,6 +138,13 @@ See [Agent inbox](agent-inbox.md).
 - **Session groups sit between the two.**
   A named group of sessions is drawn under the Project's loose sessions and above its `Ended (N)` row, with the same arrow-only fold and, folded, the same count, state and unread ring a folded Group of Projects carries.
   What puts a session in one, and who may take it out, is `session-groups.md`.
+- **A session's server rows fold past three.**
+  A session's listed Previews are drawn as `server :<port>` child rows in port order; with more than three, the ones no pane is showing fold into one `N servers` row (`frontend/src/sidebarServers.ts`).
+  A session that starts servers by the dozen otherwise buries every session beneath it.
+  - **A server a pane is showing stays drawn while folded**, because that row says where the tab came from.
+  - **The fold row only toggles**: unlike a server row it opens no pane and leaves the sidebar open; open, it reads `Fewer servers`.
+  - **It always starts folded**, and the open state is forgotten when the session goes away.
+  - Test fixtures never reach this list at all (`processes-and-previews.md`, "Test fixtures stay route-only"), so the fold is the backstop for other bursts: a monorepo's dev servers, a load test.
 - No sidebar row is indented for pane geometry. Sessions sharing a tabbed pane are marked by a
   vertical thread drawn through their status dots instead of by a bracket in a left gutter, so
   they sit at exactly the depth a session alone in its pane does.

@@ -44,6 +44,7 @@ import { agentTargetName } from './agentTargets'
 import { runDisplayName, sessionDisplayName } from './sessionNames'
 import { ProjectCreateDialog } from './ProjectCreateDialog'
 import { isStaticPreview, previewLabel, type FleetSnapshot, type Preview } from './processFleet'
+import { pruneExpandedServers, sidebarServerRows } from './sidebarServers'
 import { isPreviewableDocument } from './staticPreview'
 import { ResourceUsageSummary } from './ResourceUsage'
 import { ProjectsManager, type ProjectPatch } from './ProjectsManager'
@@ -714,6 +715,8 @@ export function App() {
   // Which Projects' `Ended (N)` rows are expanded. Deliberately not stored: the row exists to
   // keep finished work out of the way, so it starts folded on every load.
   const [expandedEnded,setExpandedEnded]=useState<Set<string>>(()=>new Set())
+  // Sessions whose folded server rows the user opened (`sidebarServers.ts`).
+  const [expandedServers,setExpandedServers]=useState<Set<string>>(()=>new Set())
   const [tabMenu,setTabMenu]=useState<TabContext>(null)
   const [emptyMenu, setEmptyMenu] = useState<{x:number;y:number} | null>(null)
   const [drawerDisplayMenu,setDrawerDisplayMenu]=useState<{x:number;y:number;surface:'tabs'|'rail';tab?:DrawerTabId}|null>(null)
@@ -4792,6 +4795,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
   },[projects,registryLoaded])
   const toggleEndedExpanded=(id:string)=>setExpandedEnded(current=>toggleCollapsed(current,id))
   useEffect(()=>setExpandedEnded(current=>pruneExpandedEnded(current,sessions)),[sessions])
+  useEffect(()=>setExpandedServers(current=>pruneExpandedServers(current,sessions.map(session=>session.id))),[sessions])
 
   // Hiding a project only removes it from the sidebar; its record, notes, and
   // layout stay in the registry. We refuse while live work is attached so a
@@ -8225,6 +8229,23 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       <span class="note-branch" aria-hidden="true">└</span><span class="note-copy"><strong>{rich("App.0c0ae7ce63", { port: preview.port })}</strong></span>
     </button>
   }
+  /** A session's server rows, folded into one past a few (`sidebarServers.ts`). The fold row
+   *  only toggles: it leaves the sidebar open, unlike a server row, which opens a pane. */
+  const sidebarServerList=(spawned:Preview[],session:Session)=>{
+    const layout=layoutMap[session.project_id]||parseLayout(projects.find(item=>item.id===session.project_id)?.layout)
+    const open=expandedServers.has(session.id)
+    const rows=sidebarServerRows(spawned,id=>stackForView(layout,id)?.active_child_id===id,open)
+    const total=spawned.length
+    const label=open
+      ?t("App.serverFoldHide")
+      :rows.shown.length?t("App.serverFoldMore", { count: rows.folded }):t("App.serverFold", { count: total })
+    return <>
+      {rows.shown.map(preview=>sidebarPreviewRow(preview,session))}
+      {rows.foldable&&<button type="button" key={`${session.id}:server-fold`} class="sidebar-note-row preview-row preview-fold" aria-expanded={open} title={label} onClick={event=>{event.stopPropagation();setExpandedServers(current=>toggleCollapsed(current,session.id))}}>
+        <span class="note-branch" aria-hidden="true">└</span><span class="note-copy">{open?'▾':'▸'} {label}</span>
+      </button>}
+    </>
+  }
   /** A static preview belongs to a Project, not a session, so it gets its own row under the
    *  Project rather than nesting under whichever terminal happened to be focused when it was
    *  opened. Closing its tab leaves the registration standing; this row reattaches it, which
@@ -8331,7 +8352,7 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
       {sessionStateDot(session,rowConfig.dotShape,sessionContextArc(session,rowConfig),sessionStandingMark(session,rowConfig))}
       <SessionRowLive session={session} config={rowConfig} facts={rowFacts} identityOnly={identityOnly}/>
       {!session.pending && <span class="row-actions" onPointerDown={event=>event.stopPropagation()} onClick={event => event.stopPropagation()}><button class={confirmKillId === session.id ? 'confirming' : ''} title={confirmKillId === session.id ? (isEndedSession(session) ? t("App.10764ef5d0") : t("App.1284a7d280")) : (isEndedSession(session) ? t("App.5a2641ec88") : t("App.ee72959b9b"))} onClick={() => runNamedCommand(`session.requestKill(${session.id})`)}>{confirmKillId === session.id ? '✓' : '×'}</button></span>}
-    </button>{spawnedPreviews.map(preview=>sidebarPreviewRow(preview,session))}</div>
+    </button>{sidebarServerList(spawnedPreviews,session)}</div>
   }
   /** Sessions the rolled-up `Ended (N)` row stands for, which the pane-tree walk therefore
    *  leaves out. The layout still holds their leaves: that is what keeps their tabs open and

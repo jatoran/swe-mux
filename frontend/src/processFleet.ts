@@ -27,6 +27,8 @@ export type ProcessItem = {
   startup_revalidated?: boolean; attribution_version?: number
   attribution_source?: 'session_root' | 'parent_walk' | 'job_membership' | 'inherited_environment' | 'legacy' | 'unknown'
   last_attributed_at?: number; last_job_confirmed_at?: number; server_eligible?: boolean
+  /** The test runner that started it (`"playwright"`), `""` for none, null while unread. */
+  test_runner?: string | null; test_runner_pending?: boolean
 }
 
 export type SessionProcesses = {
