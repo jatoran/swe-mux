@@ -23,6 +23,7 @@ from swe_mux.processes import (
     PreviewRegistry,
     ProcessInspector,
     command_test_runner,
+    is_shell_name,
     listener_record,
 )
 
@@ -291,6 +292,51 @@ def test_an_ancestor_is_read_once_and_the_verdict_outlives_it(
     assert server.exited_at is None
     assert server.test_runner == "playwright"
     assert server.snapshot()["test_runner_pending"] is False
+
+
+def test_a_shell_that_names_a_runner_marks_only_what_the_runner_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An agent's Bash tool runs one `bash -c` per command, so a dev server and a
+    test run started in the same command share a shell whose script names the
+    runner. Measured live on 2026-12-20: the dev server was marked a fixture until
+    the walk stopped matching shells."""
+    host = FakeHost()
+    host.add(
+        200,
+        "bash.exe -c npm run dev & npx playwright test",
+        parent=ROOT_PID,
+        created=20.0,
+    )
+    host.add(201, "node vite.js --port 5173", parent=200, created=21.0, listen=5173)
+    host.add(210, NPX_PLAYWRIGHT, parent=200, created=21.0)
+    host.add(211, PLAYWRIGHT_RUNNER, parent=210, created=22.0)
+    host.add(212, "cmd.exe /c python3 serve.py 18210", parent=211, created=23.0)
+    host.add(213, "python3 serve.py 18210", parent=212, created=24.0, listen=18210)
+    inspector = _inspector(host, monkeypatch)
+
+    inspector._collect_all()
+
+    owned = _by_pid(inspector)
+    assert owned[201].test_runner == ""
+    assert owned[213].test_runner == "playwright"
+
+
+@pytest.mark.parametrize(
+    ("name", "shell"),
+    [
+        ("bash.exe", True),
+        ("C:\\Program Files\\Git\\usr\\bin\\sh.exe", True),
+        ("cmd.exe", True),
+        ("pwsh", True),
+        ("PowerShell.EXE", True),
+        ("node.exe", False),
+        ("python3.13.exe", False),
+        ("bashful", False),
+    ],
+)
+def test_a_shell_is_known_by_its_executable_name(name: str, shell: bool) -> None:
+    assert is_shell_name(name) is shell
 
 
 def test_a_recycled_parent_pid_is_not_followed(monkeypatch: pytest.MonkeyPatch) -> None:

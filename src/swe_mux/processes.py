@@ -2479,7 +2479,16 @@ class ProcessInspector:
     def _read_ancestor(
         self, pid: int, infrastructure: set[tuple[int, float]]
     ) -> tuple[float, str] | None:
-        """``(creation time, command)`` for one ancestor, or None to end the walk."""
+        """``(creation time, command)`` for one ancestor, or None to end the walk.
+
+        A shell is walked through but its command is reported empty, so it never
+        matches. Its command line is a script, not one program: an agent's Bash tool
+        runs `bash -c "npm run dev & npx playwright test"` as one process, and
+        matching that would mark the dev server a fixture. A real runner always runs
+        as its own process below the shell (`node ...cli.js test`, `python -m
+        pytest`), so nothing is lost (measured live 2026-12-20: a control server
+        started in the same command as a fake runner was marked until this rule).
+        """
         handle = self._handle(pid)
         if handle is None:
             return None
@@ -2489,7 +2498,9 @@ class ProcessInspector:
             return None
         if self._is_infrastructure((pid, created), infrastructure):
             return None
-        _name, command, _hash = self._identity(handle, pid)
+        name, command, _hash = self._identity(handle, pid)
+        if is_shell_name(name):
+            return (created, "")
         return (created, command)
 
     def _read_inherited(
@@ -3239,6 +3250,20 @@ _TEST_RUNNER_COMMANDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("bun test", re.compile(r"(?:^|[\s\\/])bun(?:\.exe)?\s+test(?:\s|$)")),
     ("deno test", re.compile(r"(?:^|[\s\\/])deno(?:\.exe)?\s+test(?:\s|$)")),
 )
+
+
+#: Shells, by executable name without `.exe`. A shell's command line is a script
+#: that may name a runner beside anything else it starts, so the lineage walk never
+#: matches one (`ProcessInspector._read_ancestor`).
+_SHELL_NAMES = frozenset(
+    {"bash", "sh", "zsh", "dash", "ksh", "fish", "nu", "cmd", "powershell", "pwsh"}
+)
+
+
+def is_shell_name(name: str) -> bool:
+    """Whether an executable name is a command shell."""
+    base = name.strip().rsplit("/", 1)[-1].rsplit("\\", 1)[-1].casefold()
+    return base.removesuffix(".exe") in _SHELL_NAMES
 
 
 def command_test_runner(command: str) -> str:
