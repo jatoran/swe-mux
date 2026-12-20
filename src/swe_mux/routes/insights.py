@@ -18,6 +18,7 @@ from .. import (
 )
 from .. import (
     budget,
+    transcript_files,
 )
 from ..automation import (
     OBSERVER_SCHEMAS,
@@ -219,7 +220,7 @@ async def export_handoff(request: web.Request) -> web.Response:
     native_id = str(row.get("native_id") or "").strip()
     transcript_path = str(row.get("transcript_path") or "").strip()
     escaped_transcript_path = transcript_path.replace("`", "\\`")
-    transcript_available = bool(transcript_path and Path(transcript_path).is_file())
+    transcript_available = bool(transcript_path) and transcript_files.exists(Path(transcript_path))
     lines = [
         f"# Handoff: {row['name']}",
         "",

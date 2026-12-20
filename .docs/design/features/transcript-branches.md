@@ -22,6 +22,11 @@ Parent appends beyond the boundary never enter the fork.
 Missing parents, invalid boundaries, cycles, and excessive ancestry depth report an unreadable history rather than an apparently empty conversation.
 Readers retain inherited message identities independently of the child's byte offsets, and paging uses the concatenated history's coordinates.
 
+A resumed thread uses the same reference to continue in a new file of its own (`rollout-<time>-<thread>_<segment>.jsonl`), and the reference then names the previous *file*: the thread id for the first, a segment id after (`codex_history.rollout_ids`).
+Measured on codex-cli 0.178.0, Codex cuts a new segment when a turn is interrupted and rewound, pinning the previous file at the point before that turn, so the earlier file runs on past its pin with the rewound exchange.
+Those records are left out of every reading, the drawer Transcript tab included.
+That is the one place a Codex rewind is not shown folded as `abandoned` the way a `thread_rolled_back` turn is: showing it would put records outside the concatenated coordinates that paging and branch cut points use.
+
 `thread_rolled_back.num_turns` abandons turns from the surviving turn stack.
 Repeated rollback therefore removes surviving turns rather than counting already abandoned file records again.
 The indexing projection excludes those records and the reader projection marks them `abandoned`.

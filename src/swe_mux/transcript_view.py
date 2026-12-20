@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, assert_never
 
-from . import agy_records, codex_history
+from . import agy_records, codex_history, transcript_files
 from .harness import conversation_store_path, transcript_dialect
 from .opencode_store import TAIL_MESSAGE_LIMIT, conversation_record_page, conversation_records
 from .opencode_store import conversation_watermark as store_watermark
@@ -329,12 +329,13 @@ def transcript_time_summary(
             "mtime_ns": 0,
             "size": 0,
         }
-    stat = path.stat()
-    with path.open("rb") as handle:
+    stat = transcript_files.stat(path)
+    size = transcript_files.size(path)
+    with transcript_files.open_binary(path) as handle:
         head = handle.read(head_bytes)
-        handle.seek(max(0, stat.st_size - tail_bytes))
+        handle.seek(max(0, size - tail_bytes))
         tail = handle.read(tail_bytes)
-    if stat.st_size > tail_bytes:
+    if size > tail_bytes:
         _, _, tail = tail.partition(b"\n")
 
     def events(raw: bytes) -> list[dict[str, Any]]:
@@ -369,7 +370,7 @@ def transcript_time_summary(
         "last_message_ts": last.get("ts") if last else None,
         "last_message_role": last.get("role") if last else None,
         "mtime_ns": stat.st_mtime_ns,
-        "size": stat.st_size,
+        "size": size,
     }
 
 
@@ -584,8 +585,8 @@ def read_transcript_events(path: Path, max_bytes: int | None = None) -> list[dic
     two can never disagree about which bytes a transcript is made of.
     """
     events: list[dict[str, Any]] = []
-    with path.open("rb") as handle:
-        size = handle.seek(0, 2)
+    with transcript_files.open_binary(path) as handle:
+        size = transcript_files.size(path)
         start = 0 if max_bytes is None else max(0, size - max_bytes)
         handle.seek(start)
         if start:
@@ -962,7 +963,8 @@ def conversation_is_readable(path: Path | None, backend: str, native_id: str | N
     store = conversation_store_path(backend)
     if store is not None:
         return bool(native_id) and store_watermark(store, native_id or "") is not None
-    return path is not None and path.is_file()
+    # Either form: a CLI may have compressed a cold transcript (`transcript_files`).
+    return transcript_files.exists(path)
 
 
 def conversation_events(
@@ -1184,8 +1186,8 @@ def conversation_watermark(
     revision = _FILE_REVISIONS.get(transcript_dialect(backend) or "")
     if revision is not None:
         return revision(path)
-    stat = path.stat()
-    return str(path), stat.st_mtime_ns, stat.st_size
+    stat = transcript_files.stat(path)
+    return str(path), stat.st_mtime_ns, transcript_files.size(path)
 
 
 def parse_transcript_with_watermark(

@@ -136,6 +136,12 @@ class ConversationDiscovery:
     `store` means the conversations are rows, found by querying rather than walking;
     the harness's `conversation_store_file` names the database.
 
+    `compressed_suffix` marks a CLI that compresses cold conversations in place
+    (`<file><suffix>` beside a removed `<file>`), which is read through
+    `transcript_files` and reported under the plain name. Codex does this to every
+    rollout a week after its last write, so without it discovery stops seeing a
+    conversation exactly when it goes cold.
+
     `None` on the whole field is a *declared* refusal: mux does not discover this
     harness's past conversations, and the reason belongs beside the declaration.
     """
@@ -144,6 +150,7 @@ class ConversationDiscovery:
     pattern: str | None = None
     cwd_scoped: bool = False
     store: bool = False
+    compressed_suffix: str | None = None
 
     def __post_init__(self) -> None:
         if self.store:
@@ -1419,7 +1426,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         rollout_file_prefix="rollout-",
         conversation_store_file=None,
         conversation_discovery=ConversationDiscovery(
-            subdirectory=("sessions",), pattern="rollout-*.jsonl"
+            subdirectory=("sessions",), pattern="rollout-*.jsonl", compressed_suffix=".zst"
         ),
         reports_transcript_path=True,
         provider_account_management=True,

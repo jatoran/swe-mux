@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
+from . import transcript_files
 from .conversation_index import indexed_parse
 from .errors import NotFound
 from .event_journal import EventJournal, write_events
@@ -2261,7 +2262,7 @@ class HistoryIndex:
         if not exists:
             return False
         recorded = str(exists["transcript_path"] or "")
-        if recorded != transcript_path and not Path(recorded).is_file():
+        if recorded != transcript_path and not transcript_files.exists(Path(recorded)):
             self._db.execute(
                 "UPDATE history SET transcript_path=?,transcript_mtime_ns=NULL,"
                 "transcript_size=NULL,time_summary_mtime_ns=NULL,"
@@ -2577,6 +2578,14 @@ class HistoryIndex:
         """
         try:
             if not conversation_is_readable(path, backend, native_id):
+                return None
+            if (
+                path is not None
+                and None not in stored
+                and transcript_files.is_compressed(path)
+            ):
+                # Summarized while plain; a compressed file is never written, so the
+                # span cannot have moved, and measuring it would decode the file.
                 return None
             _identity, first, second = conversation_watermark(path, backend, native_id)
             if stored == (first, second):

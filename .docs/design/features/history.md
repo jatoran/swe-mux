@@ -424,6 +424,18 @@
     `index_transcript` stores and compares - in one pass on a thread (`reconcile.index_currency`).
   - A store-backed conversation's external watermark is keyed `backend:native_id`, the key the
     reconcile looks it up by.
+  - A conversation held only in compressed form (Codex compresses a rollout a week after its last
+    write, `transcript_files`) is current once indexed at the current parser version, and its
+    external row unchanged once recorded, without decoding it to measure: the CLI never writes a
+    compressed file and restores the plain one before appending. Measuring would decode every
+    compressed rollout at every start (about 13 GB on the development host, 2026-12-20). The gap
+    is a conversation that grew while no reconcile ran for that whole week; opening it in History
+    measures it and reindexes then. The listing's time-summary refresh skips a compressed row that
+    already has a summary for the same reason.
+  Compression keeps a conversation's name and its `(0, total)` watermark, so a row indexed while
+  plain stays current; before 2026-12-20 swe-mux could not read the compressed form at all, and
+  1,720 of 2,155 Codex rows on the development host had a transcript that would not open, page,
+  branch or resume.
   Until 2026-10-17 all three were wrong at once: owned conversations had no external watermark
   and were summarized and discarded at every start, a Codex conversation's `(0, total)` index
   watermark was compared with the file's stat and never matched, and every store row's watermark

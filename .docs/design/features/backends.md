@@ -991,6 +991,17 @@ The guarded assertions themselves did not move: a real turn still has to produce
   71 minutes behind its newest record). Resumed Codex panes were therefore unobserved for their
   whole life unless a written turn happened to refresh the mtime — no Transcript tab, no tokens,
   no context, and a history row that reported no native transcript.
+- **A Codex thread can span several files, and an old one is compressed.** Measured on
+  codex-cli 0.178.0 (2026-12-20): a resume can continue a thread in a new file,
+  `rollout-<time>-<thread>_<segment>.jsonl`, whose `session_meta.id` is still the thread and whose
+  `history_base` pins the file before it, named by its segment id from the third file on
+  (`codex_history.rollout_ids`). `transcript_path(native_id)` therefore answers with the thread's
+  *newest* file, which chains back through the rest, and the process proof accepts a segment name.
+  Separately, Codex compresses a rollout nobody has written for a week to `.jsonl.zst` and removes
+  the plain file, restoring it before a resume appends; every reader goes through
+  `transcript_files`, so the conversation keeps its plain name, and discovery
+  (`ConversationDiscovery.compressed_suffix`) finds it in either form. A compressed file is never
+  a starting pane's transcript, so new-pane correlation still considers plain files only.
 - A pane never starts out following a transcript a live pane already holds, whatever named or correlated evidence points at it.
   A Codex branch is resumed by the id its fork was given, so it is bound from the start. Only one made by the older `codex fork` starts with a placeholder identity, which its own hook or transcript discovery then binds to the fork's rollout.
 - Claude project directories use the CLI's current non-alphanumeric-to-hyphen cwd encoding.

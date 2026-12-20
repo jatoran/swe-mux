@@ -65,7 +65,7 @@ by immutable revision and verified per-file by SHA-256 before it loads.
 | Silero VAD | MIT | snakers4/silero-vad |
 | en_core_web_sm (spaCy English model) | MIT | explosion/spacy-models |
 
-## Python packages (106)
+## Python packages (107)
 
 | Package | Version | License |
 |---|---|---|
@@ -175,6 +175,7 @@ by immutable revision and verified per-file by SHA-256 before it loads.
 | weasel | 1.0.0 | MIT |
 | wrapt | 2.3.0 | BSD-2-Clause |
 | yarl | 1.24.2 | Apache-2.0 |
+| zstandard | 0.26.0 | BSD-3-Clause |
 
 ## Frontend packages (106)
 

@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import __version__, cli_version, codex_history
+from . import __version__, cli_version, codex_history, transcript_files
 from .fork_rpc import ForkConnection
 from .transcript_fork import ForkOutcome, ForkRefused
 from .ui_messages import ui_message
@@ -248,7 +248,7 @@ def _turn_records(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
     """
     base = 0
     for source, length in codex_history.segments(path):
-        with source.open("rb") as handle:
+        with transcript_files.open_binary(source) as handle:
             while (offset := handle.tell()) < length:
                 line = handle.readline(length - offset)
                 head = line[:400]

@@ -179,6 +179,13 @@ dependencies = [
   # the system database.
   "tzdata>=2024.1; sys_platform == 'win32'",
   "watchfiles>=1.0",
+  # Codex compresses a rollout it has not touched for a week to `.jsonl.zst` and
+  # removes the plain file (`transcript_files.py`). Without a decoder every such
+  # conversation stops opening, paging, branching and resuming in swe-mux:
+  # measured 2026-12-20, that was 1,720 of 2,155 Codex history rows on the
+  # development host. The standard library gains a decoder only in 3.14
+  # (`compression.zstd`), and this project supports 3.12.
+  "zstandard>=0.23",
 ]
 
 [project.urls]

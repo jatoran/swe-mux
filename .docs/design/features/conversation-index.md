@@ -25,6 +25,12 @@
 - **Codex inherited history is pinned.**
   A fork's segments come from `codex_history.segments`; parent segments are read up to their pinned boundary and re-checked by the same two samples, and inherited messages keep their `inherited:` identities.
   Only the fork's own file grows.
+  A resumed thread that continued in a new file reads the same way: each later file of the thread pins the one before it.
+- **A compressed file is identified by itself, not by samples.**
+  Codex compresses a rollout nobody has written for a week to `.jsonl.zst` and removes the plain file; every read goes through `transcript_files`, which decodes it under the plain name and in plain-byte offsets.
+  A compressed file is never written in place, so a segment read from one records its identity (`transcript_files.compressed_identity`) and is re-checked by that alone; a 4 KiB sample near its end would decode the whole file on every refresh.
+  A refresh that finds the identity unchanged opens nothing, and any change of form in either direction (compression, or Codex restoring the plain file before a resume appends) rebuilds the reading.
+  Offsets do not move with the form, so message ids and tool references stay valid across a compression.
 - **Records no projection reads are not decoded.**
   A Codex line whose kind is not `response_item`/`event_msg`, or whose payload type is outside the set the projections read, is recognised from its leading bytes (`codex_line_is_skippable`).
   The match is anchored at the record's first byte and steps over top-level scalar members only, so it never reads a nested object's type; anything it cannot read with certainty is decoded.

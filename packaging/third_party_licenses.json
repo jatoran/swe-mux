@@ -1272,6 +1272,12 @@
       "version": "1.24.2",
       "license": "Apache-2.0",
       "ecosystem": "python"
+    },
+    {
+      "name": "zstandard",
+      "version": "0.26.0",
+      "license": "BSD-3-Clause",
+      "ecosystem": "python"
     }
   ]
 }

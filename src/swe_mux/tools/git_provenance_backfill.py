@@ -41,7 +41,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, assert_never
 
-from .. import agy_records
+from .. import agy_records, transcript_files
 from ..config import default_data_dir
 from ..git_monitor import (
     BLOB_DIGEST_MAX_BYTES,
@@ -336,7 +336,7 @@ def _read_project_inputs(
     owners: dict[tuple[str, str], HistoryOwner] = {}
     for row in rows:
         path = Path(str(row["transcript_path"]))
-        if not path.is_file():
+        if not transcript_files.exists(path):
             continue
         owner = HistoryOwner(
             id=str(row["id"]),
@@ -439,7 +439,7 @@ def _scan_transcript(owner: HistoryOwner) -> list[CommitCall]:
         )
 
     try:
-        source = owner.transcript_path.open("r", encoding="utf-8", errors="replace")
+        source = transcript_files.open_text(owner.transcript_path)
     except OSError:
         return []
     with source:

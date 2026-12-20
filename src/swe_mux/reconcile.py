@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, assert_never
 
+from . import transcript_files
 from .adapters.agy import context_window as agy_context_window
 from .adapters.agy import primary_workspace as agy_primary_workspace
 from .adapters.agy import summary_workspaces as agy_summary_workspaces
@@ -49,6 +50,10 @@ class ExternalTranscript:
     path: Path | None
     mtime_ns: int = 0
     size: int = 0
+    #: Held only in compressed form (`transcript_files`). Such a file is never
+    #: written in place, so a conversation already indexed at the current parser
+    #: version is current without decoding it to measure (`index_currency`).
+    compressed: bool = False
 
     @property
     def row_id(self) -> str:
@@ -76,7 +81,7 @@ def _header_events(path: Path, limit: int = 20) -> Generator[dict[str, Any], Non
     stopping early, which closes the file.
     """
     try:
-        handle = path.open("r", encoding="utf-8", errors="replace")
+        handle = transcript_files.open_text(path)
     except OSError:
         return
     with handle:
@@ -135,12 +140,22 @@ def inspect_codex(path: Path) -> ExternalTranscript | None:
             native_id, cwd = payload.get("id"), payload.get("cwd")
             if native_id and cwd:
                 try:
-                    st = path.stat()
+                    st = transcript_files.stat(path)
+                    compressed = transcript_files.is_compressed(path)
                 except OSError:
                     return None
                 created = _timestamp(event.get("timestamp"), st.st_mtime)
+                # Reported under the plain name whichever form is on disk: that is the
+                # name a history row and every reader know the conversation by.
                 return ExternalTranscript(
-                    "codex", str(native_id), str(cwd), created, path, st.st_mtime_ns, st.st_size
+                    "codex",
+                    str(native_id),
+                    str(cwd),
+                    created,
+                    transcript_files.canonical(path),
+                    st.st_mtime_ns,
+                    st.st_size,
+                    compressed=compressed,
                 )
     finally:
         events.close()
@@ -382,22 +397,30 @@ def scan_external_transcripts(
         else:
             search_dirs = [root]
         discovered: list[tuple[float, Path]] = []
+        # A cold conversation the CLI compressed is found in that form too, and only
+        # while its plain file is absent: the plain file is the one Codex itself reads
+        # when both exist, and inspecting both would report one conversation twice.
+        compressed_suffix = discovery.compressed_suffix
+        patterns = [pattern] + ([pattern + compressed_suffix] if compressed_suffix else [])
         for directory in search_dirs:
-            for path in directory.glob(f"**/{pattern}"):
-                # Polled here and not only in the indexing pass below. A real
-                # `~/.claude/projects` is tens of thousands of files, and this
-                # walk is the half that a shutdown actually lands in.
-                if should_cancel is not None and should_cancel():
-                    return found
-                # Provider transcript cleanup (and antivirus) removes and locks
-                # files in these very directories while the scan walks them. One
-                # raced file used to abort the whole reconcile with no log, so
-                # every remaining transcript stayed unindexed until some later
-                # start happened to complete.
-                try:
-                    discovered.append((path.stat().st_mtime, path))
-                except OSError:
-                    continue
+            for glob in patterns:
+                for path in directory.glob(f"**/{glob}"):
+                    # Polled here and not only in the indexing pass below. A real
+                    # `~/.claude/projects` is tens of thousands of files, and this
+                    # walk is the half that a shutdown actually lands in.
+                    if should_cancel is not None and should_cancel():
+                        return found
+                    if glob != pattern and transcript_files.canonical(path).exists():
+                        continue
+                    # Provider transcript cleanup (and antivirus) removes and locks
+                    # files in these very directories while the scan walks them. One
+                    # raced file used to abort the whole reconcile with no log, so
+                    # every remaining transcript stayed unindexed until some later
+                    # start happened to complete.
+                    try:
+                        discovered.append((path.stat().st_mtime, path))
+                    except OSError:
+                        continue
         discovered.sort(key=lambda item: item[0], reverse=True)
         for _, path in discovered if limit is None else discovered[:limit]:
             if should_cancel is not None and should_cancel():
@@ -508,7 +531,7 @@ def summarize_transcript(
     if path is None:
         return summary
     try:
-        handle = path.open("r", encoding="utf-8", errors="replace")
+        handle = transcript_files.open_text(path)
     except OSError:
         return summary
     # Streamed, not read_text().splitlines(): a months-long conversation is
@@ -643,6 +666,14 @@ def index_currency(
     conversation ever matched and every external one was summarized whole again at
     every start (481 on the development host).
     One pass in a thread, because the Codex watermark reads segment headers.
+
+    A conversation held only in compressed form is current once indexed at this
+    parser version, without measuring it. The CLI compresses only a file nobody has
+    written for a week and never writes to the compressed one, so there is nothing
+    newer to index; and measuring would decode every compressed rollout at every
+    start (about 13 GB on the development host, 2026-12-20). The one gap is a
+    conversation that grew while no reconcile ran for that whole week; opening it
+    in History measures it and reindexes then.
     """
     current: list[bool] = []
     for item in transcripts:
@@ -653,6 +684,9 @@ def index_currency(
         stored = message_watermarks.get(history_id) if history_id else None
         if stored is None or stored[2] != TRANSCRIPT_PARSER_VERSION:
             current.append(False)
+            continue
+        if item.compressed:
+            current.append(True)
             continue
         try:
             _identity, first, second = conversation_watermark(
@@ -777,7 +811,12 @@ async def reconcile_external_history(
             # Keyed by the transcript path for a file, and by the conversation id for
             # a store, because that is what the row records as its source in each case.
             watermark_key = str(item.path) if item.path else f"{item.backend}:{item.native_id}"
-            if watermarks.get(watermark_key) == (item.mtime_ns, item.size) and messages_current:
+            # A compressed row was summarized while plain; its stat changed with the
+            # form and nothing else did (`index_currency`).
+            recorded = watermarks.get(watermark_key)
+            if messages_current and (
+                recorded == (item.mtime_ns, item.size) or (item.compressed and recorded)
+            ):
                 unchanged += 1
                 continue
         try:

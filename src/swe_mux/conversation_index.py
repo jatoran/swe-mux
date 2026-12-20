@@ -61,7 +61,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import codex_history
+from . import codex_history, transcript_files
 from . import transcript_view as tv
 from .executor_accounting import AccountedThreadPoolExecutor
 from .harness import conversation_store_path, transcript_dialect
@@ -500,6 +500,11 @@ class _Segment:
     A Codex fork inherits a pinned prefix of its parent (``history_base``), so its
     conversation is the parent's first ``end`` bytes followed by its own file. Only
     the last segment grows; the others are fixed, and are re-checked by sample.
+
+    ``frozen`` is the compressed file's identity when the segment was read from one
+    (`transcript_files.compressed_identity`). Such a file is never written in place,
+    so it is re-checked by that identity alone: a byte sample near its end would
+    decode it whole on every refresh.
     """
 
     path: Path
@@ -508,14 +513,11 @@ class _Segment:
     source_id: str | None
     head: bytes = b""
     tail: bytes = b""
+    frozen: tuple[int, ...] | None = None
 
 
 def _read_range(path: Path, start: int, length: int) -> bytes:
-    if length <= 0:
-        return b""
-    with path.open("rb") as handle:
-        handle.seek(max(0, start))
-        return handle.read(length)
+    return transcript_files.read_range(path, start, length)
 
 
 class ConversationIndex:
@@ -608,7 +610,7 @@ class ConversationIndex:
         return self.snapshot
 
     def _refresh_file(self, path: Path) -> ConversationSnapshot:
-        size = path.stat().st_size
+        size = transcript_files.size(path)
         reason = None
         if not self.segments:
             reason = "first_read"
@@ -633,6 +635,12 @@ class ConversationIndex:
             self._log_timing("build", started, len(self.events), self.offset)
             assert self.snapshot is not None
             return self.snapshot
+        if self.segments[-1].frozen is not None and self.snapshot is not None:
+            # A compressed file that still has the identity it was read with holds
+            # nothing new, and reading on from the index's offset would decode it from
+            # the start to get there.
+            self.stats.count("unchanged")
+            return self.snapshot
         before_events, before_offset = len(self.events), self.offset
         before_provisional = self.provisional
         self._extend(path, size)
@@ -651,7 +659,11 @@ class ConversationIndex:
         for segment in self.segments[:-1]:
             assert segment.end is not None
             try:
-                if segment.path.stat().st_size < segment.end:
+                if segment.frozen is not None:
+                    if transcript_files.compressed_identity(segment.path) != segment.frozen:
+                        return "parent_changed"
+                    continue
+                if transcript_files.size(segment.path) < segment.end:
                     return "parent_truncated"
                 if (
                     _read_range(segment.path, 0, len(segment.head)) != segment.head
@@ -661,6 +673,12 @@ class ConversationIndex:
                     return "parent_changed"
             except OSError:
                 return "parent_unreadable"
+        live = self.segments[-1]
+        current = transcript_files.compressed_identity(path)
+        if live.frozen is not None or current is not None:
+            # Compressed now, or read compressed: the file's identity is its content,
+            # and any change of form is a replacement the index has to read again.
+            return None if current == live.frozen else "representation_changed"
         if self.prefix and _read_range(path, 0, len(self.prefix)) != self.prefix:
             return "prefix_changed"
         if self.boundary and (
@@ -682,7 +700,7 @@ class ConversationIndex:
         self.building = True
         try:
             segmenter = _SEGMENTS.get(self.dialect or "")
-            sources = segmenter(path) if segmenter else [(path, path.stat().st_size)]
+            sources = segmenter(path) if segmenter else [(path, transcript_files.size(path))]
             total = sum(length for _source, length in sources)
             self.progress = (0, total)
             self.segments = []
@@ -692,12 +710,21 @@ class ConversationIndex:
                 source_id = None
                 if not live:
                     source_id = str(codex_history.metadata(source).get("id", source.name))
-                segment = _Segment(source, base, None if live else length, source_id)
+                segment = _Segment(
+                    source,
+                    base,
+                    None if live else length,
+                    source_id,
+                    frozen=transcript_files.compressed_identity(source),
+                )
                 self.segments.append(segment)
                 if live:
                     self._extend(path, length)
                 else:
                     self._decode_range(index, segment, 0, length, commit_partial=False)
+                    if segment.frozen is not None:
+                        base += length
+                        continue
                     segment.head = _read_range(source, 0, min(SAMPLE_BYTES, length))
                     segment.tail = _read_range(
                         source, max(0, length - SAMPLE_BYTES), min(SAMPLE_BYTES, length)
@@ -712,6 +739,10 @@ class ConversationIndex:
         self.offset = self._decode_range(
             segment_index, segment, self.offset, size, commit_partial=True
         )
+        if segment.frozen is not None:
+            # Identified by `frozen`; sampling the end would decode the file again.
+            self.prefix = self.boundary = b""
+            return
         self.prefix = _read_range(path, 0, min(SAMPLE_BYTES, self.offset))
         self.boundary = _read_range(
             path, max(0, self.offset - SAMPLE_BYTES), min(SAMPLE_BYTES, self.offset)
@@ -727,11 +758,14 @@ class ConversationIndex:
         it is whole. A pinned parent segment stops at its boundary instead.
         """
         self.provisional = None if commit_partial else self.provisional
+        if start >= stop:
+            # Nothing to read, and opening a compressed file to seek here decodes it.
+            return start
         position = start
         reported = position
         sniffed_before = self.sniffed
         lines = kept = 0
-        with segment.path.open("rb") as handle:
+        with transcript_files.open_binary(segment.path) as handle:
             handle.seek(start)
             while position < stop:
                 line = handle.readline()
@@ -1034,7 +1068,9 @@ def _read_tool_blocks(
                 try:
                     handle = handles.get(segment_index)
                     if handle is None:
-                        handle = handles[segment_index] = sources[segment_index].open("rb")
+                        handle = handles[segment_index] = transcript_files.open_binary(
+                            sources[segment_index]
+                        )
                     handle.seek(start)
                     event = json.loads(handle.read(end - start))
                 except (OSError, ValueError):

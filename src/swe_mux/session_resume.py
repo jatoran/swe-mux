@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import transcript_files
 from .conversation_fork import PointFork, fork_at
 from .harness import branch_strategy, descriptor, has_observable_transcript
 from .prompt_queue import stage_seed_argv
@@ -451,7 +452,7 @@ async def fork_run(
         events=getattr(sessions, "events", None),
     )
     source_path = Path(str(row["transcript_path"])) if row.get("transcript_path") else None
-    if source_path is None or not source_path.is_file():
+    if source_path is None or not transcript_files.exists(source_path):
         raise ResumeRefused(
             "transcript_unavailable",
             "the conversation this fork is cut from is gone",

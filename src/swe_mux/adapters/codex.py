@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .. import codex_fork
+from .. import codex_fork, codex_history, transcript_files
 from ..bundle_swap import hook_delivery_from_env
 from ..codex_tui import with_scrollback_safe_tui
 from ..harness import descriptor
@@ -77,7 +77,8 @@ _IDENTITY_MAX_LINE_BYTES = 4 * 1024 * 1024
 
 def _read_identity(path: Path) -> RolloutIdentity | None:
     try:
-        with path.open("rb") as handle:
+        # Either form: a cold rollout is held compressed (`transcript_files`).
+        with transcript_files.open_binary(path) as handle:
             line = handle.readline(_IDENTITY_MAX_LINE_BYTES)
         first = json.loads(line.decode("utf-8", "replace"))
     except (OSError, ValueError):
@@ -444,13 +445,23 @@ class CodexAdapter(BackendAdapter):
         root = self._data_home_resolver() / "sessions"
         if not native_id or not root.exists():
             return None
-        suffix = f"-{native_id}.jsonl".casefold()
         hints = _ROLLOUT_STATS.get(str(root), {})
-        for _modified, path in self._rollouts(root):
-            if not path.name.casefold().endswith(suffix):
-                continue
+        # A thread can span several files (`codex_history`): the conversation is read
+        # from its newest one, which chains back through the rest. File names begin
+        # with their creation time, so the newest sorts last; and a cold file counts
+        # in either form, under its plain name.
+        candidates = sorted(
+            (
+                path
+                for _modified, path in self._rollouts(root)
+                if codex_history.names_thread(path.name, native_id)
+            ),
+            key=lambda path: transcript_files.canonical(path).name,
+            reverse=True,
+        )
+        for path in candidates:
             if self._native_id(path, hints.get(str(path))) == native_id:
-                return path
+                return transcript_files.canonical(path)
         return None
 
     def locate_transcript(self, native_id: str) -> Path | None:
@@ -547,9 +558,9 @@ class CodexAdapter(BackendAdapter):
                         try:
                             if entry.is_dir(follow_symlinks=False):
                                 stack.append(entry.path)
-                            elif entry.name.startswith(
-                                self.rollout_file_prefix
-                            ) and entry.name.endswith(".jsonl"):
+                            elif entry.name.startswith(self.rollout_file_prefix) and (
+                                entry.name.endswith((".jsonl", ".jsonl.zst"))
+                            ):
                                 stat = entry.stat(follow_symlinks=False)
                                 found.append((stat.st_mtime, Path(entry.path)))
                                 hints[entry.path] = (_instance_token(stat), stat.st_size)
@@ -563,8 +574,12 @@ class CodexAdapter(BackendAdapter):
         return found
 
     def _newest_rollouts(self, root: Path) -> list[tuple[float, Path]]:
-        """The 20 newest rollouts: the bound on cwd/time correlation for a new pane."""
-        return self._rollouts(root)[:20]
+        """The 20 newest rollouts: the bound on cwd/time correlation for a new pane.
+
+        Plain files only. A compressed rollout is a conversation nothing has written
+        for a week, so it is never the file a starting pane is about to write.
+        """
+        return [item for item in self._rollouts(root) if item[1].suffix == ".jsonl"][:20]
 
     def recent_transcripts(self, cwd: Path, created_at: float) -> list[tuple[float, Path, str]]:
         root = self._data_home_resolver() / "sessions"

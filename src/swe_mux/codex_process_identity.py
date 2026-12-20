@@ -184,7 +184,7 @@ def owned_rollout(root_pid: int, root_started_at: float | None, home: Path) -> P
 
 
 def _owned_rollout(root_pid: int, root_started_at: float | None, home: Path) -> Path | None:
-    from .codex_history import metadata
+    from .codex_history import metadata, names_thread
 
     try:
         root = psutil.Process(root_pid)
@@ -219,11 +219,14 @@ def _owned_rollout(root_pid: int, root_started_at: float | None, home: Path) -> 
                 continue
             data = metadata(path)
             native_id = data.get("id")
+            # A resumed thread can be writing a later segment of itself,
+            # `rollout-<time>-<thread>_<segment>.jsonl` (`codex_history`); the file
+            # name's thread is what has to agree with the record.
             if (
                 data.get("source") != "cli"
                 or data.get("parent_thread_id")
                 or not isinstance(native_id, str)
-                or not path.name.endswith(f"-{native_id}.jsonl")
+                or not names_thread(path.name, native_id)
             ):
                 continue
             proof = verify_codex_root_process(

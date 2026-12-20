@@ -68,9 +68,17 @@ The discovery walk in the worker process (`design/features/worker-process.md`).
 
 ## Transcripts
 
+### `transcript_files.py`
+
+Every read of a transcript file that a CLI may have compressed goes through here: `open_binary`, `open_text`, `size`, `stat`, `read_range` and `exists` answer for the plain name whichever form is on disk, preferring the plain file when both exist, and decode a `.jsonl.zst` frame by frame so a truncated file is an `OSError` rather than a shorter conversation.
+`compressed_identity` is what lets a caller skip byte sampling for a compressed file, which is never written in place; a decoded size is counted once per file and cached.
+
+**Not:** which harness compresses or how its conversations are named (`harness.ConversationDiscovery.compressed_suffix`, `codex_history.py`), or what the bytes mean.
+
 ### `codex_history.py` and `reply_snapshot.py`
 
 `codex_history.py` resolves read-only pinned fork ancestry, bounded virtual pages, replacement-aware revision fingerprints, and cached native-record freshness.
+`rollout_ids` is the one reading of a rollout file name (`rollout-<time>-<thread>[_<segment>].jsonl`), and a `history_base` reference is resolved by it: the id names a thread's first file, or a later segment of it.
 `reply_snapshot.py` selects a completed surviving answer from a freshly refreshed conversation index, bracketed by two watermark reads that must agree, and returns message, turn, and revision evidence for an explicit Copy request.
 The route revalidates the live session identity after off-loop parsing.
 
