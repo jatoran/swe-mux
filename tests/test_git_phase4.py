@@ -773,6 +773,58 @@ def _monitor(sessions: list[_FakeSession]) -> git_monitor.GitMonitor:
     return git_monitor.GitMonitor(manager, EventBus())
 
 
+async def test_initial_checkout_waits_for_the_first_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    git_dir = tmp_path / "metadata"
+    git_dir.mkdir()
+    (git_dir / "index.lock").touch()
+    calls: list[tuple[str, ...]] = []
+
+    async def fake_git(cwd: str, *args: str) -> tuple[int, str]:
+        calls.append(args)
+        if args == ("rev-parse", "--absolute-git-dir", "--git-common-dir"):
+            return 0, f"{git_dir}\n{tmp_path}"
+        return _fake_git_responses("")[args]
+
+    monkeypatch.setattr(git_monitor, "_git", fake_git)
+    session = _FakeSession(str(tmp_path), True, git_monitor.GitState(branch="old"))
+    monitor = _monitor([session])
+    await monitor._poll(now=0)
+    assert session.record.git.branch == "old"
+    assert not any(args[0] in {"status", "diff"} for args in calls)
+    # An existing index with a lock is a normal edit, not a checkout in progress.
+    (git_dir / "index").touch()
+    await monitor._poll(now=monitor.cadence)
+    assert session.record.git.head == _FULL_SHA
+
+
+@pytest.mark.parametrize("code", [0, 124])
+async def test_identical_comparison_reuses_head_including_failed_and_binary_counts(
+    code: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use_comparison(monkeypatch)
+    calls = []
+
+    async def fake_git(cwd: str, *args: str) -> tuple[int, str]:
+        calls.append(args)
+        if args == ("rev-parse", "--verify", "origin/main^{commit}"):
+            return 0, _FULL_SHA
+        if args == ("diff", "--numstat", "HEAD"):
+            return code, "4\t2\tf.txt\n-\t-\timage.png"
+        return _fake_git_responses(" M f.txt\n M image.png")[args]
+
+    monkeypatch.setattr(git_monitor, "_git", fake_git)
+    for _ in range(2):
+        state = await read_git_state("C:/repo")
+        assert (state.compare_added, state.compare_removed, state.compare_files) == (
+            (None, None, None) if code else (4, 2, 2)
+        )
+    assert [cmd for cmd in calls if cmd[0] == "diff"] == [("diff", "--numstat", "HEAD")]
+
+
 @pytest.mark.asyncio
 async def test_detached_sessions_are_swept_so_stale_git_state_cannot_outlive_it(
     monkeypatch: pytest.MonkeyPatch,

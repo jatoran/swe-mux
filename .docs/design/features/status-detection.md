@@ -226,6 +226,13 @@ that fleet and status surfaces counted as active.
 
 ### Hook spool replay
 
+With a spool configured, the reporting client immediately queues durable events on a transport error or HTTP 503.
+The decision request still has its own single attempt, and replay cannot answer a permission prompt.
+Transient events such as tool progress never enter the spool.
+For those events a startup 503 spaces retries by the advertised `Retry-After` interval, capped at three seconds per wait within the existing retry budget.
+A retry cannot consume an inbox message, and 4xx responses remain final.
+`hook_spool_consumed` logs the session and byte count when the watchdog reads a batch.
+
 Terminal hook events whose POST failed are appended to a per-session spool for the watchdog to
 replay. The spool file is keyed by mux session id, which outlives both the agent run and the
 session itself, so replay is guarded rather than unconditional:

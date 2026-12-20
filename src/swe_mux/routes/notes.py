@@ -193,7 +193,6 @@ async def get_note(request: web.Request) -> web.Response:
 async def _write_project_note(request: web.Request, *, title_only: bool = False) -> web.Response:
     project = _notes_project(request)
     note_id = request.match_info["note_id"]
-    await _project_note_items(request, project)
     storage_id = _storage_note_id(project, note_id)
     body = await request.json()
     if not isinstance(body, dict):
@@ -205,7 +204,15 @@ async def _write_project_note(request: web.Request, *, title_only: bool = False)
         project=_registered_identity(project),
     )
     if not current["exists"]:
-        raise ValueError(ui_message("notes.c5fdd13cf1"))
+        # Only a legacy note can require a collection migration on save.
+        await _project_note_items(request, project)
+        current = await read_note(
+            project.root,
+            storage_id,
+            project=_registered_identity(project),
+        )
+        if not current["exists"]:
+            raise ValueError(ui_message("notes.c5fdd13cf1"))
     try:
         result = await write_note(
             project.root,

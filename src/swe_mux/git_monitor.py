@@ -159,6 +159,7 @@ class GitReading:
     #: monitor watches for changes; None when Git could not say (not a repository,
     #: or the identity query failed), which leaves the checkout on timed polling.
     layout: CheckoutLayout | None = None
+    initializing: bool = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -614,10 +615,10 @@ async def _checkout_layout(
     return value
 
 
-#: root -> (dirty_hash, added, removed). Keyed by the working-tree fingerprint the
+#: root -> (dirty_hash, added, removed, files). Keyed by the working-tree fingerprint the
 #: cheap poll already computes, so `git diff --numstat` runs only when the change
 #: set actually moved — not once per session, and not once per five-second poll.
-_diffstat_memo: OrderedDict[str, tuple[str | None, int, int]] = OrderedDict()
+_diffstat_memo: OrderedDict[str, tuple[str | None, int, int, int]] = OrderedDict()
 
 #: (root, ref) -> ((compare oid, head, dirty_hash), added, removed, files). The
 #: branch-scoped diff moves for a strictly larger set of reasons than the
@@ -742,16 +743,18 @@ def _record_failure[K](
     _trim(failures)
 
 
-def _memoized_diffstat(root: str, dirty_hash: str | None) -> tuple[int, int] | None:
+def _memoized_diffstat(root: str, dirty_hash: str | None) -> tuple[int, int, int] | None:
     cached = _diffstat_memo.get(root)
     if cached is None or cached[0] != dirty_hash:
         return None
     _diffstat_memo.move_to_end(root)
-    return cached[1], cached[2]
+    return cached[1], cached[2], cached[3]
 
 
-def _memoize_diffstat(root: str, dirty_hash: str | None, added: int, removed: int) -> None:
-    _diffstat_memo[root] = (dirty_hash, added, removed)
+def _memoize_diffstat(
+    root: str, dirty_hash: str | None, added: int, removed: int, files: int
+) -> None:
+    _diffstat_memo[root] = (dirty_hash, added, removed, files)
     _diffstat_memo.move_to_end(root)
     _trim(_diffstat_memo)
 
@@ -783,7 +786,7 @@ def parse_numstat(output: str) -> tuple[int, int]:
 
 async def _read_diffstat(
     cwd: str, root: str, dirty_hash: str | None, dirty: int, has_head: bool
-) -> tuple[int | None, int | None]:
+) -> tuple[int, int, int] | None:
     """Lines added/removed vs HEAD, memoized on the working-tree fingerprint.
 
     A clean tree is answered without touching git at all: no change set means no
@@ -793,16 +796,16 @@ async def _read_diffstat(
     proves a size failure obsolete, so it forgets one outright.
     """
     if not has_head:
-        return None, None
+        return None
     if dirty_hash is None:
         _diffstat_failures.pop(root, None)
-        _memoize_diffstat(root, None, 0, 0)
-        return 0, 0
+        _memoize_diffstat(root, None, 0, 0, 0)
+        return 0, 0, 0
     cached = _memoized_diffstat(root, dirty_hash)
     if cached is not None:
         return cached
     if _failure_standing(_diffstat_failures, root, dirty_hash, dirty):
-        return None, None
+        return None
     code, output = await _git(cwd, "diff", "--numstat", "HEAD")
     if code:
         shrink_to = _shrink_floor(code, dirty)
@@ -817,10 +820,10 @@ async def _read_diffstat(
             shrink_to,
             output[:200],
         )
-        return None, None
-    added, removed = parse_numstat(output)
-    _memoize_diffstat(root, dirty_hash, added, removed)
-    return added, removed
+        return None
+    summary = parse_numstat_summary(output)
+    _memoize_diffstat(root, dirty_hash, *summary)
+    return summary
 
 
 async def _comparison_ref(cwd: str, root: str, override: str | None) -> str | None:
@@ -933,26 +936,43 @@ async def _unavailable() -> tuple[int, str]:
     return 1, ""
 
 
+def _building_first_index(layout: CheckoutLayout) -> bool:
+    git_dir = Path(layout.git_dir)
+    return not (git_dir / "index").exists() and (git_dir / "index.lock").is_file()
+
+
 async def read_git_reading(cwd: str, compare_override: str | None = None) -> GitReading:
     code, root = await _git(cwd, "rev-parse", "--show-toplevel")
     if code or not root:
         return GitReading(GitState(), GitEvidence())
-    # Resolved before the gather so the ref's own oid can be read inside it: on
-    # the cached path that costs no subprocess and adds no latency to the poll.
-    compare_ref = await _comparison_ref(cwd, root, compare_override)
+    # A linked checkout exists well before Git publishes its first index.
+    # Polling it then reports every tracked file deleted and reads them all
+    # twice for line counts while the checkout is already saturating the disk.
+    (dir_code, dirs), compare_ref = await asyncio.gather(
+        _git(cwd, "rev-parse", "--absolute-git-dir", "--git-common-dir"),
+        _comparison_ref(cwd, root, compare_override),
+    )
+    dir_lines = dirs.splitlines() if not dir_code else []
+    worktree, layout = (
+        await _checkout_layout(cwd, root, dir_lines[0], dir_lines[1])
+        if len(dir_lines) >= 2
+        else (None, None)
+    )
+    if worktree and layout:
+        if await asyncio.to_thread(_building_first_index, layout):
+            log.info("git_initial_checkout_deferred root=%s", root)
+            return GitReading(GitState(), GitEvidence(), layout, initializing=True)
     (
         (_, branch),
         (_, porcelain),
         (upstream_code, counts),
         (head_code, head),
-        (dir_code, dirs),
         (compare_code, compare_oid),
     ) = await asyncio.gather(
         _git(cwd, "branch", "--show-current"),
         _git(cwd, "status", "--porcelain"),
         _git(cwd, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"),
         _git(cwd, "rev-parse", "HEAD"),
-        _git(cwd, "rev-parse", "--absolute-git-dir", "--git-common-dir"),
         _git(cwd, "rev-parse", "--verify", f"{compare_ref}^{{commit}}")
         if compare_ref
         else _unavailable(),
@@ -966,23 +986,22 @@ async def read_git_reading(cwd: str, compare_override: str | None = None) -> Git
             ahead, behind = int(parts[0]), int(parts[1])
     # An unborn branch (no commits yet) reports a non-zero code and no oid.
     commit = head.strip() if not head_code and head.strip() else None
-    dir_lines = dirs.splitlines() if not dir_code else []
-    worktree, layout = (
-        await _checkout_layout(cwd, root, dir_lines[0], dir_lines[1])
-        if len(dir_lines) >= 2
-        else (None, None)
-    )
     dirty_hash = _dirty_hash(porcelain)
     dirty = len(porcelain.splitlines())
-    added, removed = await _read_diffstat(cwd, root, dirty_hash, dirty, commit is not None)
+    summary = await _read_diffstat(cwd, root, dirty_hash, dirty, commit is not None)
+    added, removed, files = summary or (None, None, None)
     resolved_oid = compare_oid.strip() if compare_ref and not compare_code else ""
     if compare_ref and not resolved_oid:
         # The ref was cached from an earlier poll and has since been deleted or
         # rewritten. Re-infer next tick rather than reporting nothing until TTL.
         _forget_comparison_ref(root, compare_override)
-    compare_added, compare_removed, compare_files = await _read_comparison(
-        cwd, root, compare_ref, resolved_oid or None, commit, dirty_hash, dirty
-    )
+    if commit and resolved_oid == commit:
+        # Same base, same answer, including binary files and failed reads.
+        compare_added, compare_removed, compare_files = added, removed, files
+    else:
+        compare_added, compare_removed, compare_files = await _read_comparison(
+            cwd, root, compare_ref, resolved_oid or None, commit, dirty_hash, dirty
+        )
     return GitReading(
         GitState(
             branch,
@@ -1288,6 +1307,10 @@ class GitMonitor:
         for target in due:
             reading = readings[target]
             target_state = self._targets.get(target)
+            if reading.initializing:
+                if target_state is not None:
+                    target_state.dirty = True
+                continue
             if target_state is not None:
                 target_state.repository = bool(reading.state.root)
                 target_state.layout = reading.layout

@@ -10,11 +10,12 @@ import math
 import os
 import re
 import stat
+import threading
 import time
 import tomllib
 import uuid
 from collections import deque
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -636,6 +637,28 @@ def _archive_legacy_note(root: Path, path: Path, category: str) -> None:
     _move_note_aside(root / ".swe-mux" / "notes" / "legacy" / category / path.name, path)
 
 
+# Keep revision check, write and readback on one worker. Even a cancelled
+# request cannot release the lock while its write is still in flight.
+# Serialize by project (including last-note deletion), with bounded storage.
+_NOTE_LOCKS = tuple(threading.Lock() for _ in range(64))
+
+
+def _note_mutation[**P, T](
+    root: str | Path, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs
+) -> T:
+    started = time.monotonic()
+    key = Path(root).resolve()
+    try:
+        with _NOTE_LOCKS[hash(key) % len(_NOTE_LOCKS)]:
+            return fn(*args, **kwargs)
+    finally:
+        elapsed = time.monotonic() - started
+        if elapsed >= 1:
+            log.warning(
+                "note_io_slow operation=%s root=%s elapsed_s=%.2f", fn.__name__, key, elapsed
+            )
+
+
 def migrate_legacy_notes(
     root: str | Path,
     *,
@@ -748,7 +771,9 @@ def project_note_summaries(
     """List every Project-owned note, newest first, including empty explicit notes."""
     project_root = Path(root).resolve()
     if migrate_legacy:
-        migrate_legacy_notes(project_root, legacy_titles=legacy_titles)
+        _note_mutation(
+            project_root, migrate_legacy_notes, project_root, legacy_titles=legacy_titles
+        )
     notes_root = project_root / ".swe-mux" / "notes"
     entries: list[tuple[Path, str, str]] = []
     default_path = notes_root / "project.md"
@@ -1565,7 +1590,7 @@ async def project_status(
     """
     project = await resolve_project(cwd)
     if canonical_root is not None:
-        project = rebase_identity(project, canonical_root)
+        project = await asyncio.to_thread(rebase_identity, project, canonical_root)
     return project, Path(project.root) / ".swe-mux"
 
 
@@ -2323,10 +2348,12 @@ async def read_note(
     default_title: str = "Untitled note",
     project: ProjectIdentity | None = None,
 ) -> dict[str, Any]:
-    if project is None:
-        project, mux_dir = await project_status(cwd)
-    else:
-        mux_dir = Path(project.root) / ".swe-mux"
+    project = project or await resolve_project(cwd)
+    return await asyncio.to_thread(_read_note, project, identity, default_title)
+
+
+def _read_note(project: ProjectIdentity, identity: str, default_title: str) -> dict[str, Any]:
+    mux_dir = Path(project.root) / ".swe-mux"
     path = (
         mux_dir / "notes" / "project.md"
         if identity == DEFAULT_NOTE_STORAGE_ID
@@ -2351,6 +2378,10 @@ async def read_global_note(
     *,
     default_title: str = "Untitled note",
 ) -> dict[str, Any]:
+    return await asyncio.to_thread(_read_global_note, data_dir, identity, default_title)
+
+
+def _read_global_note(data_dir: str | Path, identity: str, default_title: str) -> dict[str, Any]:
     note = _read_note_file(
         global_note_path(data_dir, identity),
         identity,
@@ -2371,7 +2402,22 @@ async def write_global_note(
 ) -> dict[str, Any]:
     if len(markdown.encode("utf-8")) > MAX_NOTE_MARKDOWN_BYTES:
         raise ValueError(ui_message("project_files.a3fa535f6b"))
-    current = await read_global_note(data_dir, identity, default_title=title)
+    return await asyncio.to_thread(
+        _note_mutation,
+        data_dir,
+        _write_global_note,
+        data_dir,
+        identity,
+        markdown,
+        expected_revision,
+        title,
+    )
+
+
+def _write_global_note(
+    data_dir: str | Path, identity: str, markdown: str, expected_revision: str, title: str
+) -> dict[str, Any]:
+    current = _read_global_note(data_dir, identity, title)
     if current["revision"] != expected_revision:
         raise ValueError(ui_message("project_files.fa1b29f15b"))
     body = note_header(
@@ -2381,7 +2427,7 @@ async def write_global_note(
         created_at=float(current.get("created_at") or time.time()),
     ) + _note_body(markdown)
     _atomic_write(Path(current["path"]), body.encode("utf-8"))
-    return await read_global_note(data_dir, identity, default_title=title)
+    return _read_global_note(data_dir, identity, title)
 
 
 async def write_note(
@@ -2396,7 +2442,29 @@ async def write_note(
 ) -> dict[str, Any]:
     if len(markdown.encode("utf-8")) > MAX_NOTE_MARKDOWN_BYTES:
         raise ValueError(ui_message("project_files.a3fa535f6b"))
-    current = await read_note(cwd, identity, default_title=default_title, project=project)
+    project = project or await resolve_project(cwd)
+    return await asyncio.to_thread(
+        _note_mutation,
+        project.root,
+        _write_note,
+        project,
+        identity,
+        markdown,
+        expected_revision,
+        title,
+        default_title,
+    )
+
+
+def _write_note(
+    project: ProjectIdentity,
+    identity: str,
+    markdown: str,
+    expected_revision: str,
+    title: str | None,
+    default_title: str,
+) -> dict[str, Any]:
+    current = _read_note(project, identity, default_title)
     if current["revision"] != expected_revision:
         raise ValueError(ui_message("project_files.fa1b29f15b"))
     project_root = Path(str(current["project"]["root"]))
@@ -2410,7 +2478,7 @@ async def write_note(
         ),
     ) + _note_body(markdown)
     _atomic_write(Path(current["path"]), body.encode("utf-8"))
-    return await read_note(cwd, identity, default_title=default_title, project=project)
+    return _read_note(project, identity, default_title)
 
 
 async def initialize_note(
@@ -2421,14 +2489,21 @@ async def initialize_note(
     project: ProjectIdentity | None = None,
 ) -> dict[str, Any]:
     """Create an empty durable note without overwriting an existing note."""
-    current = await read_note(cwd, identity, default_title=title, project=project)
+    project = project or await resolve_project(cwd)
+    return await asyncio.to_thread(
+        _note_mutation, project.root, _initialize_note, project, identity, title
+    )
+
+
+def _initialize_note(project: ProjectIdentity, identity: str, title: str) -> dict[str, Any]:
+    current = _read_note(project, identity, title)
     if current["exists"]:
         return current
     path = Path(current["path"])
     project_root = Path(str(current["project"]["root"]))
     ensure_project_notes_ignored(project_root)
     _create_note_file(path, note_header(identity, title))
-    return await read_note(cwd, identity, default_title=title, project=project)
+    return _read_note(project, identity, title)
 
 
 async def create_note(
@@ -2461,7 +2536,14 @@ async def delete_note(
     it stays renameable and looks like every other tab, so the rule is about the
     collection rather than about one member of it.
     """
-    current = await read_note(cwd, identity, project=project)
+    project = project or await resolve_project(cwd)
+    return await asyncio.to_thread(
+        _note_mutation, project.root, _delete_note, project, identity, expected_revision
+    )
+
+
+def _delete_note(project: ProjectIdentity, identity: str, expected_revision: str) -> dict[str, Any]:
+    current = _read_note(project, identity, "Untitled note")
     if current["revision"] != expected_revision:
         raise ValueError(ui_message("project_files.f2eaf4a174"))
     if not current["exists"]:

@@ -37,7 +37,10 @@
   Measured on a primary checkout's watch with forty nested worktrees (81 candidates, every linked worktree listing the shared Git directory), a graveyard purge cost 147-184 us of Python per deleted file before and 1.2 us after - about 150 s of GIL time for a 32-checkout purge, now about 1 s.
   The checkout layout a watch needs (toplevel, Git directory, common directory) is resolved once per `(cwd, git dir, common dir)` in a worker thread and memoized, where the linked-worktree name used to call `realpath` on the loop on every read.
 - **Changes are never lost to a read in flight.** A checkout's dirty mark is cleared before its read starts, so a change that lands mid-read marks it due again, and a watch that starts after the read that resolved its checkout (after a failure's cooldown, say) buys one catch-up read covering the gap.
-- Deduplicate by cwd and cap concurrency; branch/status/upstream/git-dir calls run in parallel with bounded timeouts.
+- The monitor resolves the Git directory alongside the comparison ref, then runs branch, status and upstream probes in parallel with bounded timeouts.
+  A linked checkout with an index lock and no first index is still being populated.
+  The monitor keeps its previous reading and retries at the change cadence without running status or diffs on the partial checkout.
+  A lock beside an existing index does not suppress polling.
   Deduplication is by cwd, so a fleet of thirty sessions in one checkout costs one read and cost scales with distinct working directories rather than sessions.
 - `GET /api/diagnostics/background` serves the monitor's own account under `git_monitor`: how many targets it follows and how many are due, reads by cause (`initial`, `change`, `sweep`, `poll`), changes received, the last and slowest read, and under `watch` the roots followed, live watches, roots cooling down or unwatched, batches and paths received and how many mattered, and starts and failures with the last one.
   A healthy idle fleet reads almost only `sweep`; a steady stream of `poll` means watches are not running.
@@ -57,6 +60,7 @@
   The diff therefore runs when the change set actually moves, not once per session and not once
   per read, and every session sharing a checkout reads one measurement.
   A clean tree answers 0/0 with no subprocess at all.
+  When the comparison ref resolves to HEAD, both displays use that one measurement, including the binary file count or the unavailable result on failure.
 - A diff that **failed** is memoized too, and always re-tested once `DIFFSTAT_FAILURE_RETRY_SECONDS` (600s) passes, in case load rather than size caused it.
   Measured 2026-10-12, a checkout with 1,485 modified files, several of them JSON of 100k+ lines, needed 13s for this diff and as long again for its branch comparison.
   Both hit the 4s timeout on every read and nothing remembered it, so every read spawned two diffs that each burned 4s of CPU before being killed (reads every 30s detached, every 5s with a pane open).

@@ -116,10 +116,12 @@ def _print_inbox(url: str, secret: str, raw: bytes) -> None:
         return
     detail = output.get("hookSpecificOutput")
     if isinstance(detail, dict) and isinstance(detail.get("additionalContext"), str):
-        reply: dict[str, object] = {"hookSpecificOutput": {
-            "hookEventName": detail.get("hookEventName"),
-            "additionalContext": detail["additionalContext"],
-        }}
+        reply: dict[str, object] = {
+            "hookSpecificOutput": {
+                "hookEventName": detail.get("hookEventName"),
+                "additionalContext": detail["additionalContext"],
+            }
+        }
     elif output.get("decision") == "block" and isinstance(output.get("reason"), str):
         reply = {"decision": "block", "reason": output["reason"]}
     else:
@@ -130,7 +132,7 @@ def _print_inbox(url: str, secret: str, raw: bytes) -> None:
     _post_once(url, secret, ack, 1.0)
 
 
-def _post(url: str, secret: str, body: bytes) -> bool | None:
+def _post(url: str, secret: str, body: bytes, can_spool: bool = False) -> bool | None:
     """Deliver ``body``: True when delivered, False when not, None when refused.
 
     A 4xx is the daemon's final answer about this exact body - too large, a session
@@ -140,32 +142,51 @@ def _post(url: str, secret: str, body: bytes) -> bool | None:
     """
     request = _request(url, secret, body)
     last_error: OSError | None = None
+    # A starting daemon advertises a three-second retry interval. Keep the
+    # existing total budget even when some attempts spend it waiting for boot.
+    deadline = time.monotonic() + sum(_TIMEOUTS) + 0.6
+    attempts = 0
     for attempt in range(_ATTEMPTS):
+        delay = 0.2 * (attempt + 1)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        attempts += 1
         try:
             # Old helpers and spooled events must never consume an inbox.
             # A retry reports telemetry only, since an earlier response may be lost.
             request.add_header("X-Mux-Inbox", "1" if attempt == 0 else "0")
-            response = urllib.request.urlopen(request, timeout=_TIMEOUTS[attempt])
+            response = urllib.request.urlopen(request, timeout=min(_TIMEOUTS[attempt], remaining))
             try:
                 reply = response.read(64 * 1024)
             finally:
                 response.close()
-            break
         except urllib.error.HTTPError as error:
+            error.close()
             if 400 <= error.code < 500:
                 sys.stderr.write(f"swe-mux hook POST refused: HTTP {error.code}\n")
                 return None
+            if error.code == 503:
+                # Spool before a short-lived SessionEnd or approval hook can
+                # be killed by its caller. Transient tool events cannot replay.
+                if can_spool:
+                    return False
+                retry = error.headers.get("Retry-After", "") if error.headers else ""
+                if retry.isascii() and retry.isdecimal() and len(retry) <= 5:
+                    delay = max(delay, min(3, int(retry)))
             last_error = error
         except OSError as error:
             last_error = error
+            if can_spool:
+                return False
+        else:
+            if b'"inbox"' in reply:
+                _print_inbox(url, secret, reply)
+            return True
         if attempt + 1 < _ATTEMPTS:
-            time.sleep(0.2 * (attempt + 1))
-    else:
-        sys.stderr.write(f"swe-mux hook POST failed after {_ATTEMPTS} attempts: {last_error}\n")
-        return False
-    if b'"inbox"' in reply:
-        _print_inbox(url, secret, reply)
-    return True
+            time.sleep(max(0.0, min(delay, deadline - time.monotonic())))
+    sys.stderr.write(f"swe-mux hook POST failed after {attempts} attempts: {last_error}\n")
+    return False
 
 
 # The hook credentials this process must use, named by `--identity <path>` in the
@@ -402,9 +423,7 @@ def main() -> None:
     if agy_event is not None:
         from .agy_hooks import normalize
 
-        translated = normalize(
-            agy_event, payload if isinstance(payload, dict) else {}, os.getcwd()
-        )
+        translated = normalize(agy_event, payload if isinstance(payload, dict) else {}, os.getcwd())
         if translated is None:
             return
         event, payload = translated
@@ -441,7 +460,8 @@ def main() -> None:
         # a session-preserving restart has no second source. Fall through to the
         # ordinary retry-and-spool path with no decision, which leaves the prompt
         # with the user exactly as before this feature existed.
-    if _post(url, secret, body) is False and event in _DURABLE_EVENTS:
+    can_spool = bool(spool) and event in _DURABLE_EVENTS
+    if _post(url, secret, body, can_spool) is False and can_spool:
         _spool(spool, event, payload)
 
 

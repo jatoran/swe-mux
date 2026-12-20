@@ -6,6 +6,7 @@ import asyncio
 import io
 import json
 import os
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -330,6 +331,18 @@ async def test_redeploy_spawn_contract(tmp_path: Path, monkeypatch: Any) -> None
     cwd = Path(kwargs["cwd"]).resolve()
     assert (cwd / "pyproject.toml").is_file()
     assert "dist" not in cwd.parts
+
+
+async def test_redeploy_status_probes_the_bundle_off_loop(tmp_path: Path, monkeypatch: Any) -> None:
+    owner = threading.get_ident()
+
+    def source_root() -> Path:
+        assert threading.get_ident() != owner
+        return tmp_path
+
+    monkeypatch.setattr(system_routes, "redeploy_source_root", source_root)
+    response = await system_routes.daemon_redeploy_status(FakeRequest(_app(tmp_path)))  # type: ignore[arg-type]
+    assert _payload(response)["available"]
 
 
 async def test_redeploy_status_reports_lock_and_log(tmp_path: Path) -> None:

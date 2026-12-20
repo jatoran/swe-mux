@@ -52,6 +52,28 @@ function loaded(
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
+test('autosave batches typing, bounds continuous edits and flushes on close', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const { transport, calls, deferreds } = makeTransport()
+  const queue = new NoteSaveQueue(transport)
+  loaded(queue, 'note')
+  for (let i = 0; i < 5; i++) {
+    queue.markLocalInput('note')
+    queue.submit('note', 'edit ' + i)
+    assert.equal(calls.length, 0)
+    t.mock.timers.tick(300)
+  }
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].text, 'edit 4')
+  deferreds[0].resolve({ revision: 'rev1', status: 'saved' })
+  await tick()
+  queue.markLocalInput('note')
+  queue.submit('note', 'final')
+  queue.flush('note')
+  assert.equal(calls[1].text, 'final')
+  assert.equal(calls[1].revision, 'rev1')
+})
+
 type FakeSvgElement = {
   tag: string
   attributes: Record<string, string>

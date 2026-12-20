@@ -37,7 +37,7 @@ import contextvars
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -351,6 +351,18 @@ def _resolve_on(loop: asyncio.AbstractEventLoop, future: asyncio.Future[Any], ta
     except RuntimeError:
         # The caller's loop closed before the run finished; nothing is waiting.
         log.debug("bounded_command_outcome_dropped label=%s", getattr(task, "get_name", str)())
+
+
+async def run_background_protocol[T](run: Callable[[], Coroutine[Any, Any, T]]) -> T:
+    """Run an interactive pipe protocol with its transport on the background spawn loop.
+
+    The protocol owns its timeouts and tree cleanup. Cancellation of the wrapped
+    future propagates to the remote task, including during subprocess startup.
+    """
+    spawn = _spawn_lane(LANE_BACKGROUND).get()
+    if asyncio.get_running_loop() is spawn:
+        return await run()
+    return await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(run(), spawn))
 
 
 async def run_bounded(

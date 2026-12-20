@@ -20,7 +20,7 @@ import aiohttp
 
 from . import agy_quota, cli_version
 from .background_tasks import background
-from .bounded_subprocess import run_bounded
+from .bounded_subprocess import run_background_protocol, run_bounded
 from .event_bus import EventBus
 from .harness import descriptor, provider_account_harnesses
 from .host_platform import IS_WINDOWS
@@ -31,6 +31,31 @@ from .subprocess_flags import background_creation_flags, reap_process_tree
 from .ui_messages import error_text, ui_message
 
 log = logging.getLogger(__name__)
+
+
+async def _account_io[**P, T](fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> T:
+    """Drain a worker before its caller releases the account mutation lock.
+
+    A cancelled HTTP request cannot stop a thread halfway through replacing
+    credentials. Keep the next mutation out until that thread actually stops.
+    """
+    started = time.monotonic()
+    work = asyncio.create_task(asyncio.to_thread(fn, *args, **kwargs))
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        while not work.done():
+            try:
+                await asyncio.shield(work)
+            except asyncio.CancelledError:
+                continue
+        work.result()
+        raise
+    finally:
+        elapsed = time.monotonic() - started
+        if elapsed >= 1:
+            log.warning("provider_io_slow operation=%s elapsed_s=%.2f", fn.__name__, elapsed)
+
 
 #: What one provider CLI invocation may hold in memory. Login and status output
 #: is a few lines; the cap exists because how much a third-party CLI decides to
@@ -1136,7 +1161,7 @@ class ProviderAccountManager:
     async def reconcile_current(self, *, force_identity_probe: bool = False) -> dict[str, Any]:
         """Reconcile live auth, identifying an unrecognized login against the provider."""
         async with self._mutation_lock:
-            self._reconcile_current()
+            await _account_io(self._reconcile_current)
             previous = {
                 provider: _record(self._current.get(provider)).get("account_id")
                 for provider in PROVIDERS
@@ -1145,8 +1170,9 @@ class ProviderAccountManager:
                 if _record(self._current.get(provider)).get("state") != "external":
                     continue
                 await self._identify_live_login(provider, force_identity_probe=force_identity_probe)
-            self._reconcile_current()
+            await _account_io(self._reconcile_current)
             selected = dict(_record(self._manifest.get("selected")))
+            snapshot = self._snapshot_view()
 
         for provider in PROVIDERS:
             account_id = selected.get(provider)
@@ -1157,7 +1183,7 @@ class ProviderAccountManager:
                     provider=provider,
                     account_id=account_id,
                 )
-        return self.snapshot()
+        return snapshot
 
     async def _identify_live_login(
         self, provider: Provider, *, force_identity_probe: bool = False
@@ -1172,7 +1198,9 @@ class ProviderAccountManager:
         """
         for _attempt in range(2):
             try:
-                before, auth = self._read_json_auth(self._system_auth_path(provider))
+                before, auth = await asyncio.to_thread(
+                    self._read_json_auth, self._system_auth_path(provider)
+                )
             except ProviderAccountError:
                 return
             before_digest = hashlib.sha256(before).hexdigest()
@@ -1192,14 +1220,17 @@ class ProviderAccountManager:
                 await self._status_identity(provider) if verified is None else _blank_identity()
             )
             try:
-                after, _ = self._read_json_auth(self._system_auth_path(provider))
+                after, _ = await asyncio.to_thread(
+                    self._read_json_auth, self._system_auth_path(provider)
+                )
             except ProviderAccountError:
                 return
             if before_digest != hashlib.sha256(after).hexdigest():
                 continue
             if verified is not None:
                 self._remember_identity(provider, before_digest, verified)
-                self._audit(
+                await _account_io(
+                    self._audit,
                     "identity_verified",
                     provider=provider,
                     new_digest=before_digest,
@@ -1339,6 +1370,15 @@ class ProviderAccountManager:
 
     def snapshot(self) -> dict[str, Any]:
         self._reconcile_current()
+        return self._snapshot_view()
+
+    async def _fresh_snapshot(self) -> dict[str, Any]:
+        async with self._mutation_lock:
+            await _account_io(self._reconcile_current)
+            return self._snapshot_view()
+
+    def _snapshot_view(self) -> dict[str, Any]:
+        """Build the public view on the event loop, using already reconciled state."""
         selected = _record(self._manifest.get("selected"))
         reported = self.reported_providers
         agy_account = self._agy_public_account() if reported else None
@@ -1526,7 +1566,7 @@ class ProviderAccountManager:
             account_id=account["id"],
         )
         await self.refresh(str(account["id"]))
-        return self.snapshot()
+        return await self._fresh_snapshot()
 
     def _live_records(self, provider: Provider) -> list[tuple[str, Any]]:
         """Running sessions of a provider, as (session id, record) pairs."""
@@ -1703,7 +1743,7 @@ class ProviderAccountManager:
             account_id=account_id,
         )
         await self.refresh(account_id)
-        return self.snapshot()
+        return await self._fresh_snapshot()
 
     def _arm_selection_guard(self, provider: Provider, account_id: str) -> None:
         """Hold a fresh switch against a straggling rotation from the old login.
@@ -1850,7 +1890,7 @@ class ProviderAccountManager:
             account_id=account_id,
         )
         await self.refresh(account_id)
-        return self.snapshot()
+        return await self._fresh_snapshot()
 
     async def purge_telemetry(
         self, provider_value: str, account_id: str, *, since: float | None = None
@@ -1896,7 +1936,7 @@ class ProviderAccountManager:
                 "saved": saved is not None,
             },
         )
-        return {"removed": removed, "since": since} | self.snapshot()
+        return {"removed": removed, "since": since} | await self._fresh_snapshot()
 
     async def set_inactive(
         self, provider_value: str, account_id: str, inactive: bool
@@ -1927,7 +1967,7 @@ class ProviderAccountManager:
                 )
             if self._is_inactive(account) == inactive:
                 self._write()
-                return self.snapshot()
+                return self._snapshot_view()
             now = time.time()
             account["inactive_at"] = now if inactive else None
             account["updated_at"] = now
@@ -1950,7 +1990,7 @@ class ProviderAccountManager:
         if not inactive:
             # Its readings are as old as the day it was set aside.
             await self.refresh(account_id)
-        return self.snapshot()
+        return await self._fresh_snapshot()
 
     async def remove(
         self, provider_value: str, account_id: str, *, purge_telemetry: bool = False
@@ -2032,7 +2072,7 @@ class ProviderAccountManager:
             provider=provider,
             account_id=account_id,
         )
-        return self.snapshot()
+        return await self._fresh_snapshot()
 
     def _check_alias_free(self, provider: Provider, alias: str, account_id: str) -> None:
         """Refuse an alias another slot of the same provider already displays.
@@ -2086,7 +2126,7 @@ class ProviderAccountManager:
                     "alias_set": clean is not None,
                 },
             )
-        return self.snapshot()
+        return await self._fresh_snapshot()
 
     @staticmethod
     def _login_task_name(provider: Provider) -> str:
@@ -2154,7 +2194,7 @@ class ProviderAccountManager:
             self._login_task_name(provider),
             lambda: self._run_login(provider, label, replace_id, request_id),
         )
-        return self.snapshot()
+        return self._snapshot_view()
 
     async def _run_login(
         self,
@@ -2243,7 +2283,7 @@ class ProviderAccountManager:
             # tree on any exception leaving it, `CancelledError` included.
             await background.stop(self._login_task_name(provider))
         self._login.pop(provider, None)
-        return self.snapshot()
+        return await self._fresh_snapshot()
 
     async def login_and_capture(
         self, provider_value: str, *, label: str | None = None, replace_id: str | None = None
@@ -2351,7 +2391,7 @@ class ProviderAccountManager:
         and `daemon.log` held nothing about it at all. What is logged is the
         *resolution* and the failure, never the payload.
         """
-        resolution = self._resolve_executable(provider)
+        resolution = await asyncio.to_thread(self._resolve_executable, provider)
         command = self._command_for(provider, resolution, args)
         log.debug(
             "provider_command_started",
@@ -2535,12 +2575,13 @@ class ProviderAccountManager:
                 if conflict and not conflict["is_primary"]:
                     # Polling a duplicate reports the primary's numbers a second
                     # time, which is exactly the mirrored-usage illusion.
-                    self._mark_conflicted(account, conflict)
+                    async with self._mutation_lock:
+                        await _account_io(self._mark_conflicted, account, conflict)
                     continue
                 await self._refresh_one(account)
             if not account_id or reported_only:
                 await self._refresh_agy()
-        return self.snapshot()
+        return await self._fresh_snapshot()
 
     def _mark_conflicted(self, account: dict[str, Any], conflict: dict[str, Any]) -> None:
         account_id = str(account["id"])
@@ -2563,9 +2604,13 @@ class ProviderAccountManager:
                 if self._is_inactive(account):
                     continue
                 await self._verify_account_identity(account, force=True)
-            self._reconcile_current(write=False)
-            self._write()
-        return self.snapshot()
+            async with self._mutation_lock:
+                await _account_io(self._persist_refresh)
+                return self._snapshot_view()
+
+    def _persist_refresh(self) -> None:
+        self._reconcile_current(write=False)
+        self._write()
 
     async def _verify_account_identity(
         self, account: dict[str, Any], *, force: bool = False
@@ -2582,12 +2627,24 @@ class ProviderAccountManager:
         ):
             return None
         try:
-            _content, auth = self._read_json_auth(self._managed_auth_path(provider, account_id))
+            _content, auth = await asyncio.to_thread(
+                self._read_json_auth, self._managed_auth_path(provider, account_id)
+            )
         except ProviderAccountError:
             return None
         verified, _rotated = await self._verify_token_identity(provider, auth)
         if verified is None:
             return None
+        async with self._mutation_lock:
+            if digest != _string(account.get("auth_digest")):
+                return None
+            return await _account_io(self._apply_verified_identity, account, verified, digest)
+
+    def _apply_verified_identity(
+        self, account: dict[str, Any], verified: dict[str, Any], digest: str | None
+    ) -> dict[str, Any]:
+        provider = _provider(str(account["provider"]))
+        account_id = str(account["id"])
         previous = _string(account.get("provider_account_id"))
         account.update({key: verified.get(key) for key in IDENTITY_FIELDS})
         _apply_label(account)
@@ -2634,13 +2691,63 @@ class ProviderAccountManager:
                 payload = {}
             return response.status, payload
 
+    def _save_rotation(
+        self,
+        provider: Provider,
+        account: dict[str, Any],
+        updated: dict[str, Any],
+        read_digest: str,
+        now: float,
+    ) -> None:
+        account_id = str(account["id"])
+        system_still_matches = self._system_matches_account(provider, account)
+        content = (json.dumps(updated, separators=(",", ":")) + "\n").encode()
+        managed_path = self._managed_auth_path(provider, account_id)
+        current_digest = hashlib.sha256(
+            managed_path.read_bytes() if managed_path.is_file() else b""
+        ).hexdigest()
+        if current_digest != read_digest:
+            # The slot changed hands while this refresh was in flight (a
+            # capture landed a different login). Writing the rotated old
+            # credential over it would silently undo that.
+            self._audit(
+                "rotation_skipped",
+                provider=provider,
+                account_id=account_id,
+                detail=ui_message("provider_accounts.08c4aa38f2"),
+            )
+        else:
+            # Same backup + audit trail as every other credential write.
+            # A background rotation is exactly the silent rewrite the
+            # audit log exists to explain after the fact.
+            self._backup_managed_auth(managed_path)
+            _atomic_write(managed_path, content)
+            digest = hashlib.sha256(content).hexdigest()
+            self._audit(
+                "rotated_auth_written",
+                provider=provider,
+                account_id=account_id,
+                matched_by="token_refresh",
+                old_digest=read_digest,
+                new_digest=digest,
+            )
+            if (
+                _record(self._manifest.get("selected")).get(provider) == account_id
+                and system_still_matches
+            ):
+                _atomic_write(self._system_auth_path(provider), content)
+            account["auth_digest"] = digest
+            account["updated_at"] = now
+
     async def _refresh_one(self, account: dict[str, Any]) -> None:
         account_id = str(account["id"])
         provider = _provider(str(account["provider"]))
         now = time.time()
         quota: dict[str, Any]
         try:
-            content, auth = self._read_json_auth(self._managed_auth_path(provider, account_id))
+            content, auth = await asyncio.to_thread(
+                self._read_json_auth, self._managed_auth_path(provider, account_id)
+            )
             # Re-derive the owner whenever this slot's credential changed, so a
             # rotation that swapped in another account's token is caught here
             # rather than showing up as two accounts with identical quota.
@@ -2651,7 +2758,8 @@ class ProviderAccountManager:
                     # The CLI refreshes this block itself while it runs; folding
                     # each refetch back into the snapshot keeps the copy restored
                     # on the next switch as fresh as the CLI's own.
-                    self._snapshot_oauth_account(account)
+                    async with self._mutation_lock:
+                        await _account_io(self._snapshot_oauth_account, account)
                 # Rotating the selected account's token while live sessions run
                 # under it races the CLI's own rotation of the same refresh
                 # token; the loser of that race writes a dead credential. The
@@ -2662,49 +2770,18 @@ class ProviderAccountManager:
             else:
                 quota, updated = await self._fetch_codex(auth, account_id)
             if updated is not None:
-                system_still_matches = self._system_matches_account(provider, account)
-                content = (json.dumps(updated, separators=(",", ":")) + "\n").encode()
-                managed_path = self._managed_auth_path(provider, account_id)
-                previous_digest = str(account.get("auth_digest") or "")
-                current_digest = hashlib.sha256(
-                    managed_path.read_bytes() if managed_path.is_file() else b""
-                ).hexdigest()
-                if previous_digest and current_digest != previous_digest:
-                    # The slot changed hands while this refresh was in flight (a
-                    # capture landed a different login). Writing the rotated old
-                    # credential over it would silently undo that.
-                    self._audit(
-                        "rotation_skipped",
-                        provider=provider,
-                        account_id=account_id,
-                        detail=ui_message("provider_accounts.08c4aa38f2"),
+                async with self._mutation_lock:
+                    await _account_io(
+                        self._save_rotation,
+                        provider,
+                        account,
+                        updated,
+                        hashlib.sha256(content).hexdigest(),
+                        now,
                     )
-                else:
-                    # Same backup + audit trail as every other credential write.
-                    # A background rotation is exactly the silent rewrite the
-                    # audit log exists to explain after the fact.
-                    self._backup_managed_auth(managed_path)
-                    _atomic_write(managed_path, content)
-                    digest = hashlib.sha256(content).hexdigest()
-                    self._audit(
-                        "rotated_auth_written",
-                        provider=provider,
-                        account_id=account_id,
-                        matched_by="token_refresh",
-                        old_digest=previous_digest or current_digest,
-                        new_digest=digest,
-                    )
-                    if (
-                        _record(self._manifest.get("selected")).get(provider) == account_id
-                        and system_still_matches
-                    ):
-                        _atomic_write(self._system_auth_path(provider), content)
-                    account["auth_digest"] = digest
-                    account["updated_at"] = now
             quota.update({"status": "ready", "error": None, "refreshed_at": now})
-            _record(self._manifest["quota"])[account_id] = quota
         except (ProviderAccountError, aiohttp.ClientError, TimeoutError, OSError) as exc:
-            quota = _record(_record(self._manifest["quota"]).get(account_id))
+            quota = dict(_record(_record(self._manifest["quota"]).get(account_id)))
             last_success = _number(quota.get("refreshed_at"))
             retained = last_success is not None and now - last_success <= STALE_SECONDS
             if not retained:
@@ -2716,10 +2793,13 @@ class ProviderAccountManager:
                     "attempted_at": now,
                 }
             )
+        async with self._mutation_lock:
+            if not any(item is account for item in self._accounts()):
+                log.info("quota_refresh_account_removed account_id=%s", account_id)
+                return
             _record(self._manifest["quota"])[account_id] = quota
-        self._reconcile_current(write=False)
-        self._write()
-        public_quota = _record(self._manifest["quota"])[account_id]
+            await _account_io(self._persist_refresh)
+            public_quota = _record(self._manifest["quota"])[account_id]
         if self.telemetry is not None:
             await self.telemetry.record_quota_sample(
                 provider=provider,
@@ -2882,7 +2962,8 @@ class ProviderAccountManager:
             if status == "signed_out":
                 self._retire_agy_login(state, now)
             state.update({"state": status, "detail": read.detail, "updated_at": now})
-            self._write()
+            async with self._mutation_lock:
+                await _account_io(self._write)
             return
         credential = read.credential
         account_id = agy_quota.account_id(credential.email)
@@ -2943,7 +3024,8 @@ class ProviderAccountManager:
             )
             self._log_agy_problem(account_id, "failed", error_text(exc))
         quotas[account_id] = quota
-        self._write()
+        async with self._mutation_lock:
+            await _account_io(self._write)
         if self.telemetry is not None:
             await self.telemetry.record_quota_sample(
                 provider=agy_quota.PROVIDER,
@@ -3035,12 +3117,17 @@ class ProviderAccountManager:
                 status, payload = await self._json_request("GET", CLAUDE_USAGE_URL, headers=headers)
         if status < 200 or status >= 300:
             raise ProviderAccountError(f"Claude quota request failed (HTTP {status})")
+        return await asyncio.to_thread(self._claude_windows, payload), updated
+
+    @staticmethod
+    def _claude_windows(payload: dict[str, Any]) -> dict[str, Any]:
+        # The first strptime lazily reads a module from the frozen bundle.
         return {
             "session": _window(payload.get("five_hour"), 300),
             "weekly": _window(payload.get("seven_day"), 10080),
             "fable": _scoped_weekly_window(payload, "Fable"),
             "source": "oauth",
-        }, updated
+        }
 
     async def _refresh_claude_auth(self, auth: dict[str, Any]) -> dict[str, Any] | None:
         oauth = _record(auth.get("claudeAiOauth"))
@@ -3108,6 +3195,19 @@ class ProviderAccountManager:
 
     async def _fetch_codex_rpc(
         self, auth: dict[str, Any], account_id: str
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        started = time.monotonic()
+        try:
+            return await run_background_protocol(lambda: self._codex_rpc_on_spawn_loop(auth))
+        finally:
+            elapsed = time.monotonic() - started
+            if elapsed >= 1:
+                log.warning(
+                    "codex_quota_rpc_slow account_id=%s elapsed_s=%.2f", account_id, elapsed
+                )
+
+    async def _codex_rpc_on_spawn_loop(
+        self, auth: dict[str, Any]
     ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
         # ignore_cleanup_errors: a straggler from the killed app-server tree can
         # briefly hold auth.json open; a leaked temp dir must not turn a

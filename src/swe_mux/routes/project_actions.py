@@ -58,7 +58,8 @@ def _action_project(request: web.Request):  # type: ignore[no-untyped-def]
 async def list_project_actions(request: web.Request) -> web.Response:
     project = _action_project(request)
     service: ProjectActionService = request.app[keys.PROJECT_ACTIONS]
-    return json_response(service.catalog(project.root).snapshot())
+    catalog = await asyncio.to_thread(service.catalog, project.root)
+    return json_response(catalog.snapshot())
 
 
 async def trust_project_actions(request: web.Request) -> web.Response:

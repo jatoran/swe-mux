@@ -347,7 +347,8 @@ def test_hook_client_overwrites_payload_claim_and_spools_process_identity(
     monkeypatch.setattr(hook_client, "_read_payload", lambda: json.dumps(start_payload))
     posted: list[dict[str, Any]] = []
 
-    def post(_url: str, _secret: str, body: bytes) -> bool:
+    def post(_url: str, _secret: str, body: bytes, can_spool: bool) -> bool:
+        assert can_spool
         posted.append(json.loads(body))
         return False
 

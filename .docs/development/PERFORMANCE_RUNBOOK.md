@@ -220,6 +220,12 @@ Read `capture_mode` and `canary_starved` before interpreting frames.
 `canary_starved=false` means another Python thread ran during the stall; available main-thread frames can identify synchronous work on the event loop.
 `canary_starved=true` means native GIL contention or host scheduling also delayed the sampler; absent frames do not identify a culprit.
 Explained stalls persist in `mux.db` (`loop_stalls`), while a daemon crash before explanation leaves OS crash evidence and any partial trace.
+To distinguish a slow operation from a frozen daemon, compare the stall window with `note_io_slow`, `provider_io_slow`, `codex_quota_rpc_slow` and `redeploy_status_slow` in `daemon.log`.
+These warnings measure operations taking at least one second, including time spent waiting, while their caller yields the event loop.
+Project identity resolution, Run menu catalog reads and redeploy status filesystem checks also run off the daemon loop.
+Use `tests/test_daemon_disk_isolation.py` to check the thread boundaries and cancellation during a blocked write.
+For hook failures, compare 503 timestamps in `access.log` against startup windows in `lifecycle.log` and replay batches in `daemon.log`.
+HTTP counts include retries. Client-side timeouts in a separate CLI hook require that hook's own diagnostics.
 For an outage that persists, inspect `daemon_recovery` state transitions in `lifecycle.log` and the generation record in `daemon-recovery.json`.
 A hang that ends only with a kill writes no `loop_stall` line, because the loop never resumes to explain it; its dumps are still in `loop-stalls.log`, and `terminal-gateway.log`'s `connection lost` line for the daemon's IPC connection dates its death.
 Both such hangs on 2026-10-22 followed 30-60 minutes in which every daemon git command ended as `git_read_slow` at exactly 24 s (the 4 s timeout, a 10 s `did not reap`, two 5 s abandoned drains: neither the process nor its pipes ever closed), so a run of `did not reap` warnings is the early sign worth checking `daemon.log` for.

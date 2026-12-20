@@ -70,7 +70,9 @@ def test_a_delivered_event_with_no_decision_is_not_retried_or_spooled(
     spool = tmp_path / "s1.jsonl"
     monkeypatch.setenv("MUX_HOOK_SPOOL", str(spool))
     posted: list[bytes] = []
-    monkeypatch.setattr(hook_client, "_post", lambda url, secret, body: posted.append(body) or True)
+    monkeypatch.setattr(
+        hook_client, "_post", lambda url, secret, body, spool: posted.append(body) or True
+    )
     _run(monkeypatch, "PermissionRequest", decision=(True, None))
     assert posted == []
     assert not spool.exists()
@@ -88,7 +90,7 @@ def test_an_undelivered_decision_falls_back_to_the_durable_path(
     """
     spool = tmp_path / "s1.jsonl"
     monkeypatch.setenv("MUX_HOOK_SPOOL", str(spool))
-    monkeypatch.setattr(hook_client, "_post", lambda url, secret, body: False)
+    monkeypatch.setattr(hook_client, "_post", lambda url, secret, body, spool: False)
     _run(monkeypatch, "PermissionRequest", decision=(False, None))
     entries = [json.loads(line) for line in spool.read_text(encoding="utf-8").splitlines()]
     assert [entry["event"] for entry in entries] == ["PermissionRequest"]
@@ -98,7 +100,9 @@ def test_a_non_decision_event_never_reaches_the_fast_path(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     posted: list[bytes] = []
-    monkeypatch.setattr(hook_client, "_post", lambda url, secret, body: posted.append(body) or True)
+    monkeypatch.setattr(
+        hook_client, "_post", lambda url, secret, body, spool: posted.append(body) or True
+    )
 
     def _explode(*args: object) -> tuple[bool, Any]:
         raise AssertionError("Stop must not use the decision path")

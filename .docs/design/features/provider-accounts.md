@@ -290,6 +290,11 @@ the last good reading and changes no state.
 - Codex uses the CLI backend usage endpoint. Authorization failure falls back to a bounded
   `codex app-server` JSON-RPC request in a temporary auth-only `CODEX_HOME`; refreshed auth
   is copied back without retaining the temporary home.
+  The entire fallback runs on the background subprocess loop, including executable discovery, process creation and cleanup.
+- During status reconciliation and quota polling, credential I/O runs on workers under the account mutation lock for writes.
+  Cancellation waits for an outstanding mutation to finish before releasing its lock.
+  A rotation compares the current file digest with the bytes actually used to request the refresh.
+  The daemon assembles the public session counts on its own loop.
 - A failed refresh preserves the last success as `stale` for 30 minutes. Older data clears
   to `error`. Terminal/session operations never wait for background polling.
 - The quota poll and turn-refresh loops run under the shared background-task supervisor, so a

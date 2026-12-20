@@ -35,7 +35,7 @@ def write_identity(tmp_path: Path, **payload: str) -> Path:
 def capture_post(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, dict]]:
     posted: list[tuple[str, str, dict]] = []
 
-    def _post(url: str, secret: str, body: bytes) -> bool:
+    def _post(url: str, secret: str, body: bytes, can_spool: bool) -> bool:
         posted.append((url, secret, json.loads(body)))
         return True
 

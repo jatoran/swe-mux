@@ -20,6 +20,9 @@ The file tree and notes collection are utility-drawer tabs.
   The Scratchpad tab and empty Notes-rail space open the same right-click visibility menu; Settings → Notes exposes the same toggle.
 - `notes.scratchpad` opens Scratchpad directly while the setting is enabled.
 - Notes are a flat Project-owned collection.
+- Saving an existing note reads just that note. A missing note gets one legacy migration check.
+  Reads and mutations run on workers. A mutation holds a lock for the storage root across revision validation, atomic replacement and readback, even if the request disconnects.
+  Creation and deletion share that lock so concurrent deletes preserve the last note.
 - The complete `.swe-mux/notes/` tree is local application state and is Git-ignored by the Project's generated `.swe-mux/.gitignore` plus the existing defensive `.swe-mux/notes/.gitignore` containing `*`.
   Project initialization creates the parent manifest immediately and lists `notes`, `attachments`, `seeds`, `preview-shots`, and `observations.json` while leaving portable siblings visible.
   An existing `.swe-mux/.gitignore` is user-owned and is never rewritten.
@@ -174,6 +177,8 @@ The file tree and notes collection are utility-drawer tabs.
   note endpoint (`{markdown, revision}`); Markdown files PUT the file endpoint
   (`{path, text, revision}`). The queue's debounce, in-flight coalescing, 409 conflict banner,
   retry, and teardown beacon are identical for both.
+  The queue waits for 500 ms of quiet and schedules a save by 1.5 s of continuous edits when no request is outstanding.
+  Closing the resource still flushes pending edits immediately.
 - Continuity 0.2.40 owns mobile touch and soft-keyboard arbitration.
   `pointerdown` does not focus its textarea; a resolved typing tap projects the caret and focuses
   synchronously, while scrolling and cancellation do not raise the keyboard.

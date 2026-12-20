@@ -307,7 +307,11 @@ async def _announce_redeploy_stopping(request: web.Request) -> None:
     # never be the reason a shutdown request 500s instead of shutting down.
     config: Config | None = request.app.get(keys.CONFIG)
     events: EventBus | None = request.app.get(keys.EVENTS)
-    if config is None or events is None or _redeploy_lock_pid(config) is None:
+    if (
+        config is None
+        or events is None
+        or await asyncio.to_thread(_redeploy_lock_pid, config) is None
+    ):
         return
     with suppress(Exception):
         await events.emit("daemon_redeploy_stopping", source="daemon", phase="stopping")
@@ -609,7 +613,7 @@ async def daemon_redeploy(request: web.Request) -> web.Response:
     reports healthy — so a failed redeploy never strands a remote client.
     """
     config: Config = request.app[keys.CONFIG]
-    root = redeploy_source_root()
+    root = await asyncio.to_thread(redeploy_source_root)
     if root is None:
         return json_response(
             {
@@ -618,7 +622,7 @@ async def daemon_redeploy(request: web.Request) -> web.Response:
             },
             409,
         )
-    uv = shutil.which("uv")
+    uv = await asyncio.to_thread(shutil.which, "uv")
     if uv is None:
         return json_response(
             {"error": "uv_not_found", "message": ui_message("system.e19df821fc")},
@@ -639,7 +643,7 @@ async def daemon_redeploy(request: web.Request) -> web.Response:
             },
             409,
         )
-    in_flight = _redeploy_lock_pid(config)
+    in_flight = await asyncio.to_thread(_redeploy_lock_pid, config)
     if in_flight is not None:
         return json_response(
             {
@@ -655,7 +659,7 @@ async def daemon_redeploy(request: web.Request) -> web.Response:
         # stop — sessions descend from the supervisor, which outlives the app.
         # Refuse with the holders named instead of failing after minutes of
         # build (measured live 2026-08-02: two redeploys died at this rename).
-        bundle = frozen_bundle_root() or (root / "dist" / "swe-mux")
+        bundle = await asyncio.to_thread(frozen_bundle_root) or (root / "dist" / "swe-mux")
         # Joins the scan the confirm dialog started as it opened, when there is
         # one: this is the last thing standing between the press and the 202 the
         # UI needs in order to say anything at all.
@@ -675,16 +679,13 @@ async def daemon_redeploy(request: web.Request) -> web.Response:
     # Shared with the frozen-app updater's handoff (`redeploy_launch.py`), which
     # runs the same script with `--from-archive`.
     try:
-        lock_path = claim_redeploy_lock(config)
+        process = await asyncio.to_thread(_claim_and_spawn_redeploy, config, root, uv)
     except RedeployInFlight as exc:
         return json_response(
             {"error": "redeploy_in_progress", "message": error_text(exc)},
             409,
         )
     log_path = config.data_dir / "redeploy.log"
-    process = spawn_redeploy(  # noqa: ASYNC220 - non-blocking Popen
-        config, root=root, uv=uv, lock_path=lock_path, log_path=log_path
-    )
     # Told to every client now, minutes before the daemon can actually go away,
     # which is what lets them show progress instead of discovering the redeploy
     # as failed requests. The script does not announce a run spawned from here.
@@ -705,6 +706,14 @@ async def daemon_redeploy(request: web.Request) -> web.Response:
     return response
 
 
+def _claim_and_spawn_redeploy(config: Config, root: Path, uv: str) -> subprocess.Popen[Any]:
+    # No cancellation point between acquiring the lock and starting its owner.
+    lock_path = claim_redeploy_lock(config)
+    return spawn_redeploy(
+        config, root=root, uv=uv, lock_path=lock_path, log_path=config.data_dir / "redeploy.log"
+    )
+
+
 async def daemon_redeploy_announce(request: web.Request) -> web.Response:
     """Broadcast `daemon_redeploy_started` for a redeploy this daemon did not spawn.
 
@@ -721,7 +730,7 @@ async def daemon_redeploy_announce(request: web.Request) -> web.Response:
     config: Config = request.app[keys.CONFIG]
     if not is_loopback_peer(request.remote or ""):
         raise web.HTTPForbidden(text="redeploy announcements are loopback-only")
-    pid = _redeploy_lock_pid(config)
+    pid = await asyncio.to_thread(_redeploy_lock_pid, config)
     if pid is None:
         return json_response(
             {
@@ -752,9 +761,29 @@ def _redeploy_log_tail(config: Config, *, running: bool) -> str:
             lock_mtime = (config.data_dir / REDEPLOY_LOCK_NAME).stat().st_mtime
             if log_path.stat().st_mtime < lock_mtime:
                 return ""
-        return log_path.read_bytes()[-8192:].decode("utf-8", "replace")
+        with log_path.open("rb") as handle:
+            handle.seek(max(0, handle.seek(0, 2) - 8192))
+            return handle.read(8192).decode("utf-8", "replace")
     except OSError:
         return ""
+
+
+def _redeploy_status_files(
+    config: Config, scan: bool
+) -> tuple[int | None, str, dict[str, Any] | None, bool, Path | None]:
+    started = time.monotonic()
+    source = redeploy_source_root()
+    available = source is not None and shutil.which("uv") is not None
+    bundle = frozen_bundle_root() if scan else None
+    if scan and bundle is None and source is not None:
+        bundle = source / "dist" / "swe-mux"
+    pid = _redeploy_lock_pid(config)
+    tail = _redeploy_log_tail(config, running=pid is not None)
+    result = _redeploy_last_result(config)
+    elapsed = time.monotonic() - started
+    if elapsed >= 1:
+        log.warning("redeploy_status_slow pid=%s elapsed_s=%.2f", pid, elapsed)
+    return pid, tail, result, available, bundle
 
 
 async def daemon_redeploy_status(request: web.Request) -> web.Response:
@@ -770,18 +799,14 @@ async def daemon_redeploy_status(request: web.Request) -> web.Response:
     accept will otherwise have to wait out.
     """
     config: Config = request.app[keys.CONFIG]
-    pid = _redeploy_lock_pid(config)
-    tail = _redeploy_log_tail(config, running=pid is not None)
+    pid, tail, last_result, available, bundle = await asyncio.to_thread(
+        _redeploy_status_files, config, _wants_bundle_holders(request)
+    )
     # `None` and `[]` are different answers and are kept apart: "not scanned"
     # must never render as "scanned, nothing holds it".
     holders: list[dict[str, Any]] | None = None
-    if _wants_bundle_holders(request):
-        bundle = frozen_bundle_root()
-        if bundle is None:
-            source = redeploy_source_root()
-            bundle = None if source is None else source / "dist" / "swe-mux"
-        if bundle is not None:
-            holders = await _bundle_holders(config, bundle)
+    if bundle is not None:
+        holders = await _bundle_holders(config, bundle)
     response = json_response(
         {
             "running": pid is not None,
@@ -792,7 +817,7 @@ async def daemon_redeploy_status(request: web.Request) -> web.Response:
             # "building" and only blocks once it observes the daemon go away.
             "phase": "building" if pid is not None else "idle",
             "log_tail": tail.splitlines()[-40:],
-            "last_result": _redeploy_last_result(config),
+            "last_result": last_result,
             # Served whether or not one is in flight: the confirm dialog reads it
             # before you commit, which is the only moment the answer can change
             # what you do.
@@ -801,7 +826,7 @@ async def daemon_redeploy_status(request: web.Request) -> web.Response:
             # scanned", which is not the same as an empty list.
             "bundle_holders": holders,
             "bundle_holders_note": describe_holders(holders) if holders else "",
-            "available": redeploy_source_root() is not None and shutil.which("uv") is not None,
+            "available": available,
         }
     )
     response.headers["Cache-Control"] = "no-store"

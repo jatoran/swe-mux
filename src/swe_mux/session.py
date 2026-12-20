@@ -7975,10 +7975,10 @@ class SessionManager:
             self.discard_hook_spool(record.id)
             return
         try:
-            stat = path.stat()
+            stat = await asyncio.to_thread(path.stat)
         except OSError:
             return
-        if not stat.st_size:
+        if not stat.st_size or record.state in TERMINAL_STATES:
             return
         # Only consume when the shim is not mid-append, so a partial line is never
         # parsed and a concurrent write is not truncated away.
@@ -8015,6 +8015,7 @@ class SessionManager:
             pass
         if not consumed:
             return
+        log.info("hook_spool_consumed session_id=%s bytes=%d", record.id, consumed)
         floor = self._hook_spool_floor(session)
         for line in data[:consumed].split(b"\n"):
             line = line.strip()
@@ -8691,7 +8692,7 @@ class SessionManager:
         try:
             if debounce:
                 await asyncio.sleep(debounce)
-            if session.stop_event.is_set() or not path.is_dir():
+            if not await asyncio.to_thread(path.is_dir) or session.stop_event.is_set():
                 return
             value = str(path)
             boundary_changed = session.record.runtime_boundary != "local"

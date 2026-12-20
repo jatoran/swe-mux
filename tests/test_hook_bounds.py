@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import asyncio
 import http.server
+import io
 import json
 import threading
+import urllib.error
+from email.message import Message
 from pathlib import Path
 from typing import Any, cast
 
@@ -222,6 +225,39 @@ def test_a_refusal_is_final_and_a_failure_is_retried(
         server.server_close()
         thread.join()
     assert handler.hits == hits
+
+
+def test_restart_spools_durable_hooks_immediately_and_spaces_transient_retries(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spool = tmp_path / "events.jsonl"
+    monkeypatch.setenv("MUX_HOOK_URL", "http://127.0.0.1:9/api/hooks/s1")
+    monkeypatch.setenv("MUX_HOOK_SECRET", "unused")
+    monkeypatch.setenv("MUX_HOOK_SPOOL", str(spool))
+    monkeypatch.setattr(hook_client, "_read_payload", lambda: "{}")
+    waits: list[float] = []
+    inbox: list[str] = []
+
+    def starting(request: Any, timeout: float) -> io.BytesIO:
+        inbox.append(request.get_header("X-mux-inbox"))
+        if len(inbox) == 3:
+            return io.BytesIO(b"{}")
+        headers = Message()
+        headers["Retry-After"] = "3"
+        raise urllib.error.HTTPError(request.full_url, 503, "starting", headers, None)
+
+    monkeypatch.setattr(hook_client.urllib.request, "urlopen", starting)
+    monkeypatch.setattr(hook_client.time, "sleep", waits.append)
+    monkeypatch.setattr(hook_client.sys, "argv", ["hook_client", "SessionEnd"])
+    hook_client.main()
+    assert waits == []
+    assert inbox == ["1"]
+    assert json.loads(spool.read_bytes())["event"] == "SessionEnd"
+    monkeypatch.setattr(hook_client.sys, "argv", ["hook_client", "PostToolUse"])
+    hook_client.main()
+    assert waits == [3]
+    assert inbox == ["1", "1", "0"]
+    assert json.loads(spool.read_bytes())["event"] == "SessionEnd"
 
 
 def test_a_refused_durable_event_is_not_spooled(

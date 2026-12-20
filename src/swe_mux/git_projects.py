@@ -71,7 +71,7 @@ async def _git(cwd: Path, *args: str) -> str | None:
 
 
 async def resolve_project(cwd: str | Path) -> ProjectIdentity:
-    resolved = Path(cwd).resolve()
+    resolved = await asyncio.to_thread(Path(cwd).resolve)
     cache_key = os.path.normcase(str(resolved))
     cached = _resolve_cache.get(cache_key)
     now = time.monotonic()
@@ -85,6 +85,17 @@ async def resolve_project(cwd: str | Path) -> ProjectIdentity:
         _git(resolved, "rev-parse", "--path-format=absolute", "--git-common-dir"),
         _git(resolved, "remote", "get-url", "origin"),
     )
+    identity = await asyncio.to_thread(_project_identity, resolved, worktree, common, remote)
+    _resolve_cache[cache_key] = (now, identity)
+    _resolve_cache.move_to_end(cache_key)
+    while len(_resolve_cache) > _RESOLVE_CACHE_MAX:
+        _resolve_cache.popitem(last=False)
+    return identity
+
+
+def _project_identity(
+    resolved: Path, worktree: str | None, common: str | None, remote: str | None
+) -> ProjectIdentity:
     root = Path(worktree).resolve() if worktree else resolved
     scope_id = project_scope_id(root)
     if remote:
@@ -109,10 +120,6 @@ async def resolve_project(cwd: str | Path) -> ProjectIdentity:
         )
     else:
         identity = ProjectIdentity(scope_id, resolved.name or "Ungrouped", str(resolved), "cwd")
-    _resolve_cache[cache_key] = (now, identity)
-    _resolve_cache.move_to_end(cache_key)
-    while len(_resolve_cache) > _RESOLVE_CACHE_MAX:
-        _resolve_cache.popitem(last=False)
     return identity
 
 
