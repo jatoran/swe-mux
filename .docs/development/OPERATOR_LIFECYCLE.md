@@ -343,6 +343,7 @@ Every per-session harness artifact it materializes is written under its own data
 | `prompts/` | The global prompt library. |
 | `notes/` | Note items and the global Scratchpad. |
 | `prompt-library-state.json`, `previews.json`, `preview_pages.json`, `project-action-trust.json` | Prompt-library state, preview registrations, the pages agents named for preview servers, and the trusted-task digests. |
+| `session_watches.json` | Agents' open session watches, so a restart does not lose them. Transient: not worth backing up, and safe to delete while no daemon runs (the watches are then gone). |
 
 **Databases.**
 

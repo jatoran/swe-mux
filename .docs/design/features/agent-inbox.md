@@ -80,12 +80,12 @@ A worker can follow a blocked report with a terminal report.
 The daemon evaluates reports on its watch sweep.
 Inferred idle still requires a working edge, the full settle hold and no running background work.
 
-A group emits a final digest at threshold, timeout or orderly daemon shutdown.
+A group emits a final digest at threshold or timeout.
 A blocked, awaiting, failed, crashed or replaced worker can trigger an earlier warning, at most once per worker.
 Warnings discovered together share one digest.
 Blocked and awaiting workers stay outstanding.
 A replacement of the watcher drops its subscriptions.
-Open watches are in-memory and pending deliveries are durable.
+Open watches survive a daemon restart (`session_watches.json`, `design/data-model.md`) and pending deliveries are durable.
 
 ## Project channels
 

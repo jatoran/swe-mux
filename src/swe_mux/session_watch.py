@@ -19,16 +19,22 @@ The fallback for workers without a result is a held working-to-idle transition.
 A session that was idle before its seed prompt ran must not appear finished.
 Ended workers count immediately. A deadline bounds every watch.
 
-Watches are ephemeral by construction - they live in this process, die with the
-watcher session, are bounded per watcher, and are one-shot. A daemon that stops
-flushes every open watch as a notice rather than dropping them silently, because
-a restart is a routine act in this product (`CLAUDE.md`) and silence is the one
-outcome this feature exists to remove.
+Watches die with the watcher session or its conversation, are bounded per
+watcher, and are one-shot - but they survive a daemon restart, because a restart
+is a routine act in this product (`CLAUDE.md`) and silence is the one outcome this
+feature exists to remove. Open watches are mirrored to disk whenever they change
+(`session_watch_store.py`) and restored by the successor, whose first sweep drops
+any whose watcher ended or rolled over meanwhile. Flushing them as notices at
+shutdown was not enough: a session-preserving restart terminates the old daemon
+before its drain reaches the flush, so every planned restart dropped every watch
+(2026-12-20). The flush remains as the fallback for a daemon with no mirror or a
+mirror it could not write.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 import uuid
@@ -46,6 +52,7 @@ from .project_scope import (
     split_qualified_target,
 )
 from .prompt_queue import QueueError
+from .session_watch_store import SessionWatchStore
 from .spawn_contract import SpawnWatchGroup
 
 log = logging.getLogger(__name__)
@@ -179,7 +186,7 @@ async def arm_spawn_watch(
 
 @dataclass(slots=True)
 class Watch:
-    """One armed, one-shot watch. Lives in memory and nowhere else."""
+    """One armed, one-shot watch, mirrored to disk by its service (`_watch_record`)."""
 
     id: str
     watcher_session_id: str
@@ -210,6 +217,99 @@ class Watch:
     spawn_group: str = ""
     results: dict[str, str] = field(default_factory=dict)
     alerted: set[str] = field(default_factory=set)
+
+
+#: The scalar `Watch` fields the mirror carries. Explicit, like
+#: `preview_store.STORED_FIELDS`: a field added to the dataclass later must be
+#: considered here rather than silently restored from whatever an older file held.
+#: `settled_since` is deliberately absent - see `_watch_from_record`.
+_STORED_TEXT_FIELDS = (
+    "id",
+    "watcher_session_id",
+    "watcher_run_id",
+    "target_session_id",
+    "target_name",
+    "target_project_id",
+    "armed_state",
+    "reason",
+    "target_run",
+    "report",
+    "spawn_group",
+)
+
+
+def _watch_record(watch: Watch) -> dict[str, Any]:
+    """One watch, members included, as the JSON the mirror stores."""
+    record: dict[str, Any] = {name: getattr(watch, name) for name in _STORED_TEXT_FIELDS}
+    record.update(
+        timeout_minutes=watch.timeout_minutes,
+        created_at=watch.created_at,
+        deadline=watch.deadline,
+        observed_working=watch.observed_working,
+        threshold=watch.threshold,
+        results=dict(sorted(watch.results.items())),
+        alerted=sorted(watch.alerted),
+        members={sid: _watch_record(member) for sid, member in sorted(watch.members.items())},
+    )
+    return record
+
+
+def _watch_from_record(record: Any, *, depth: int = 0) -> Watch | None:
+    """A watch from the mirror, or None for a record that cannot be one.
+
+    The settle hold restarts rather than resuming. While the daemon was down
+    nothing observed the target, so a hold measured across the gap could call a
+    session settled that worked and stopped again inside it; restarting costs at
+    most one hold of latency, which is the cheaper error.
+    """
+    if not isinstance(record, dict) or depth > 1:
+        return None
+    text = {name: record.get(name, "") for name in _STORED_TEXT_FIELDS}
+    if not all(isinstance(value, str) for value in text.values()):
+        return None
+    if not text["id"] or not text["watcher_session_id"] or not text["target_session_id"]:
+        return None
+    try:
+        timeout_minutes = int(record["timeout_minutes"])
+        created_at = float(record["created_at"])
+        deadline = float(record["deadline"])
+        threshold = int(record.get("threshold", 1))
+    except (KeyError, TypeError, ValueError):
+        return None
+    results = record.get("results") or {}
+    alerted = record.get("alerted") or []
+    members_raw = record.get("members") or {}
+    if not isinstance(results, dict) or not isinstance(alerted, list):
+        return None
+    if not isinstance(members_raw, dict):
+        return None
+    members: dict[str, Watch] = {}
+    for sid, raw in members_raw.items():
+        member = _watch_from_record(raw, depth=depth + 1)
+        if member is None or not isinstance(sid, str):
+            return None
+        members[sid] = member
+    return Watch(
+        id=text["id"],
+        watcher_session_id=text["watcher_session_id"],
+        watcher_run_id=text["watcher_run_id"],
+        target_session_id=text["target_session_id"],
+        target_name=text["target_name"],
+        target_project_id=text["target_project_id"],
+        timeout_minutes=timeout_minutes,
+        created_at=created_at,
+        deadline=deadline,
+        observed_working=bool(record.get("observed_working")),
+        armed_state=text["armed_state"],
+        reason=text["reason"],
+        target_run=text["target_run"],
+        report=text["report"],
+        members=members,
+        threshold=threshold,
+        spawn_group=text["spawn_group"],
+        results={str(key): str(value) for key, value in results.items()},
+        alerted={str(item) for item in alerted},
+    )
 
 
 @dataclass(slots=True)
@@ -331,6 +431,7 @@ class SessionWatchService:
         events: Any = None,
         queue_message: Callable[..., Awaitable[Any]] | None = None,
         clock: Callable[[], float] = time.time,
+        store: SessionWatchStore | None = None,
     ) -> None:
         self._sessions = sessions
         self._projects = projects
@@ -344,6 +445,19 @@ class SessionWatchService:
         self._closed_batches: deque[tuple[str, str, str]] = deque(maxlen=256)
         self._awaiters: dict[str, _Awaiter] = {}
         self._counters = _Counters()
+        # The on-disk mirror of `_watches` (module docstring). Optional so every
+        # test that drives the lifecycle in memory can omit it; without one, stop()
+        # flushes open watches as notices instead.
+        self._store = store
+        # The document last written, so a sweep that changed nothing writes nothing,
+        # and a lock so two writes cannot land out of order.
+        self._saved: str | None = None
+        # Whether the mirror on disk still lists any watch.
+        self._mirror_open = False
+        self._persist_lock = asyncio.Lock()
+        self._restored = 0
+        if store is not None:
+            self._restore(store)
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -351,24 +465,105 @@ class SessionWatchService:
         background.start(WATCH_LOOP, self._run)
 
     async def stop(self) -> None:
-        """Stop sweeping, then flush every open watch as a notice.
+        """Stop sweeping, then hand every open watch to the next daemon.
 
-        The flush is the point. Watches are in-memory and a daemon restart under
-        live sessions is a routine act here, so without it a restart would drop
-        an orchestrator's watches and hand it exactly the silence the timeout
-        exists to prevent. The prompt queue is durable and is stopped *after*
-        this service in `server.py`, so the notice survives the restart that
-        caused it.
+        With a mirror, the watches are saved and left open: the successor restores
+        them and they resolve as if nothing happened. That is the path that matters,
+        and it does not depend on reaching this method at all - the mirror is written
+        on every change, because a session-preserving restart terminates this
+        process before its drain gets here.
+
+        Without a mirror, or when the final write fails, each open watch is flushed
+        as a `daemon_stopped` notice instead, so a stop is never a silent un-arming.
+        The prompt queue is durable and is stopped *after* this service in
+        `server.py`, so the notice survives the restart that caused it.
         """
         await background.stop(WATCH_LOOP)
-        for watch in tuple(self._watches.values()):
-            await self._resolve(watch, "daemon_stopped")
+        if self._watches and self._store is not None and await self._persist():
+            log.info(
+                "session watches saved for the next daemon count=%d ids=%s",
+                len(self._watches),
+                ",".join(sorted(self._watches)),
+            )
+        else:
+            for watch in tuple(self._watches.values()):
+                await self._resolve(watch, "daemon_stopped")
         # In-flight synchronous waits get a result, not an abandoned future: the
         # HTTP connection is dying with the daemon anyway, but a pending future
         # nobody resolves raises "exception was never retrieved" from a
         # finalizer at some later test's expense.
         for awaiter in tuple(self._awaiters.values()):
             self._finish_await(awaiter, "daemon_stopped", record=None)
+
+    # -- the mirror -----------------------------------------------------------
+
+    def _restore(self, store: SessionWatchStore) -> None:
+        """Take back the watches a previous daemon left open.
+
+        Restored as they were, except for the settle hold (`_watch_from_record`).
+        Nothing is checked against the live fleet here: the sessions may not be
+        reattached yet, and the first sweep already drops a watch whose watcher
+        ended or whose conversation rolled over, and times out one whose deadline
+        passed while no daemon was running.
+        """
+        state = store.load()
+        skipped = 0
+        for record in state["watches"]:
+            watch = _watch_from_record(record)
+            if watch is None:
+                skipped += 1
+                continue
+            self._watches[watch.id] = watch
+        for entry in state["closed_batches"]:
+            if len(entry) == 3 and all(isinstance(part, str) for part in entry):
+                self._closed_batches.append((entry[0], entry[1], entry[2]))
+        self._restored = len(self._watches)
+        self._saved = self._document(*self._mirror_state())
+        self._mirror_open = bool(state["watches"])
+        if self._watches or skipped:
+            log.info(
+                "session watches restored count=%d skipped=%d ids=%s",
+                len(self._watches),
+                skipped,
+                ",".join(sorted(self._watches)) or "-",
+            )
+
+    def _mirror_state(self) -> tuple[list[dict[str, Any]], list[list[str]]]:
+        """The open watches and recently closed batches, as the mirror stores them."""
+        watches = [
+            _watch_record(watch) for watch in sorted(self._watches.values(), key=lambda w: w.id)
+        ]
+        return watches, [list(entry) for entry in self._closed_batches]
+
+    @staticmethod
+    def _document(watches: list[dict[str, Any]], batches: list[list[str]]) -> str:
+        """Canonical text for a mirror state, so equal text means nothing changed."""
+        return json.dumps(
+            {"watches": watches, "closed_batches": batches},
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+
+    async def _persist(self) -> bool:
+        """Write the mirror if the watches changed since the last write.
+
+        Returns whether the mirror now matches memory. The write runs in a thread
+        because the data directory's disk can stall, and the event loop must not
+        stall with it; the lock keeps an older document from landing after a newer
+        one. A failed write leaves `_saved` stale, so the next change retries.
+        """
+        if self._store is None:
+            return False
+        async with self._persist_lock:
+            watches, batches = self._mirror_state()
+            document = self._document(watches, batches)
+            if document == self._saved:
+                return True
+            written = await asyncio.to_thread(self._store.save, watches, batches)
+            if written:
+                self._saved = document
+                self._mirror_open = bool(watches)
+            return written
 
     async def _run(self) -> None:
         while True:
@@ -506,6 +701,7 @@ class SessionWatchService:
             state=watch.armed_state,
             timeout_minutes=minutes,
         )
+        await self._persist()
         return {**self._view(watch, record, scope), "status": "watching"}
 
     async def watch_sessions(
@@ -586,6 +782,7 @@ class SessionWatchService:
         await self._emit("session_watch_armed" if new else "session_watch_joined", group,
                          members=list(group.members), threshold=threshold,
                          timeout_minutes=group.timeout_minutes)
+        await self._persist()
         return self._group_view(group, "watching")
 
     @staticmethod
@@ -1101,6 +1298,10 @@ class SessionWatchService:
     async def tick(self) -> list[dict[str, Any]]:
         """Advance every open watch once. Returns whatever resolved this pass."""
         if not self._watches and not self._awaiters:
+            if self._mirror_open:
+                # The write that should have emptied the mirror failed; retry it
+                # rather than leave closed watches for the next daemon to restore.
+                await self._persist()
             return []
         now = self._clock()
         resolved: list[dict[str, Any]] = []
@@ -1110,6 +1311,12 @@ class SessionWatchService:
                 resolved.append(outcome)
         for awaiter in tuple(self._awaiters.values()):
             self._advance_awaiter(awaiter, now)
+        # After the notices are queued, never before: a daemon stopped in between
+        # restores the watch and resolves it again, and the queue dedupes that onto
+        # the message already written (correlation-keyed on the watch id). The
+        # other order could lose a notice outright. A worker's `report_result`
+        # reaches the mirror here too, on the sweep that follows it.
+        await self._persist()
         return resolved
 
     async def _advance(self, watch: Watch, now: float) -> dict[str, Any] | None:
@@ -1345,8 +1552,8 @@ class SessionWatchService:
             )
         else:
             lines.append(
-                "Watches live in daemon memory and do not survive a restart, so "
-                "this one was closed rather than left silently unarmed."
+                "The daemon could not save this watch for its successor, so it "
+                "was closed rather than left silently unarmed."
             )
         lines.extend(
             [
@@ -1391,8 +1598,8 @@ class SessionWatchService:
                 "state (idle or awaiting) and holds it, when it ends, or when "
                 f"the {watch.timeout_minutes}-minute timeout elapses, whichever "
                 f"happens first. It arrives as a queue item, and {NOTICE_DELIVERY_NOTE}. "
-                "The watch is one-shot and dies with your session or a daemon "
-                "restart, and a conversation that rolls over before it matures "
+                "The watch is one-shot, survives a daemon restart, and dies with "
+                "your session; a conversation that rolls over before it matures "
                 "gets no notice at all."
             ),
         }
@@ -1423,6 +1630,10 @@ class SessionWatchService:
             "await_resolved": dict(self._counters.await_resolved),
             "settle_hold_seconds": int(SETTLE_HOLD_SECONDS),
             "enabled": self._enabled(),
+            # Whether open watches outlive a restart, and how many the last start
+            # took back - the reading that says a redeploy kept its promise.
+            "mirrored": self._store is not None,
+            "restored": self._restored,
         }
 
     def watches_for(self, watcher_id: str) -> list[dict[str, Any]]:

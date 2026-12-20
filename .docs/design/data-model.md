@@ -572,14 +572,24 @@ Fields and invariants: `features/daemon-resilience.md`.
   hash is a claim about *content* while the verdict also depends on the machine underneath -
   an installed dependency, a toolchain, an OS update, none of which changes the tree.
 - **Session-settle watches have no table, deliberately** (`features/mux-mcp.md`). A watch is a
-  promise made to one live conversation about another live session, and both halves of that are
-  process state: it is dropped when the watcher session ends and when the watcher's conversation
-  rolls over, so a durable row would outlive everything that gives it meaning and would have to be
-  swept for exactly those two conditions. The thing a watch *produces* is durable - one ordinary
-  `rule`-sender row in `queue_messages`, correlation-keyed on the watch id - which is where the
-  audit trail belongs. What in-memory costs is that a daemon restart loses armed watches, and that
-  is paid rather than hidden: the service flushes each open watch as a notice on its way out, so a
-  restart reads as "your watch was dropped, re-arm it" instead of as a watch that never fired.
+  promise made to one live conversation about another live session: it is dropped when the
+  watcher session ends and when the watcher's conversation rolls over, and it carries no history
+  worth querying. The thing a watch *produces* is durable - one ordinary `rule`-sender row in
+  `queue_messages`, correlation-keyed on the watch id - which is where the audit trail belongs.
+- **Open watches are mirrored to `<data_dir>/session_watches.json`** (`session_watch_store.py`),
+  rewritten whenever a watch changes and restored at startup, so a daemon restart does not lose
+  them. Memory stays authoritative; the mirror is not a table because nothing reads it but the
+  next daemon.
+  - Why on every change and not at shutdown: a session-preserving restart terminates the old
+    daemon once it stops answering health, before its drain reaches the watch service, so a
+    shutdown flush never ran and every planned restart dropped every watch (2026-12-20).
+  - The first sweep after a restore applies the two conditions that end a watch (watcher ended,
+    conversation rolled over) and the deadline, so nothing outlives its meaning for more than a
+    sweep. The settle hold restarts, because nothing observed the target during the gap.
+  - Resolution writes the mirror only after the notice is queued, so a stop between the two
+    re-resolves the watch and the queue dedupes it onto the same correlation key.
+  - Without a mirror, or when its final write fails, a stopping service flushes each open watch as
+    a `daemon_stopped` notice instead.
 - `project_scopes`, `repo_groups`, and `artifacts`: derived Git/filesystem inventory retained
   for diagnostics and future Git expansion, not session containment.
 - Git review patches and line annotations are not SQLite records.

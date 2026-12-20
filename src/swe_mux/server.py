@@ -225,6 +225,7 @@ from .session_groups import SessionGroups
 from .session_media import cleanup_expired_preview_shots, cleanup_expired_session_media
 from .session_recovery import SessionRecoveryStore
 from .session_watch import SessionWatchService
+from .session_watch_store import SessionWatchStore
 from .settings_store import SettingsStore
 from .spawn_probe import discard_pane, settle_pane
 from .sqlite_store import (
@@ -2272,6 +2273,9 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
         config=config,
         events=events,
         queue_message=_session_watch_notice,
+        # Open watches outlive a restart through this mirror; a planned restart
+        # ends this daemon before its drain could flush them (`session_watch.py`).
+        store=SessionWatchStore(config.data_dir),
     )
     publish(app, {keys.SESSION_WATCH: session_watch})
 
@@ -3305,9 +3309,11 @@ async def _teardown_runtime(app: web.Application) -> None:  # noqa: PLR0912, PLR
         keys.SCHEDULES,
         keys.LAND_QUEUE,
         # Before `prompt_queue`, and that position is load-bearing rather than
-        # alphabetical: stopping the watch service flushes every open watch as a
-        # durable notice, which is what keeps a routine daemon restart from
-        # silently un-arming an orchestrator's watches.
+        # alphabetical: stopping the watch service saves open watches for the next
+        # daemon, and when it cannot it flushes each as a durable notice instead,
+        # which needs the queue still open. A planned restart rarely gets this far
+        # (it ends the process first), which is why the mirror is written on every
+        # change rather than here.
         keys.SESSION_WATCH,
         keys.PROMPT_QUEUE,
         keys.ASSISTANT,

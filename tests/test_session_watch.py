@@ -153,6 +153,7 @@ def build(
     *entries: Any,
     config: Any = None,
     clock: FakeClock | None = None,
+    store: Any = None,
 ) -> tuple[SessionWatchService, FakeQueue, FakeClock, FakeEvents]:
     queue = FakeQueue()
     events = FakeEvents()
@@ -164,6 +165,7 @@ def build(
         events=events,
         queue_message=queue,
         clock=tick,
+        store=store,
     )
     return service, queue, tick, events
 
@@ -640,7 +642,8 @@ async def test_a_watch_dies_when_the_watchers_conversation_rolls_over() -> None:
 
 
 async def test_stopping_the_daemon_flushes_open_watches_as_notices() -> None:
-    """A restart is routine here, so a dropped watch must not be a silent one."""
+    """Without a mirror to hand them to the next daemon, a stop must not be a
+    silent un-arming. The mirrored path is `test_session_watch_persistence.py`."""
     watcher = make_session("w")
     target = make_session("t", state="working")
     service, queue, _clock, _events = build(watcher, target)
@@ -650,7 +653,7 @@ async def test_stopping_the_daemon_flushes_open_watches_as_notices() -> None:
     assert len(queue.messages) == 1
     body = queue.messages[0]["body"]
     assert "the daemon stopped" in body
-    assert "do not survive a restart" in body
+    assert "could not save this watch" in body
     assert service.status()["open"] == 0
 
 

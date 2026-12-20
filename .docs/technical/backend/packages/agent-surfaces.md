@@ -138,6 +138,7 @@ doctor report cannot disagree about what a harness holds.
 ### `session_watch.py`
 
 `SessionWatchService` owns one-shot settle watches, group digests and synchronous waits.
+`SessionWatchStore` in `session_watch_store.py` is its on-disk mirror of open watches; the service validates what it restores (`_watch_from_record`), the store only reads and writes the file.
 `arm_spawn_watch` is shared by direct spawns and approvals.
 `SpawnWatchGroup` in `spawn_contract.py` validates the name and expected size.
 The first join sets a shared deadline, with one slot per group and one alert per worker at most.
@@ -154,7 +155,8 @@ open watches per watcher, each bounded by its own deadline plus `WINDOW_GRACE_SE
   Awaiting input warns a group and remains outstanding.
   The legacy single settle watch can close on held awaiting input.
 - The two suppressions that keep "settled" honest: `starting` is not working, and an `idle` target holding `RUNNING_ACTIVITY_KINDS` or `idle_reason: waiting_on_background` has not finished.
-- Lifetime: in-memory, dropped when the watcher session ends or its conversation rolls over, and flushed as notices on `stop()` so a daemon restart is never a silent un-arming.
+- Lifetime: dropped when the watcher session ends or its conversation rolls over; it survives a daemon restart through the `session_watch_store.py` mirror, rewritten on every change and restored at startup (`design/data-model.md`).
+  `stop()` saves rather than flushes, and flushes `daemon_stopped` notices only without a mirror or when its final write fails.
 - The fixed notice template, and the counters `GET /api/diagnostics/background` reports.
 - `_notice_arming`: whether the notice is staged armed (`solicited_by=<watch id>`) or as a draft.
   Two checks, made when the notice is written rather than at arming time: the run that armed the watch must still be live, and `session_watch_enabled` must still be on.
