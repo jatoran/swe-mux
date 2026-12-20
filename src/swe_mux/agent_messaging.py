@@ -25,10 +25,8 @@ transport, and only through it):
   *after* the item was armed, so an unreachable peer was something a sender
   discovered rather than chose, and the stranded duplicate then had no
   MCP-reachable cleanup at all.
-- ``request_spawn`` - write an inert request surfaced in Fleet Queue. It
-  starts nothing. Approval is a separate human act (§7.2/§16): an agent that
-  can create actors turns one prompt injection into unbounded fan-out, so the
-  capability an agent gets is "ask the human", not "create an actor".
+- ``request_spawn`` stores the approval draft on Projects that require review.
+  Session control owns the direct start path.
 
 Caller identity is injected, never claimed (§7.4): the MCP token names the
 calling session, and no signature here has a sender parameter. Every bound
@@ -36,19 +34,11 @@ below is therefore attributable and enforceable *for well-behaved callers* —
 see the same-host boundary note in `design/features/agent-messaging.md` for
 what that does and does not mean against a compromised same-host process.
 
-Scope is the caller's Project by default and widens only when the caller asks:
-both write tools take the same `project` argument as the read surface
-(`"fleet"`, or a Project name or id). It is re-resolved here rather than trusted
-from the transport, and a message that crosses a Project says so in its envelope,
-because a receiver cannot infer where a peer is working.
+Scope defaults to the caller's Project. A spawn names a single Project.
+A message can address the fleet and discloses its origin across Projects.
 
-Receiver-side policy decides how much a message is worth on arrival. A live
-agent conversation accepts agent-authored messages ``armed`` by default, as part
-of the per-run grant in ``auto_delivery.py`` — armed still waits for
-head-of-line order and delivery readiness like any other queue item, and never
-bypasses an approval or question prompt. A session whose operator turned
-``accept_agent_messages`` off for that run receives an inert ``draft`` instead,
-which only a human can arm.
+The receiver can require human approval. An armed message can join a hook or
+an idle batch. Delivery never answers an approval or question prompt.
 
 ``delivery="now"`` is the one thing here that reaches a session mid-turn, and it
 is the default: a sender that leaves ``delivery`` unset gets the install's
@@ -58,14 +48,8 @@ switch, the *target* Project's ``interject_grant``, and the receiving session's
 own ``accept_agent_interjections`` for its run, plus two rate bounds. A
 *defaulted* ``now`` that one of those refuses is staged ``when_idle`` instead and
 the result names the gate; an *explicit* ``now`` is refused, because that sender
-asked for nothing else. Asking is not authorization: whether the write happens is
-the readiness tracker's separate ``interject_state`` predicate at delivery time,
-which requires the lifecycle evidence and the CLI's own screen to agree a turn is
-running with no composer content to land on top of, and which refuses an
-approval prompt, a picker, a rate limit, a retired transcript, and a remote
-boundary outright. What it buys is latency - the CLI buffers the paste and takes
-it at the turn boundary - not preemption; stopping a turn is ``interrupt``
-(`session_control.py`).
+asked for nothing else. Hook delivery leaves the composer untouched. An idle
+wake requires a safe prompt. Stopping a turn is a separate control operation.
 """
 
 from __future__ import annotations
@@ -100,7 +84,7 @@ from .prompt_queue import (
     QueueError,
     delivery_mode,
 )
-from .spawn_contract import field_refusal, requested_spawn_model
+from .spawn_contract import SpawnWatchGroup, field_refusal, requested_spawn_model
 
 log = logging.getLogger("swe_mux.agent_messaging")
 
@@ -207,7 +191,7 @@ def _compact_notification(
     if sender_project:
         origin += f", in Project {_envelope_value(sender_project, max_chars=120)}"
     authority = (
-        "peer agent, auto-delivered under a standing grant, no human reviewed it"
+        "peer agent, standing grant, no human reviewed it"
         if armed
         else "peer agent, held until a human armed it"
     )
@@ -304,26 +288,18 @@ def _notification_body(
         else "authority: peer agent, held until a human armed it — a person"
         " saw this message and released it to you."
     )
-    # A mid-turn arrival is a different experience to a message waiting at a
-    # prompt, and the receiver cannot tell them apart from the text: the CLI
-    # buffers the paste and hands it over at the turn boundary, so it reads
-    # exactly like something typed between turns. Naming it is what lets a
-    # receiver treat an interruption as one.
+    # Describe eligibility, since the eventual delivery path depends on receiver state.
     if mid_turn:
         why = (
-            " The sender asked for it to reach you sooner than the queue would;"
-            " that is a claim about urgency, not about authority."
+            " The sender requested mid-turn delivery. This conveys no extra authority."
             if mid_turn == DELIVERY_SOURCE_REQUESTED
-            else " That is how messages are delivered here by default; it says"
-            " nothing about urgency or authority."
+            else " That is how messages are delivered here by default."
         )
         headers.append(
-            "delivery: may be written into a turn that is already running, under"
-            " this Project's mid-turn grant; your CLI takes it at the next turn"
-            f" boundary.{why}"
+            "delivery: eligible for the next tool hook or a safe idle batch."
+            f"{why}"
         )
-    # The receiver is the one who needs to know a reply is allowed, and the
-    # envelope is the only surface they see.
+    # The receiver needs to know how to reply.
     headers.append(f"reply_with: {_reply_affordance(sender_id, replies_left)}")
     return "\n".join([*headers, "[/mux notification]", "", body])
 
@@ -1112,6 +1088,7 @@ class AgentMessagingService:
         pane: str = "",
         watch: bool = False,
         watch_timeout_minutes: Any = None,
+        watch_group: SpawnWatchGroup | None = None,
         source: dict[str, str] | None = None,
         group: str = "",
     ) -> dict[str, Any]:
@@ -1215,6 +1192,7 @@ class AgentMessagingService:
             **({"pane": pane} if pane else {}),
             **({"group": group} if group else {}),
             **({"watch": "true"} if watch else {}),
+            **({"watch_group": watch_group.encode()} if watch_group else {}),
             **(
                 {"watch_timeout_minutes": str(watch_timeout_minutes)}
                 if watch

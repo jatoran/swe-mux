@@ -1244,6 +1244,10 @@ async def test_initialize_negotiates_and_lists_closed_tool_allowlist() -> None:
     )
     assert init is not None
     assert init["result"]["protocolVersion"] == "2025-06-18"
+    guidance = init["result"]["instructions"]
+    for term in ("notify", "hook", "watch_sessions", "watch_group", "report_result", "receipt"):
+        assert term in guidance
+    assert "watch_session " not in guidance
     unknown = await service.handle_rpc(
         caller,
         {
@@ -1261,13 +1265,7 @@ async def test_initialize_negotiates_and_lists_closed_tool_allowlist() -> None:
     )
     assert listing is not None
     names = {tool["name"] for tool in listing["result"]["tools"]}
-    # A closed allowlist: Phase 5.6 adds only situational-awareness reads to the
-    # two bounded Phase 5 writes,
-    # neither of which delivers or spawns anything by itself. Phase 7.5 adds four
-    # cross-session memory reads, Phase 7.10 adds the doc_debt read, and Phase
-    # 7.11 adds the two scan-timeline reads. `watch_session` is a read that
-    # matures into one self-addressed queue notice and addresses nobody else. A
-    # new tool must be added here deliberately.
+    # One advertised watch for any number of targets. Cached clients can still call the old one.
     assert names == {
         "list_sessions",
         "get_session",
@@ -1306,7 +1304,6 @@ async def test_initialize_negotiates_and_lists_closed_tool_allowlist() -> None:
         "use_worktree",
         "request_land",
         "request_verify",
-        "watch_session",
         "watch_sessions",
         "report_result",
         "agent_channel",
@@ -1762,9 +1759,13 @@ async def test_watch_session_is_a_thin_caller_over_the_daemon_service() -> None:
     """MCP is transport: every bound lives in the service, not in the tool."""
     watch = WatchStub()
     caller = live_session("s1")
-    result = await _watch_service(caller, watch).dispatch_tool(
-        caller, "watch_session", {"target": "worker", "timeout_minutes": 45}
+    response = await _watch_service(caller, watch).handle_rpc(
+        caller, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "watch_session", "arguments": {"target": "worker", "timeout_minutes": 45},
+        }},
     )
+    assert response is not None and not response["result"]["isError"]
+    result = json.loads(response["result"]["content"][0]["text"])
     assert result["status"] == "watching"
     assert watch.calls == [
         {"caller": "s1", "target": "worker", "timeout_minutes": 45, "project": ""}
@@ -1781,19 +1782,22 @@ async def test_watch_session_without_the_service_is_unavailable_not_a_silent_no_
     assert caught.value.code == "unavailable"
 
 
-def test_watch_session_is_declared_a_read_and_annotated_as_one() -> None:
-    """It reads a target and writes only into the caller's own queue.
-
-    Permission-gating it would put an approval prompt in front of the monitoring
-    call an orchestrator makes most often, and buy nothing: it addresses nobody,
-    actuates nothing, and re-arming returns the watch that already exists.
-    """
-    assert "watch_session" in READ_TOOL_NAMES
-    assert "watch_session" not in WRITE_TOOL_NAMES
-    tool = next(item for item in TOOLS if item["name"] == "watch_session")
-    assert tool["annotations"]["readOnlyHint"] is True
-    assert tool["annotations"]["idempotentHint"] is True
-    assert "mcp__mux__watch_session" in claude_read_permissions()
+def test_only_plural_watch_is_advertised_and_auto_allowed_as_a_read() -> None:
+    tools = {tool["name"]: tool for tool in TOOLS}
+    assert "watch_session" not in tools
+    assert "watch_sessions" in READ_TOOL_NAMES
+    assert "watch_sessions" not in WRITE_TOOL_NAMES
+    watch = tools["watch_sessions"]
+    assert watch["annotations"]["readOnlyHint"] is True
+    assert watch["annotations"]["idempotentHint"] is True
+    assert "mcp__mux__watch_sessions" in claude_read_permissions()
+    assert "mcp__mux__watch_session" not in claude_read_permissions()
+    assert "watch_sessions" in tools["await_session"]["description"]
+    assert "hook" in tools["notify"]["description"]
+    assert "receipt" in tools["read_inbox"]["description"]
+    batch = tools["request_spawn"]["inputSchema"]["properties"]["watch_group"]
+    assert batch["required"] == ["name", "size"]
+    assert batch["properties"]["size"]["maximum"] == 32
 
 
 # ------------------------------------------------------------ model selection
@@ -2113,6 +2117,27 @@ class SpawnControlStub:
         if self.status == "spawned":
             return {"status": "spawned", "session_id": "new1", "name": "claude-new1"}
         return {"status": "drafted", "request_id": "req1"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("options", [
+    {"watch_group": None},
+    {"watch_group": "build"},
+    {"watch_group": {"name": "build"}},
+    {"watch_group": {"name": "bad name", "size": 2}},
+    {"watch_group": {"name": "build", "size": 2, "extra": True}},
+    *({"watch_group": {"name": "build", "size": n}} for n in (True, 2.5, 0, 33, "3")),
+    {"watch_group": {"name": "build", "size": 2}, "watch": "false"},
+    {"watch_group": {"name": "build", "size": 2}, "watch_timeout_minutes": 1.5},
+])
+async def test_invalid_group_is_refused_before_spawn(options: dict[str, Any]) -> None:
+    caller = live_session("s1", token="tok")
+    control = SpawnControlStub()
+    service = service_for(caller)
+    service.session_control = control
+    with pytest.raises(ValueError, match="watch"):
+        await service.request_spawn(caller, {"prompt": "go", **options})
+    assert control.calls == []
 
 
 @pytest.mark.asyncio

@@ -151,14 +151,9 @@ Use the controls in Queue to pause automatic delivery or change which messages a
   template, keyed by the land request id as its `correlation_id` so a repeat dedupes on
   the existing uniqueness index (`land-queue.md`). It is a message rather than an action
   because the pipeline has no way to resolve a conflict and no business trying.
-  A **settle-watch notice** is the third caller of that same shape, and the one addressed to
-  the session that asked for it: `watch_session` arms a read-only watch on a sibling, and when
-  that sibling settles, ends, or the caller's timeout elapses, one fixed template is staged
-  against the *watcher* as a `rule` sender keyed by the watch id (`mux-mcp.md`). It is armed
-  the same way the handback is, and for the same reason: `solicited_by` names the watch, which
-  is the request the receiver itself made, so the arming is the receiver's own consent rather
-  than the sender's claim. The consequence is stated in the arming result rather than
-  discovered later - staged armed, and armed is not delivered.
+  A [group watch](agent-inbox.md) sends deterministic `rule` notices to the requesting conversation.
+  The watch ID in `solicited_by` identifies the request that authorizes one final digest and at most one early alert per member.
+  These notices use the agent inbox and remain subject to delivery checks.
   A scheduled **resume** stages its opening prompt the same way rather than as an argv seed:
   the resumed pane's argv is already `--resume <id>`, and whether a positional prompt may follow
   that is per-harness luck rather than a contract.

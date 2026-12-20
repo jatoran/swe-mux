@@ -182,9 +182,10 @@ Phase 7.5 and are covered in "Cross-session memory reads" below.
 
 ## Tool surface
 
-Every tool takes `project` (omitted = the caller's own, `"fleet"` = every Project, or a
-Project name or id). `request_spawn` and `request_schedule` are the exceptions: each writes
-into one Project, so they accept a name but refuse `"fleet"` with `invalid_project`.
+Tools with a `project` argument normally default to the caller's Project.
+Where supported, a name or id selects one Project and `"fleet"` widens a search to all.
+A new session or schedule has a single destination.
+Channels and inbox receipts carry their own scope.
 
 | Tool | Returns |
 |---|---|
@@ -212,12 +213,15 @@ into one Project, so they accept a name but refuse `"fleet"` with `invalid_proje
 | `find_references` | every call or reference to a symbol in a file — the precise structural neighborhood, not a grep. Gated on `code_graph` |
 | `code_context` | a compact structural neighborhood for context packing: each file's key symbols, imports, and direct callers, instead of reading whole files. Gated on `code_graph` |
 | `test_gap` | recently-changed files whose static blast radius contains no covering test. A lower bound: a test reaching the code through dynamic dispatch is invisible, so a listed file is a candidate not a proof. Gated on `code_graph` |
-| `await_session` | blocks **inside the call** until the target settles or ends, under a bounded timeout (default 50 s, ceiling 600 s) — the synchronous sibling of `watch_session`, sharing its sweep and settle rules (`session_watch.py`) with a different sink: the answer fulfils the caller's own tool call, so nothing is staged, armed, or delivered and no grant or readiness machinery applies. A timeout is a normal result carrying the current state — the caller re-calls to keep waiting, which is what keeps each call inside the harness's own tool-call timeout. A target already settled *and held* answers immediately from the record's own `state_since`, which is what lets the re-call loop converge on a worker that finished between two polls. This deliberately does **not** revisit the recorded "do not copy herdr's synchronous `--wait`" decision (ROADMAP Phase 23): that decision is about the message queue, which stays asynchronous with its reply route in the text — what blocks here is a wait on *state*, and it produces no message at all |
-| `watch_session` | arms a one-shot watch on another session and returns having delivered nothing. Exactly one deterministic notice then enters the **caller's own** prompt queue: when the target leaves working for a settled state and holds it, when it ends, or when the caller's timeout elapses - whichever is first. The notice names which case fired and the target's state, including the `awaiting` sub-reason and any background work still running. It is staged **armed** (`solicited_by` naming the watch), because the watch is the receiver's own request for it - armed is still not delivered. Bounded per watcher, one per target, ephemeral (see "Session-settle watches" below) |
-| `notify` | stages a message behind an envelope whose size is the *target* Project's `message_envelope` - `compact` by default (sender, whether a human reviewed it, the conflict instruction, the reply route), `full` for the whole standing-grant statement, `bare` for the body alone; names the sender's Project when it crossed one and that it may land mid-turn when its mode is `now` - the default when `delivery` is omitted, with a refused default falling back to `when_idle` and reported in `delivery_fallback`; also used to *reply* to a session that messaged you, which continues the same thread; returns the message id, correlation id, state, thread id, chain depth, how many messages the thread has left, the `envelope` actually used, the `delivery` mode and its `delivery_source`, and `target_delivery` - whether anything will actually deliver it, and what is stopping it if not. `dry_run:true` runs every one of those bounds and answers with the same verdict having staged nothing and spent nothing, so an unreachable peer is chosen rather than discovered after the item is armed |
-| `revoke_message` | withdraws one message the caller sent that nothing has delivered, cancelling it as `revoked`. Attribution is the whole check and a miss answers `unknown_message`; a delivered message answers `not_revocable`, because the text is already in another terminal |
+| `await_session` | Blocks for one worker to settle or end. A timeout returns current state (default 50 seconds, ceiling 600). Use a watch for longer waits. |
+| `watch_sessions` | Registers one watch for 1 to 32 workers. Returns immediately. Sends the caller one digest at the threshold or timeout, plus bounded early alerts. |
+| `report_result` | Sends the caller's own fixed status to active watches on this run. Returns the number matched. |
+| `notify` | Sends a peer message to the inbox. Omit `delivery` for automatic hook or safe idle delivery. Check `target_delivery` and `delivery_fallback`. Use `dry_run` for eligibility without staging or spending budget. See [Agent messaging](agent-messaging.md) for envelope, reply and budget rules. |
+| `read_inbox` | Expands a receipt issued to the current conversation. |
+| `agent_channel` | Joins, reads, posts or leaves an opt-in Project channel. |
+| `revoke_message` | Withdraws an undelivered message the caller sent. |
 | `list_models` | which models a harness's CLI actually has on this machine, asked of the CLI itself through the command that harness declares. Carries the command it ran and the vocabulary the harness accepts, so a thin list is a diagnosis rather than a shrug. Advisory: a model missing from it is not refused, and a harness with no listing command (`claude`, `codex`) says so rather than answering with an empty list |
-| `request_spawn` | creates a session in the target Project directly under the default `granted` grant (since 2026-08-25), inside the per-origin spawn budget; against a Project lowered to `draft` it writes an inert spawn approval row into that Project's Fleet Queue and starts nothing. Takes an optional `model`, refused before anything spawns if that harness could not be told it, and proves the pane survived its own startup before answering. Since 2026-08-30: `watch:true` (+ `watch_timeout_minutes`) also arms the settle watch `watch_session` would, in the same call. Watching is opt-in: the schema declares `default: false` and its wording steers agents away from fire-and-forget spawns, because a notice nobody acts on still costs the watcher a turn. The flag is read strictly (see "Boolean arguments"), so the `"false"` string the `swemux agent call` transport sends arms nothing, and any other non-boolean value is refused before anything spawns. On the draft path the watch is deferred onto the request row and armed at approval, only while the requesting conversation is still the run that asked, and a watch that cannot arm is reported in the result and never fails the spawn. `pane:"split_horizontal"\|"split_vertical"` records a one-shot placement hint the first browser viewing the Project claims (`sessions.md`); omitted `model` now genuinely takes the target Project's `default_agent_models[backend]` before falling back to the CLI's own sticky default |
+| `request_spawn` | Starts a worker under the Project's grant and budget or files a draft for approval. Optional `model` overrides the Project default and `pane` hints at placement. Use `watch:true` for a single settle notice or `watch_group` across multiple spawns for one digest. The sidebar `group` is independent. |
 | `request_spawn(branch_from=…)` | the same act, starting from a copy of a conversation instead of from nothing: the caller's own, another session's, or a past one's. Same grant, budget and draft. See "Branching and resuming" |
 | `request_resume` | reopens a past conversation now, under the same grant, budget and draft as a spawn, and starts it on the prompt. One that is already open is sent the prompt through `notify` instead. See "Branching and resuming" |
 | `run_action` | starts one **already-approved** Project Action; each step becomes an ordinary terminal session and the result names the session ids. An unapproved action refuses with `trust_required` naming the file a human must review |
@@ -388,58 +392,39 @@ pair one level up: search broadly across runs, then read one run's spine deeply.
 
 ## Coordinating workers
 
-See [Agent inbox](agent-inbox.md) for the complete delivery and subscription rules.
-`watch_sessions` and `read_inbox` are reads scoped to the caller.
-`report_result` and `agent_channel` are bounded writes.
-The legacy single watch also accepts a result from the watched conversation.
+MCP initialization and tool descriptions carry the coordination guidance.
+The CLI agent catalog uses the same schemas.
+The optional [swe-mux skill](agent-skill-delivery.md) explains the workflow to agents with a session identity.
+No global instruction file is required.
+The server still accepts `watch_session(target, ...)` from clients with a cached catalog and omits it from discovery and new permission lists.
+See [Agent inbox](agent-inbox.md) for delivery rules, worker reporting, channels and the `watch_group` contract.
 
 ## Session-settle watches
 
-An orchestrator running many workers had no way to be *told* when one of them
-stopped working.
-It polled `list_sessions` (or `/api/sessions` from an ad-hoc script), spending a turn per poll, and the only observable it got back was `idle` - which also means "stalled at a question nobody answered".
-`watch_session` moves that loop into the daemon, where the state already lives and costs nothing to read.
+Use `watch_sessions` once for a list of existing worker IDs or names.
+The caller receives deterministic inbox notices and controls when the watch ends through `until` and `timeout_minutes`.
+For new workers repeat the same `watch_group` name and expected size on each spawn.
+Check `watch_pending` on drafts and `watch_error` on direct starts.
+A watch failure preserves a successful start.
 
-- **A watch is a read that matures into exactly one bounded message.**
-  It grants no authority the caller did not already have.
-  The target is only ever read - the same `SessionRecord.state` `get_session` returns - and the single write it produces is a fixed daemon-authored template into the **caller's own** prompt queue, staged as a `rule` sender: the deterministic-observer path the land queue's handback already uses (`prompt-queue.md`, `land-queue.md`).
-  Nothing here writes a PTY, addresses a third session, spends a budget, or triggers a scan.
-  That is why it is declared a read tool: it addresses nobody, actuates nothing, and re-arming returns the watch that already exists, so it grants strictly less than the `list_sessions` polling loop it replaces - and permission-gating it would put an approval prompt in front of the monitoring call an orchestrator makes most often, for nothing.
-- **The timeout is the point, not the fallback.**
-  Either the watch resolves or it says it did not, and both notices name the case and the target's state at that moment.
-  A hung worker can therefore never be confused with a watch that quietly evaporated, which is the failure this was asked for.
-  The timeout is checked *after* the settle rules on the same sweep, so a settle that matured on that pass reports the case that actually happened; a timeout that lands mid-hold reports the timeout and the state it saw, because a timeout that waited for the hold would be a suggestion rather than a bound.
-- **A settle is an edge, and it has to hold.**
-  Firing on the first `idle` would be wrong about two times in five: on a measured 10-hour, 17-session day, **89 of 211 idle transitions were back to `working` inside 120 s** with no human input in between (`notifications.md`).
-  The watch therefore requires the target to have been observed **working** and then to hold a settled state for the same 120 s that surface holds a "ready" alert for; a flap restarts the hold rather than accumulating across it.
-  `starting` deliberately does not count as working: a booting session reaches `idle` through `startup_quiet_fallback`, which is inferred from PTY quiet and is not even input-ready, so counting it would fire "your worker finished" before the seed prompt had run a turn.
-- **`awaiting` is settled, and the notice never calls it done.**
-  Being blocked on a person is exactly the outcome an orchestrator most needs told apart from a finish, so it resolves the watch and the notice states the state and its sub-reason rather than a verdict.
-- **An idle session with running background work has not finished.**
-  The turn ended; the agent did not, and it will resume itself when its subagents or background tasks land.
-  The watch suppresses that case the same way the notification path does and for the same reason (`RUNNING_ACTIVITY_KINDS`, `idle_reason: waiting_on_background`) - and the timeout is what stops the suppression from becoming silence.
-- **Ended fires unconditionally.**
-  A session that exited or crashed will never work again, so requiring a working edge there would guarantee a timeout.
-  A target that has *already* ended is refused at arming time with its final state, rather than answered by a notice half a second later.
-- **Ephemeral, and never silently so.**
-  Watches live in daemon memory: they die with the watcher session, are dropped when the watcher's conversation rolls over (an in-CLI `/clear` mints a successor that never armed the watch and would read the notice as a recollection it does not have), and do not survive a restart.
-  Because a daemon restart under live sessions is a routine act here, stopping the service **flushes every open watch as a notice** before the prompt queue stops, so a restart says "your watch was dropped, re-arm it" instead of leaving a promise nothing could keep.
-- **Bounded and one-shot.**
-  A few watches per watcher (`session_watch_max_per_session`, default 8), one per target - re-arming returns the existing watch rather than a second copy of one notice - a ceiling on the timeout (`session_watch_max_minutes`, default 240), and an install-wide kill switch (`session_watch_enabled`).
-  A `0` timeout is refused rather than read as "omitted": it means "no timeout", which is the one shape this service will not promise.
-- **The notice arrives armed, because the watch is the consent.**
-  A `rule` sender is not self-arming in general (`prompt-queue.md`), and a watch notice that waits in a queue nobody is looking at is the whole polling problem back again with an extra step - the watcher asked to be told, and being told requires a human press only if the message is unsolicited, which this one is not.
-  So it is staged armed by naming the watch in `solicited_by`, on the authority the land-queue handback established and under the same five bounds (`land-queue.md`, `agent-messaging.md`).
-  Four hold by construction: the target is the watcher because the tool has no recipient argument, the body is a fixed daemon template, an operator cannot arm a watch so there is no non-agent case, and one watch matures into exactly one notice, so the per-request cap is 1 without anything to count.
-  Two are re-checked when the notice is written rather than trusted from arming - the run that armed the watch must still be the live one, and `session_watch_enabled` must still be on, so an operator switching watches off mid-flight switches off the unattended half too.
-  Refusing to arm never refuses the notice: it is staged as the draft it used to always be, and a person can still send it.
-- **The result says what will deliver the notice, because "queued" alone is unactionable.**
-  It states that the notice is staged armed *and* that armed is not delivered: head-of-line order, delivery readiness, quiet hours, the caps, the emergency pause, and the watcher's own auto-delivery grant each still decide the send.
-  This is the same lesson `notify`'s `target_delivery` records.
-  The resolution records `armed` and, when it is false, the `arming_reason`, on the log line and the `session_watch_resolved` event, and the service counts `armed_notices` beside `resolved`; without that, a notice nobody delivered reads from the trail exactly like one that arrived.
-
-What is deliberately absent: no per-Project opt-in and no grant, because a watch reads what the caller can already read and writes only to itself; and no standing self-arming exception for `rule` senders, because the arming is per message and per request - it is `solicited_by` naming this watch, not a change to what a `rule` sender may claim.
-Closed 2026-08-30: an open watch now opens a `reply_windows` entry for its watcher (`origin_windows` in `session_watch.py`, merged with the land queue's through `AutoDeliveryController.merge_solicited_sources`), bounded by the watch's own deadline plus a delivery grace - so a watcher waiting out a long timeout no longer lapses its own grant while it waits, which was the same second half `land-queue.md` needed (`auto-delivery.md`).
+- The service reads the target's state and writes only to the requesting run.
+  No argument chooses another recipient.
+  Each notice carries the watch ID in `solicited_by`.
+  The service checks the run and `session_watch_enabled` again when staging.
+  The receiver's own delivery rules still apply.
+- The default watch ceiling is 8 per watcher, with a default timeout of 30 minutes and a configurable maximum of 240 minutes.
+  A group costs one slot.
+  Timeouts must be positive.
+  Explicit results and ended workers count without waiting for a settle hold.
+- Inferred idle requires an observed working edge, 120 seconds of stability and no running background work.
+  Startup quiet alone cannot complete a watch.
+  The service evaluates outcomes before timeout on each sweep.
+  Awaiting input triggers a group warning and leaves the worker outstanding.
+  The single settle watch from `watch:true` or a legacy client can close on held awaiting input.
+- Rollover or termination of the watcher drops its watches.
+  An orderly shutdown stages a final notice before the queue stops.
+  `origin_windows` keeps the watcher's reply window open through the deadline plus delivery grace.
+  The `session_watch_resolved` event records arming outcome and reason.
 
 ## Session control (Phase 7.6)
 

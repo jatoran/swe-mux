@@ -12,6 +12,7 @@ turn rather than a cycle; retries with a correlation id do not duplicate; and
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -966,6 +967,19 @@ async def test_messaging_can_be_disabled_entirely(tmp_path: Path) -> None:
         assert caught.value.code == "agent_messaging_disabled"
     finally:
         harness.close()
+
+
+@pytest.mark.asyncio
+async def test_spawn_batch_membership_survives_draft_storage(harness: Harness) -> None:
+    service = McpService(harness.manager, SimpleNamespace(), harness.messaging)
+    batch = {"name": "audit", "size": 3}
+    result = await service.request_spawn(
+        harness.manager.sessions["s1"], {"prompt": "review", "watch_group": batch},
+    )
+    assert result["status"] == "drafted" and result["watch_pending"]
+    inbox = await read_observations(harness.root, project=harness.identity)
+    request = inbox["observations"][0]["request"]
+    assert request["watch"] == "true" and json.loads(request["watch_group"]) == batch
 
 
 @pytest.mark.asyncio

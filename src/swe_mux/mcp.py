@@ -1,24 +1,16 @@
-"""The mux MCP surface (roadmap Phase 4.5 reads, Phase 5 writes; CP §7.5).
+"""The daemon's streamable HTTP MCP endpoint.
 
-A streamable-HTTP MCP endpoint hosted in the daemon - never the supervisor
-(CP §7.3). Ten situational-awareness read tools over machinery that already exists and two
-bounded write tools added in Phase 5: `notify` (a message into another
-session's queue) and `request_spawn` (an inert draft; it starts nothing).
-
-MCP is transport, not authority (CP §7.1): every tool is a thin caller over the
-same typed daemon operations the browser routes use. No tool implements
-delivery, and none can write to a PTY directly — a notify becomes an ordinary
-queue item subject to head-of-line order, receiver readiness, and (by default)
-human arming.
+Tools delegate to bounded daemon operations. Peer messages use the agent inbox.
+A spawn may start directly or produce an approval draft under Project policy.
+No tool writes to a PTY directly.
 
 Load-bearing properties:
 
 - **Caller identity is injected, never claimed** (CP §7.4). The bearer token is
   minted at spawn, carried in the session env, and recovered from supervisor
   meta across daemon restarts. No tool has a sender parameter.
-- **Scope defaults to the caller's Project and widens only on request.** Every
-  tool takes a `project` argument: omitted means the caller's own Project,
-  `"fleet"` means every Project, and a Project name or id means that one. A
+- **Scope defaults to the caller's Project.** Where supported, `project`
+  chooses a specific Project or `"fleet"` for the full fleet. A
   target outside the requested scope answers "not found", and the refusal names
   the argument that would have found it — a default that cannot be discovered is
   a default an agent reads as a prohibition.
@@ -102,6 +94,8 @@ from .scan_consumers import (
 )
 from .scan_timeline import APPROACH_STATUS, HEARTBEAT_TRIGGERS, WORK_PHASES
 from .session_groups import GroupRefused
+from .session_watch import ENDED_STATES, arm_spawn_watch
+from .spawn_contract import SpawnWatchGroup
 from .transcript_view import (
     conversation_is_readable,
     transcript_message_page,
@@ -667,27 +661,10 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "notify",
         "description": (
-            "Send a message to another agent's inbox. Delivered via a root hook "
-            "while working or batched at a safe idle prompt. FYIs never wake an agent. "
-            "It never answers an approval prompt. Whether it "
-            "arrives armed or as a draft a human must approve is the target's "
-            "own setting, and the result says which. Use it to hand off "
-            "or to flag something the other session needs; do not use it to "
-            "issue instructions you would not want a human to read first. "
-            "You may reply to a session that messaged you: pass its session id "
-            "as the target and the reply continues the same bounded exchange. "
-            "The result reports how many messages that exchange has left, and "
-            "whether anything will actually deliver it - if it says nothing "
-            "will, say so rather than waiting silently for a reply. "
-            "Pass dry_run:true first when it matters whether the message will "
-            "actually reach the target: it runs every check and reports the same "
-            "verdict without staging anything, so an unreachable peer is a choice "
-            "rather than something you discover afterwards. If a message you did "
-            "stage turns out to be unwanted, withdraw it with revoke_message. "
-            "Your own Project is the default. To reach a session in another "
-            'Project, pass project:"fleet" or the Project name, or address the '
-            'target as "Project name/session name". The receiver is told which '
-            "Project you sent from."
+            "Send a peer message. Delivery is automatic via a tool hook or a safe idle batch. "
+            "The target's rules may require approval. Check the returned verdict before waiting "
+            "for a reply. Reply by session id within the exchange budget. For ongoing project "
+            "discussion use agent_channel."
         ),
         "inputSchema": {
             "type": "object",
@@ -724,49 +701,24 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": ["full", "compact", "bare"],
                     "description": (
-                        "How much mux says about you on top of your text. "
-                        '"compact" (the usual default) names you, says whether a '
-                        "human reviewed the message, and gives the reply route. "
-                        '"full" adds the whole standing-grant statement - use it '
-                        "when you are asking the other session to do something it "
-                        'might otherwise take as its operator speaking. "bare" '
-                        "sends your text alone, indistinguishable from a person "
-                        "typing, which suits a clean hand-off and is wrong for an "
-                        "instruction. The target Project sets the minimum: you may "
-                        "always disclose more than it asks and never less, and the "
-                        "result reports what was actually used."
+                        "Compact identifies the sender, review status and reply route. Full adds "
+                        "authority details. Avoid bare for instructions. "
+                        "The target Project sets a minimum."
                     ),
                 },
                 "delivery": {
                     "type": "string",
                     "enum": ["now", "when_idle"],
                     "description": (
-                        "When to deliver. Leave it out: the install default, "
-                        '"now" unless the operator changed it, lets the message '
-                        "land in a turn that is already running, so the target "
-                        "hears you before it finishes rather than after. It does "
-                        "not stop the turn - the CLI buffers your text and takes "
-                        "it at the turn boundary - so what you buy is arriving "
-                        "sooner, not preemption; to stop a turn, use interrupt. "
-                        "Where mid-turn delivery is not available (the target's "
-                        "Project or session switched it off, or a mid-turn budget "
-                        "is spent), a message that left this out waits for the "
-                        "target's prompt instead and the result's "
-                        "delivery_fallback says why. Pass \"when_idle\" only when "
-                        "the message must not reach the target until it has "
-                        "finished what it is doing. Passing \"now\" explicitly "
-                        "refuses rather than falling back. The result's delivery "
-                        "field reports the mode actually used."
+                        "Leave it out for automatic delivery. The usual default (now) allows the "
+                        "next eligible hook. delivery_fallback explains a downgrade to idle. "
+                        "Explicit now refuses a downgrade. Use when_idle to defer."
                     ),
                 },
                 "dry_run": {
                     "type": "boolean",
                     "description": (
-                        "Check without sending. Runs every bound - target, size, "
-                        "budgets, backlog, relay depth, exchange budget, mid-turn "
-                        "gates - and reports whether the message would arrive armed "
-                        "and whether anything would deliver it, staging nothing and "
-                        "spending no budget. Use it before a hand-off that matters."
+                        "Check eligibility and budgets without sending or spending them."
                     ),
                 },
             },
@@ -777,12 +729,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "revoke_message",
         "description": (
-            "Withdraw a message you sent with notify that has not been delivered "
-            "yet. Only the attributed sender can revoke, and only a message still "
-            "waiting in the target's queue: once it has been delivered the text is "
-            "in someone else's terminal and cannot be taken back. Use it when you "
-            "reached the target another way and the queued copy would arrive out of "
-            "context."
+            "Withdraw a pending notification you sent. Delivered text cannot be recalled."
         ),
         "inputSchema": {
             "type": "object",
@@ -831,18 +778,10 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "request_spawn",
         "description": (
-            "Start a new agent session with a prompt you supply, in your Project "
-            "or another registered one. By default this starts nothing: it writes "
-            "an inert draft into the Fleet Queue and a person decides. A Project "
-            "an operator has granted agent spawn creates the session directly "
-            "instead, inside a per-origin budget, and the result carries its live "
-            "session id - check on it with get_session/read_transcript and end it "
-            "with end_session when its work is done. Use it when work should "
-            "continue in a separate session, and only when a human asked for it. "
-            "The session belongs to your Project unless you name another one. It "
-            "starts knowing only your prompt, unless branch_from makes it a branch: a "
-            "new session holding a copy of a conversation, yours ('self') or another "
-            "session's, which is not touched."
+            "Start a worker with a prompt, or copy a conversation with branch_from. "
+            "The Project can require human approval. Check status and watch_error. "
+            "Use watch_group for a batch and ask workers to call report_result. "
+            "Only spawn when the user asks."
         ),
         "inputSchema": {
             "type": "object",
@@ -899,10 +838,7 @@ TOOLS: list[dict[str, Any]] = [
                 "group": {
                     "type": "string",
                     "description": (
-                        "Session group to file the new session under in the sidebar, by "
-                        "name; made if there is none. Omit it unless the work has a name "
-                        "of its own: your workers are grouped under your session's name "
-                        "once you have two."
+                        "Sidebar label only. Two or more workers group automatically."
                     ),
                 },
                 "from_message_id": {
@@ -927,26 +863,28 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "boolean",
                     "default": False,
                     "description": (
-                        "Off by default; leave it out unless you will act on the "
-                        "new session's outcome. True also arms a one-shot settle "
-                        "watch, so exactly one notice enters YOUR prompt queue "
-                        "when the session stops working, ends, or the watch times "
-                        "out - the same notice watch_session would arm. That "
-                        "notice costs you a turn, so do not set it for "
-                        "fire-and-forget work, or when the person who asked "
-                        "for the spawn said not to watch it. "
-                        "On the draft path the watch arms only if a human "
-                        "approves the spawn, and only if your conversation has "
-                        "not rolled over by then. A watch that cannot be armed "
-                        "(limit reached, watches disabled) is reported in the "
-                        "result and never fails the spawn."
+                        "Opt into a single settle notice. Leave out for a batch or when no "
+                        "follow-up is needed. Draft watches start on approval in the same run."
                     ),
+                },
+                "watch_group": {
+                    "description": (
+                        'Repeat {"name":"checks","size":10} on all ten spawns. Implies watch. '
+                        "Use a fresh name per batch in this run. One slot and deadline from "
+                        "the first join, early alerts and one final digest."
+                    ),
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$"},
+                        "size": {"type": "integer", "minimum": 1, "maximum": 32},
+                    },
+                    "required": ["name", "size"],
+                    "additionalProperties": False,
                 },
                 "watch_timeout_minutes": {
                     "type": "integer",
                     "description": (
-                        "Timeout for the watch armed by watch:true (default 30). "
-                        "Set it to roughly how long you expect the work to take."
+                        "Minutes (default 30). Later joins keep the first deadline."
                     ),
                 },
                 "pane": {
@@ -978,15 +916,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "request_resume",
         "description": (
-            "Reopen a past conversation now and give it a prompt: the same "
-            "conversation carries on, with everything it knew, in a new pane. Find "
-            "one with search_history or list_sessions. If it is already open, nothing "
-            "is started and your prompt is left in its queue, as notify would. "
-            "Whether it opens at once or waits for a person's approval follows the "
-            "conversation's Project, exactly like request_spawn. To copy a "
-            "conversation and leave it alone use request_spawn with branch_from; to "
-            "reopen one later, or pick up your own, use request_schedule. Refused "
-            "when the CLI has deleted the conversation or its directory is gone."
+            "Reopen a past conversation and send your prompt, subject to Project approval. "
+            "Already open sessions receive a peer message. Find conversations with search_history. "
+            "Use request_spawn with branch_from for a copy or request_schedule for later."
         ),
         "inputSchema": {
             "type": "object",
@@ -1022,8 +954,7 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "boolean",
                     "default": False,
                     "description": (
-                        "Off by default. True arms the same one-shot settle watch "
-                        "request_spawn's does"
+                        "Opt into one notice when the session settles, ends or times out."
                     ),
                 },
                 "watch_timeout_minutes": {
@@ -1527,9 +1458,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "message_status",
         "description": (
-            "Read the current delivery outcome of one message you sent with "
-            "notify. Once delivered, arrival says whether the target's CLI received it "
-            "intact. Only the attributed sender can read it."
+            "Check the delivery record for a message you sent. Delivery alone cannot confirm "
+            "the worker acted on it. Use watch_sessions for progress."
         ),
         "inputSchema": {
             "type": "object",
@@ -2068,15 +1998,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "interrupt",
         "description": (
-            "Stop another agent session's current turn. The session keeps living "
-            "- its conversation and terminal survive - and the work the turn was "
-            "doing is discarded. Use it when a sibling is wedged in a loop. It is "
-            "refused unless the target is safe to interrupt right now (never lands "
-            "in an approval prompt or a menu). By default this is not granted: the "
-            "call writes an inert request a human approves, and the result says "
-            "so. Cannot target your own session. "
-            'Your own Project is the default; pass project:"fleet" or a Project '
-            "name to reach another."
+            "Cancel another agent's current turn, keeping its session open. Work may be lost. "
+            "Subject to safety checks and Project rules. Use notify for corrections."
         ),
         "inputSchema": {
             "type": "object",
@@ -2105,18 +2028,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "end_session",
         "description": (
-            "End an agent session: it goes away. Allowed against yourself, which "
-            "is the ordinary case for a finished worker - you end before your "
-            "final turn is lost, and your record stays readable through "
-            "list_sessions(include_ended), get_session, and history. The "
-            "harness's own exit keys are typed only when the target sits at an "
-            "empty prompt; one awaiting an approval, mid-turn, or holding a "
-            "draft is stopped hard without a keystroke, and the end is recorded "
-            "as agent-initiated. By default "
-            "this is not granted: the call writes an inert request a human "
-            "approves. The session that hosts the daemon and non-agent panes are "
-            'never valid targets. Pass project:"fleet" or a Project name to reach '
-            "another Project."
+            "Close an agent session, including your own, subject to Project approval. "
+            "Can stop active work and discard drafts. History remains readable. The daemon host "
+            "and non-agent panes are excluded. Use report_result to signal completion."
         ),
         "inputSchema": {
             "type": "object",
@@ -2283,7 +2197,9 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "read_inbox",
-        "description": "Read all peer messages in a hook receipt issued to this conversation.",
+        "description": (
+            "Read the full batch only when a delivery supplies a receipt. No polling."
+        ),
         "inputSchema": {"type": "object", "required": ["receipt"],
                         "properties": {"receipt": {"type": "string"}},
                         "additionalProperties": False},
@@ -2291,9 +2207,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "watch_sessions",
         "description": (
-            "Watch up to 32 workers using one slot. Return immediately. Get one digest "
-            "at all (default), any, or a numeric threshold, plus early alerts for blockers "
-            "and failures. Unresolved work times out. Ask workers to report_result."
+            "Watch 1-32 existing workers in one call and return immediately. One inbox digest "
+            "at all (default), any, a count or timeout. Early alerts flag blockers and failures. "
+            "Ask workers to report_result. Idle alone does not establish success."
         ),
         "inputSchema": {"type": "object", "required": ["targets"], "properties": {
             "targets": {"type": "array", "items": {"type": "string"},
@@ -2305,7 +2221,10 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "report_result",
-        "description": "Report your own status to active watches. No message body or recipient.",
+        "description": (
+            "Report your own outcome to active watchers. Use blocked while waiting, then "
+            "completed or failed. No separate completion message needed. matched counts watches."
+        ),
         "inputSchema": {"type": "object", "required": ["status"], "properties": {
             "status": {"type": "string", "enum": ["completed", "failed", "blocked"]},
         }, "additionalProperties": False},
@@ -2313,10 +2232,9 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "agent_channel",
         "description": (
-            "Join, leave, read or post in a named project channel. Each session joins itself. "
-            "Read advances your cursor. Mentions takes member session IDs. Default mentions "
-            "wakes on direct mentions, all adds quiet updates, quiet is read on demand. "
-            "Posts are visible to participating sessions. Use reply_to for threads."
+            "Coordinate ongoing work in a Project channel. Each session joins itself. "
+            "Mentions wake mentioned members by session id. Mode all adds quiet updates, "
+            "quiet is read on demand. Reading advances your cursor. Use reply_to for threads."
         ),
         "inputSchema": {"type": "object", "required": ["action", "channel"], "properties": {
             "action": {"type": "string", "enum": ["join", "leave", "post", "read"]},
@@ -2328,77 +2246,10 @@ TOOLS: list[dict[str, Any]] = [
         }, "additionalProperties": False},
     },
     {
-        "name": "watch_session",
-        "description": (
-            "Be told when another session stops working, instead of polling for "
-            "it. Arms a one-shot watch and returns immediately, having delivered "
-            "nothing. Exactly one message then enters YOUR agent inbox, "
-            "whichever of these happens first: the session leaves working for a "
-            "settled state and holds it (idle or awaiting - the notice says "
-            "which, because 'awaiting' means blocked on a person and not "
-            "finished), the session ends, or your timeout elapses. The timeout "
-            "notice is not an error, it is the guarantee: a session that hangs "
-            "can never leave you waiting with no message at all. A settle is "
-            "measured as a working -> settled edge that holds, so a session that "
-            "is already idle when you ask will be answered by the timeout, and a "
-            "session idling with its own subagents still running is not counted "
-            "as settled. Explicit report_result also resolves a watch. The notice "
-            "can join a running turn via a root hook. It is "
-            "staged armed rather than as an inert draft - but armed is not "
-            "delivered, and your own auto-delivery grant and the ordinary queue "
-            "gates still decide whether it reaches you without a person. "
-            "Bounded: a few watches per session, one per target, and "
-            "they die with your session or a daemon restart. "
-            'Your own Project is the default; pass project:"fleet" or a Project '
-            "name to watch a session in another."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "target": {
-                    "type": "string",
-                    "description": (
-                        "Session id or exact name to watch; cannot be your own "
-                        "session"
-                    ),
-                },
-                "timeout_minutes": {
-                    "type": "integer",
-                    "description": (
-                        "How long to wait before the failsafe notice fires "
-                        "anyway (default 30). Set it to roughly how long you "
-                        "expect the work to take, not to the longest you could "
-                        "tolerate: an early timeout notice tells you the state, "
-                        "and you can watch again."
-                    ),
-                },
-                "project": _PROJECT_ARG,
-            },
-            "required": ["target"],
-            "additionalProperties": False,
-        },
-    },
-    {
         "name": "await_session",
         "description": (
-            "Wait, inside this call, until another session settles or ends - "
-            "the synchronous sibling of watch_session, for when you are "
-            "blocked on the answer and a queued notice is a detour. The call "
-            "returns when the session leaves working for a settled state and "
-            "holds it (the result says idle or awaiting - awaiting means "
-            "blocked on a person, not finished), when it ends, or when the "
-            "bounded timeout elapses - and the timeout is a normal result "
-            "carrying the current state, not an error: call again to keep "
-            "waiting. Each call is kept short deliberately, so it fits inside "
-            "your own tool-call timeout; a session that is already settled "
-            "and has held it answers immediately. A settle is measured as a "
-            "working -> settled edge that holds, and a session idling with "
-            "its own subagents still running is not counted as settled. "
-            "Nothing is staged, armed, or delivered - the answer is this "
-            "call's return value. For waits measured in many minutes, or to "
-            "wait on several sessions at once, arm watch_session instead. "
-            'Your own Project is the default; pass project:"fleet" or a '
-            "Project name to wait on a session in another."
+            "Block briefly for one worker to settle or end. Timeout returns its current state. "
+            "Awaiting needs input. Use watch_sessions for longer waits or several workers."
         ),
         "inputSchema": {
             "type": "object",
@@ -2711,9 +2562,7 @@ _READ_ONLY_TOOL_NAMES = frozenset(READ_TOOL_NAMES) | frozenset(CONFIGURATOR_READ
 for _tool in (*TOOLS, *CONFIGURATOR_TOOLS):
     # The read/write split is the single source for both the Claude permission
     # allowlist and these annotations, so a tool cannot be auto-allowed while
-    # advertising itself as a write. `watch_session` is the one entry whose
-    # placement needed an argument rather than being obvious; it is recorded in
-    # `mcp_contract.py` beside the name.
+    # advertising itself as a write. See mcp_contract.py for the watch policy.
     _read_only = str(_tool["name"]) in _READ_ONLY_TOOL_NAMES
     _tool["annotations"] = {
         "readOnlyHint": _read_only,
@@ -2853,7 +2702,7 @@ class McpService:
         # answers, and says the liveness block is unavailable rather than
         # reporting a stopped scanner as a quiet one.
         self.scan_timeline_service = scan_timeline_service
-        # Session-settle watches. Absent it, `watch_session` answers unavailable
+        # Session-settle watches. Absent it, `watch_sessions` answers unavailable
         # rather than arming nothing and reporting success - a watch that was
         # never armed is the exact silence the tool exists to remove.
         self.session_watch = session_watch
@@ -5751,8 +5600,18 @@ class McpService:
         mode = str(args.get("mode") or "")
         if mode not in {"", "before", "after"}:
             raise ValueError('mode must be "before" or "after" when given')
-        watch = tool_flag(args, "watch")
+        batch = SpawnWatchGroup.parse(args["watch_group"]) if "watch_group" in args else None
+        watch = tool_flag(args, "watch", default=batch is not None)
         watch_timeout = args.get("watch_timeout_minutes")
+        if batch:
+            if not watch:
+                raise ValueError("watch_group cannot be combined with watch=false")
+            if watch_timeout is not None and (
+                not str(watch_timeout).isascii() or not str(watch_timeout).isdigit()
+                or int(watch_timeout) < 1
+            ):
+                raise ValueError("watch_timeout_minutes must be a positive integer")
+        requester_run = getattr(caller.record, "agent_run_id", "")
         if self.session_control is not None:
             result = await self.session_control.spawn(
                 caller,
@@ -5766,6 +5625,7 @@ class McpService:
                 pane=pane,
                 watch=watch,
                 watch_timeout_minutes=watch_timeout,
+                watch_group=batch,
                 branch_from=branch_from,
                 from_message_id=str(args.get("from_message_id") or "").strip(),
                 mode=mode,
@@ -5785,9 +5645,13 @@ class McpService:
                 pane=pane,
                 watch=watch,
                 watch_timeout_minutes=watch_timeout,
+                watch_group=batch,
                 group=str(args.get("group") or ""),
             )
-        return await self._watched(caller, dict(result), watch, watch_timeout)
+        if watch and (requester_run != getattr(caller.record, "agent_run_id", "")
+                      or getattr(caller.record, "state", "") in ENDED_STATES):
+            return {**result, "watch_error": "the requesting conversation ended or changed"}
+        return await self._watched(caller, dict(result), watch, watch_timeout, batch)
 
     async def set_session_group(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         """`mux.set_session_group`: file the caller, or a session it started, in a group."""
@@ -5829,17 +5693,14 @@ class McpService:
         return await self._watched(caller, dict(result), watch, watch_timeout)
 
     async def _watched(
-        self, caller: Any, result: dict[str, Any], watch: bool, watch_timeout: Any
+        self, caller: Any, result: dict[str, Any], watch: bool, watch_timeout: Any,
+        batch: SpawnWatchGroup | None = None,
     ) -> dict[str, Any]:
-        """``result`` with the settle watch the caller asked for.
-
-        Armed exactly as watch_session would, and never at the session's expense: one
-        that opened is reported as open even when the watch cannot be armed.
-        """
+        """Keep the successful spawn result even if the watch fails."""
         if watch and result.get("status") in {"spawned", "already_open"}:
             result.update(
                 await self._arm_spawn_watch(
-                    caller, str(result.get("session_id") or ""), watch_timeout
+                    caller, str(result.get("session_id") or ""), watch_timeout, batch
                 )
             )
         elif watch and result.get("status") == "drafted":
@@ -5847,18 +5708,13 @@ class McpService:
         return result
 
     async def _arm_spawn_watch(
-        self, caller: Any, target: str, timeout_minutes: Any
+        self, caller: Any, target: str, timeout_minutes: Any, batch: SpawnWatchGroup | None,
     ) -> dict[str, Any]:
         if self.session_watch is None:
             return {"watch_error": "session watches are not available on this daemon"}
         try:
-            watch = await self.session_watch.watch(
-                caller,
-                target=target,
-                timeout_minutes=timeout_minutes,
-                # The new session may live in another Project; the id is exact,
-                # so widen the scope rather than re-deriving the Project name.
-                project="fleet",
+            watch = await arm_spawn_watch(
+                self.session_watch, caller, target, timeout_minutes, batch
             )
         except QueueError as exc:
             return {"watch_error": f"{exc.code}: {exc}"}
@@ -6379,6 +6235,7 @@ class McpService:
             "find_references": self.find_references,
             "code_context": self.code_context,
             "test_gap": self.test_gap,
+            # Compatibility for clients that cached the former single-target schema.
             "watch_session": self.watch_session,
             "watch_sessions": self.watch_sessions,
             "read_inbox": self.read_inbox,
@@ -6459,52 +6316,25 @@ class McpService:
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "mux", "version": "0.4.5"},
-                        "instructions": (
-                            "Visibility into your swe-mux fleet: sibling sessions, "
-                            "their live status and run briefs, pageable transcripts, "
-                            "archived conversation search, Project notes, message and "
-                            "spawn-request status, and exact Agent Context source reads. "
-                            "Results default to your own Project, and every tool takes a "
-                            '`project` argument that widens that: "fleet" for every '
-                            "Project, or a Project name or id for one other. Sessions in "
-                            "other Projects are reachable — you just have to ask for them. "
-                            "An empty result means nothing relevant exists in the scope you "
-                            "asked for. The write tools are bounded and each answers "
-                            "with what it actually did: `notify` puts a message into "
-                            "another session's inbox (through a root hook or one "
-                            "batched wake at a safe prompt). Use `watch_sessions` for "
-                            "groups, `report_result` for worker status and `agent_channel` "
-                            "for opt-in project streams. Pass `dry_run` to notify to see "
-                            "whether anything would deliver it, and "
-                            "`revoke_message` to withdraw one that has not been "
-                            "delivered. "
-                            "`request_spawn` starts a session now, or drafts one for a "
-                            "person where the Project asks for that, and with "
-                            "`branch_from` starts it as a copy of your conversation or "
-                            "another one; `request_resume` reopens a past conversation "
-                            "now; and "
-                            "`request_schedule` makes work happen later - a new "
-                            "session, or this conversation picked up again - armed "
-                            "directly or filed for a person's approval by the "
-                            "Project's rules (`list_schedules` shows them, "
-                            "`update_schedule` changes one, `run_schedule` runs one "
-                            "once now without touching its timing, and "
-                            "`cancel_schedule` stops one, whichever agent wrote it)."
-                            + (
-                                " This session was launched as the swe-mux "
-                                "configurator, so it also holds the "
-                                "`configurator_*` tools: a generated inventory of "
-                                "this install's settings, harnesses, and "
-                                "automations, the shipped configuration guides, "
-                                "the health report, and one validated write that "
-                                "changes install-wide settings."
-                                if bool(
-                                    getattr(
-                                        getattr(caller, "record", None), "configurator", False
-                                    )
-                                )
-                                else ""
-                            )
+                    "instructions": (
+                        "Inspect and coordinate swe-mux sessions. Scope defaults to your Project. "
+                        "Where supported, pass project with a name, id or 'fleet' for all. "
+                        "Use notify for direct messages. Omit delivery for automatic tool hooks "
+                        "or a safe idle batch. Priority fyi never wakes a peer. Use read_inbox "
+                        "only with a receipt, interrupt only to cancel work, agent_channel for "
+                        "ongoing Project discussions. Use watch_sessions once for one or many "
+                        "workers, await_session only for short blocking waits. When spawning, "
+                        "use watch=true for one or repeat the same watch_group on each spawn "
+                        "for one digest. Ask watched workers to call report_result when blocked, "
+                        "failed or completed. Avoid polling. Verify outcomes before relying on "
+                        "them. Idle alone cannot establish success. Project rules may require "
+                        "approval for writes."
+                        + (
+                            " This session also has configurator_* tools for install settings, "
+                            "guides and diagnostics."
+                            if bool(getattr(getattr(caller, "record", None), "configurator", False))
+                            else ""
+                        )
                     ),
                 }
             )

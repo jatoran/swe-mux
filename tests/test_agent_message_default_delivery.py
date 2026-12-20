@@ -90,7 +90,7 @@ async def test_the_full_envelope_names_a_defaulted_mid_turn_arrival_too(
     )
     message = await harness.store.message(result["message_id"])
     assert message is not None
-    assert "delivery: may be written into a turn that is already running" in message["body"]
+    assert "delivery: eligible for the next tool hook or a safe idle batch" in message["body"]
     assert "how messages are delivered here by default" in message["body"]
 
 

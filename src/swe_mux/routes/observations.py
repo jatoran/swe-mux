@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -26,6 +27,8 @@ from ..project_files import (
 )
 from ..prompt_queue import QueueError
 from ..session_continuation import BRANCH, RESUME
+from ..session_watch import ENDED_STATES, arm_spawn_watch
+from ..spawn_contract import SpawnWatchGroup
 from ..ui_messages import error_text, ui_message
 from . import sessions, terminal
 from .support import _human_sender_kind, _observations_project, _registered_identity
@@ -414,14 +417,16 @@ async def _arm_requested_watch(
         return {"armed": False, "reason": ui_message("observations.15b44c5dd9")}
     asked_run = str(spawn_request.get("from_run_id") or "")
     live_run = str(getattr(requester.record, "agent_run_id", "") or "")
-    if asked_run and live_run and asked_run != live_run:
+    if (not asked_run or asked_run != live_run
+            or getattr(requester.record, "state", "") in ENDED_STATES):
         return {"armed": False, "reason": ui_message("observations.f8ed8765c3")}
     try:
-        view = await watch_service.watch(
-            requester,
-            target=str(session.record.id),
-            timeout_minutes=str(spawn_request.get("watch_timeout_minutes") or "") or None,
-            project="fleet",
+        group = None
+        if "watch_group" in spawn_request:
+            group = SpawnWatchGroup.parse(json.loads(spawn_request["watch_group"]))
+        view = await arm_spawn_watch(
+            watch_service, requester, str(session.record.id),
+            str(spawn_request.get("watch_timeout_minutes") or "") or None, group,
         )
     except QueueError as exc:
         return {"armed": False, "reason": f"{exc.code}: {exc}"}

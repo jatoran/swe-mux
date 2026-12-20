@@ -66,11 +66,7 @@ async def test_a_granted_interject_is_carried_on_the_item_and_named_in_the_envel
     assert message is not None
     # A property of the item, checked in send_next - never a second delivery path.
     assert message["constraints"]["delivery"] == "now"
-    # The receiver cannot tell a mid-turn arrival from an ordinary one out of the
-    # text: the CLI buffers the paste and hands it over at the turn boundary. Named
-    # at the `compact` default as well as at `full`, since the default is what
-    # nearly every message actually gets. A sender that *asked* for it made a
-    # claim about urgency, and the envelope says so - and says what it is not.
+    # Compact and full envelopes must distinguish sender preference from authority.
     assert "the sender asked for it to land mid-turn" in message["body"]
     assert "urgency, not about authority" in message["body"]
     assert result["delivery"] == "now"

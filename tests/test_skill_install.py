@@ -41,6 +41,9 @@ def test_the_shipped_skill_names_itself_after_its_directory() -> None:
     # frontmatter; losing either changes behaviour elsewhere.
     assert MANAGED_MARKER in skill_text()
     assert "MUX_SESSION_ID" in meta["description"]
+    for term in ("watch_sessions", "watch_group", "report_result", "agent_channel", "read_inbox"):
+        assert term in skill_text()
+    assert "`watch_session`" not in skill_text()
 
 
 def test_the_shipped_skill_teaches_no_commands() -> None:

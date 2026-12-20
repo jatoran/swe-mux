@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
+import re
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +26,30 @@ log = logging.getLogger(__name__)
 # A spawn may direct a session at a subdirectory of its project (a task that runs
 # in ./frontend), never outside it, and may carry a bounded environment.
 MAX_SPAWN_ENV = 64
+
+
+@dataclass(frozen=True, slots=True)
+class SpawnWatchGroup:
+    """One named batch in the requesting run, with its final size known up front."""
+
+    name: str
+    size: int
+
+    @classmethod
+    def parse(cls, value: Any) -> SpawnWatchGroup:
+        if not isinstance(value, dict) or set(value) != {"name", "size"}:
+            raise ValueError("watch_group requires exactly name and size")
+        name, size = value["name"], value["size"]
+        if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", name):
+            raise ValueError("watch_group.name must use 1-64 letters, digits, dots, _ or -")
+        if type(size) is not int or not 1 <= size <= 32:
+            raise ValueError("watch_group.size must be an integer from 1 to 32")
+        return cls(name, size)
+
+    def encode(self) -> str:
+        """Observation request fields are strings, including on disk."""
+        return json.dumps({"name": self.name, "size": self.size})
+
 
 # Environment markers a live Claude Code process stamps on its children to
 # identify them as nested/child sessions. When swe-mux itself is (re)launched

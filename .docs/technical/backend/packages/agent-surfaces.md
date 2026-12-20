@@ -19,11 +19,12 @@ Reads:
 - The four cross-session memory reads (`provenance`, `verified_status`, `prior_resolutions`, `dead_ends`), DAG-gated per `MEMORY_TOOL_AUTOMATION`, run-attributed, answering `unsupported`/`disabled` rather than a fake empty.
 - The scan-timeline reads: `scan_timeline`, session-scoped and gated on the *target* session's Project opting into `scan_reads`, serving digest, records, or full details over the `scan_consumers` projection with an exclusive `since_t1` cursor and the liveness block on every result; and `scan_search` over distilled records, gated on `semantic_history_search`.
   No scan or backfill trigger is reachable from MCP, because a read costs nothing while a scan spends the human's gated budget.
-- `watch_session`, the one read that matures into a message: it reads a sibling's state and stages a single deterministic notice into the *caller's own* queue when that sibling settles, ends, or the caller's timeout elapses.
-  Declared a read because it addresses nobody and actuates nothing; the bounds and the fire rules live in `session_watch.py`.
+- `watch_sessions` observes one or more workers and stages fixed notices only in the caller's inbox.
+  The legacy `watch_session` handler remains callable by cached clients.
+  `await_session` returns in-band and `read_inbox` resolves a receipt for this run.
 - `worktree_context`, the read-only projection of the targetless land resolver.
 
-Writes, all thin callers into services that hold the authority: `notify`, `revoke_message`, `request_spawn`, `request_resume`, `run_action`, `interrupt`, `end_session`, `use_worktree`, and the two land-queue callers.
+Writes, all thin callers into services that hold the authority: `notify`, `report_result`, `agent_channel`, `revoke_message`, `request_spawn`, `request_resume`, `run_action`, `interrupt`, `end_session`, `use_worktree`, and the two land-queue callers.
 `use_worktree` calls `agent_worktree_context.py`, which validates and records one run-bound linked worktree for a Codex-style session whose host cwd remains on trunk.
 `request_land` and `request_verify` accept no checkout argument and share one resolver: live linked-worktree cwd first, validated selection only from primary cwd second.
 Two tools rather than one flagged tool, so the call that moves a trunk is never the default spelling of the call that moves nothing.
@@ -136,22 +137,22 @@ doctor report cannot disagree about what a harness holds.
 
 ### `session_watch.py`
 
-`SessionWatchService`: one-shot settle watches, the read that matures into one bounded
-message - and, since 2026-08-30, the synchronous waits (`await_settle`) behind
-`await_session`, which share the sweep and the fire rules with a different sink: an
-`asyncio` future fulfilled in-band instead of a queue notice, so no arming, delivery, or
-grant machinery is involved. Awaits are bounded (`AWAIT_*` constants: 50 s default under
-every measured harness tool timeout, 600 s ceiling, 4 per caller), a timeout is a
-re-callable result carrying the state, a target already settled *and held* answers
-immediately from `record.state_since`, and `stop()` resolves every open future rather than
-abandoning it (an abandoned future raises from a finalizer at some later test's expense
-under `filterwarnings = error`).
+`SessionWatchService` owns one-shot settle watches, group digests and synchronous waits.
+`arm_spawn_watch` is shared by direct spawns and approvals.
+`SpawnWatchGroup` in `spawn_contract.py` validates the name and expected size.
+The first join sets a shared deadline, with one slot per group and one alert per worker at most.
+`await_settle` shares the sweep and resolves a future in-band (50 seconds by default, 600 maximum, four open calls per caller).
+A held settle answers immediately from `record.state_since`.
+`stop()` resolves every open future.
 The service is also the watch half of the reply-window evidence: `origin_windows` reports
 open watches per watcher, each bounded by its own deadline plus `WINDOW_GRACE_SECONDS`, for
 `auto_delivery.py`'s lapse hold-off.
 
 - Arming bounds: the install switch, Project scope through `project_scope.py`, agent-only target and watcher, no self-watch, one watch per target, the per-watcher ceiling, and the timeout ceiling (a `0` timeout is refused rather than defaulted).
-- The fire rules: `ended` unconditionally, `settled` only on an observed `working` -> `idle`/`awaiting` edge that holds `SETTLE_HOLD_SECONDS`, and the timeout checked last so a settle maturing on the same sweep reports the case that happened.
+- Explicit results and ended workers resolve immediately on the sweep.
+  Inferred idle requires a working edge and `SETTLE_HOLD_SECONDS`.
+  Awaiting input warns a group and remains outstanding.
+  The legacy single settle watch can close on held awaiting input.
 - The two suppressions that keep "settled" honest: `starting` is not working, and an `idle` target holding `RUNNING_ACTIVITY_KINDS` or `idle_reason: waiting_on_background` has not finished.
 - Lifetime: in-memory, dropped when the watcher session ends or its conversation rolls over, and flushed as notices on `stop()` so a daemon restart is never a silent un-arming.
 - The fixed notice template, and the counters `GET /api/diagnostics/background` reports.

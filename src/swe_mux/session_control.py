@@ -35,7 +35,7 @@ from .project_scope import (
 from .prompt_queue import QueueError
 from .session_continuation import BRANCH, RESUME, Asker, Opened
 from .session_groups import GroupRefused, clean_name
-from .spawn_contract import field_refusal, requested_spawn_model
+from .spawn_contract import SpawnWatchGroup, field_refusal, requested_spawn_model
 
 log = logging.getLogger(__name__)
 
@@ -218,6 +218,7 @@ class SessionControlService:
         pane: str = "",
         watch: bool = False,
         watch_timeout_minutes: Any = None,
+        watch_group: SpawnWatchGroup | None = None,
         branch_from: str = "",
         from_message_id: str = "",
         mode: str = "",
@@ -260,6 +261,7 @@ class SessionControlService:
                 caller, BRANCH, found, prompt=text, name=name, reason=reason, pane=pane,
                 watch=watch, watch_timeout_minutes=watch_timeout_minutes,
                 from_message_id=from_message_id, mode=mode, group=group,
+                watch_group=watch_group,
             )
             return self._remember(correlation, result)
         scope = resolve_project_scope(project, caller.record, self.projects)
@@ -284,6 +286,7 @@ class SessionControlService:
                 caller, prompt=text, backend=backend, name=name, reason=reason,
                 project=project, model=model, pane=pane, watch=watch,
                 watch_timeout_minutes=watch_timeout_minutes, group=group,
+                watch_group=watch_group,
             )
         else:
             result = await self._spawn_now(
@@ -424,6 +427,7 @@ class SessionControlService:
         pane: str,
         watch: bool,
         watch_timeout_minutes: Any,
+        watch_group: SpawnWatchGroup | None = None,
         from_message_id: str = "",
         mode: str = "",
         group: str = "",
@@ -439,6 +443,7 @@ class SessionControlService:
                 caller, prompt=prompt, backend=backend, name=label, reason=reason,
                 project=str(found.project.id), pane=pane, watch=watch,
                 watch_timeout_minutes=watch_timeout_minutes, group=group,
+                watch_group=watch_group,
                 source={
                     "action": kind,
                     "source_run_id": found.run_id,
@@ -680,10 +685,9 @@ class SessionControlService:
             **({"group": filed} if filed else {}),
             **({"model_requested": resolved_model} if resolved_model else {}),
             "note": (
-                "A live session was created and seeded with your prompt, and its "
-                "pane was still up a moment later. Watch it with get_session / "
-                "read_transcript, and end it with end_session when its work is "
-                "done."
+                "A live session was created and seeded with your prompt. If you need "
+                "an update and have no watch yet, use watch_sessions. Check its work "
+                "with read_transcript."
                 + (
                     " The model it is actually running is not confirmed until its "
                     "first turn produces usage: read model_status back from "

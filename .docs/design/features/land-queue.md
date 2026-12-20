@@ -528,9 +528,9 @@ It is recorded rather than inferred, because arming must never be the sender's c
 The handback's `land_events` row carries `armed` and, when it is false, the `arming_reason` - a draft nobody delivered otherwise reads, from the trail alone, exactly like an answer that arrived.
 
 **The same authority is available to any bounded reply a session solicited**, and is not land-specific.
-`watch_session` (`mux-mcp.md`) is the other one in the tree and is now wired in on exactly this authority: a watch is likewise an explicit request whose single bounded notice goes back to the session that armed it, and until it was wired it landed as the same inert draft for the same reason.
-It is one call site passing `armed=True` and `solicited_by=<watch id>`, under its own equivalents of the five bounds above.
-Four of them it satisfies by construction rather than by checking: the watcher is the target because `watch_session` has no recipient argument, the body is a fixed `session_watch` template, an operator has no way to arm a watch at all so there is no non-agent case, and one watch matures into exactly one notice - the service pops it from its register before staging - so the cap is 1 structurally and there is nothing to claim atomically.
+`watch_sessions` uses that authority to send a fixed digest and bounded early alerts only to the run that requested the watch.
+The service sets `solicited_by` to the watch ID, tracks alerted members and removes the watch before staging the final digest.
+See [Agent inbox](agent-inbox.md) for thresholds and lifecycle.
 What it re-checks at write time is the run binding and the feature's own switch: `session_watch_enabled`, which is install-wide and has no per-Project half, read when the notice is written rather than trusted from arming, for the same reason the Project's `land_queue` opt-in is.
 The notice's resolution carries `armed` and, when it is false, the `arming_reason`, and the service counts `armed_notices` beside `resolved` - the two diverging is what a queue full of undelivered notices looks like from the outside.
 

@@ -19,6 +19,7 @@ from swe_mux.conversation_target import resolve_conversation_target
 from swe_mux.prompt_queue import QueueError
 from swe_mux.session_continuation import SessionContinuations
 from swe_mux.session_control import SessionControlService
+from swe_mux.spawn_contract import SpawnWatchGroup
 
 from .support.claude_transcript import read_records, write_source
 from .test_branch import FakeAutomationStore, FakeBus
@@ -387,9 +388,13 @@ async def test_a_conversation_the_cli_deleted_is_refused(world: World) -> None:
 async def test_a_project_that_wants_to_be_asked_gets_a_draft(tmp_path: Path) -> None:
     world = World(tmp_path, grant="draft")
 
-    result = await world.control.spawn(world.caller, prompt="Try B.", branch_from="self")
+    group = SpawnWatchGroup("audit", 3)
+    result = await world.control.spawn(
+        world.caller, prompt="Try B.", branch_from="self", watch=True, watch_group=group,
+    )
 
     assert result["status"] == "drafted" and not world.spawned
+    assert world.drafts[0]["watch_group"] == group
     source = world.drafts[0]["source"]
     assert source["action"] == "branch" and source["source_run_id"] == "run-caller"
     # Fixed now: the conversation moves on while the request waits.

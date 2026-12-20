@@ -1,18 +1,14 @@
 ---
 name: swe-mux
-description: "Observe and coordinate with the swe-mux agent fleet this session runs inside: sibling sessions, live status, transcripts, history search, Project notes, bounded messages, settle waits, scheduled runs, and branching or resuming a conversation. Use only when the user names swe-mux or mux, asks about sibling sessions, the fleet, or another agent's work, asks to branch this session or reopen a past one, or asks for agent work to run later or on a schedule. Do not use merely because a task could benefit from delegation or a background terminal. Requires MUX_SESSION_ID."
+description: "Observe and coordinate with the swe-mux agent fleet this session runs inside: sibling sessions, live status, transcripts, history search, Project notes, peer messages, group watches, project channels, scheduled runs, and branching or resuming a conversation. Use only when the user names swe-mux or mux, asks about sibling sessions, the fleet, or another agent's work, asks to branch this session or reopen a past one, or asks for agent work to run later or on a schedule. Do not use merely because a task could benefit from delegation or a background terminal. Requires MUX_SESSION_ID."
 metadata:
   managed-by: swe-mux
 ---
 
 # swe-mux
 
-swe-mux runs coding agents in real terminals and gives every session a bounded view of its
-fleet: sibling sessions and their live status, transcripts, indexed history search, Project
-notes, message queues a human can supervise, and bounded acts - messaging a sibling, waiting
-for one to settle, requesting a spawn or a land, branching or resuming a conversation, and
-scheduling a run for later (a new session, or this conversation picked up again) under the
-target Project's own rules.
+Use swe-mux to inspect sibling sessions, exchange peer messages and coordinate work under
+each Project's rules. The daemon handles delivery and records what happened.
 
 Before acting on anything here, verify this agent is inside a swe-mux pane:
 
@@ -42,11 +38,21 @@ older daemon; treat it as `mcp,cli`.
   predicting them; treat an empty result as "nothing relevant exists in that scope", not as
   an error.
 
-Two states that mislead: `idle` alone does not mean a session finished (a session awaiting
-input and one idle behind background work render identically), and a message you stage is
-delivered later under the receiving session's own rules, not when your call returns. To be
-told when a sibling stops working, arm a watch; to block briefly on it, use the await tool -
-its timeout is a normal, re-callable result, not an error.
+## Coordinating work
+
+- Send a direct message with `notify`. Omit `delivery` for automatic delivery at an
+  eligible tool hook or in a safe idle batch. Check the verdict for approval or fallback.
+  Use `fyi` for quiet updates and `urgent` for blockers. Reserve `interrupt` for cancellation.
+- Read inline messages directly. Use `read_inbox` only when given a receipt.
+  For ongoing discussion, each participant joins the same Project's `agent_channel`.
+- Call `watch_sessions` once for 1 to 32 existing workers. Expect one final digest and
+  early alerts for problems. Use `await_session` only for a brief blocking wait. Avoid polling.
+- For a batch of ten, include `"watch_group":{"name":"checks","size":10}` on each
+  `request_spawn`. Use a fresh name for each batch. Check for `watch_error` and
+  `watch_pending`. Use `watch:true` for a single worker. Skip both for work you won't follow.
+- Ask watched workers to call `report_result` with `blocked`, `failed` or `completed`.
+  A blocked worker can report again when done. Skip duplicate completion messages.
+  Verify the work before relying on it. Idle alone does not prove success.
 
 ## Continuing a conversation
 
@@ -61,7 +67,7 @@ Three different things, and picking the wrong one is the usual mistake:
 - **Pick up later** (`request_schedule` with action `resume`): the same conversation, at a
   time. This is how to reopen your own, since you cannot resume a conversation you are in.
 
-## Keeping your workers together
+## Grouping workers in the sidebar
 
 Once you have started two sessions that are still running, they are listed under your name in
 the human's sidebar, where one press folds them away. You do not need to ask for that. Name a

@@ -2010,6 +2010,7 @@ _REQUEST_STRING_FIELDS = (
     "group",
     "watch",
     "watch_timeout_minutes",
+    "watch_group",
     # A spawn request that continues a conversation (`action` is "branch" or "resume"):
     # which one, what a person would call it, and where a branch of it is cut.
     "source_run_id",

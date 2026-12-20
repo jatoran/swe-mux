@@ -73,18 +73,12 @@ its own is the default and nothing widens implicitly.
   draft, and the requesting session idled unaware until a human pressed send. Its five bounds
   are stated there and are the pattern any later one must match - only the requester, only a
   fixed daemon-authored template, only the run that asked, capped per request, and off with the
-  authority that accepted the request. The second user is the **settle-watch notice**
-  (`mux-mcp.md`): `watch_session` arms a read-only watch on a sibling and one fixed template
-  goes back to the session that armed it, named in `solicited_by` by the watch id. It matches
-  the pattern with four of the five bounds holding by construction - the tool has no recipient
-  argument, the body is a daemon template, an operator cannot arm a watch, and one watch
-  matures into exactly one notice - leaving the run binding and the feature's own
-  `session_watch_enabled` switch to be re-read when the notice is written. Nothing in the floor
-  knows what a land request or a watch is: it reads `solicited_by`, which is why the second
-  caller needed no second exception.
-  Arming is still not delivery: an armed solicited reply waits for head-of-line order, delivery
-  readiness, and the receiver's own auto-delivery grant like everything else, and refusing to
-  arm one never refuses the message - it is enqueued as a draft a human can send.
+  authority that accepted the request.
+  A [group watch](agent-inbox.md) also authorizes bounded replies.
+  The daemon addresses its fixed templates to the requesting run and names the watch in `solicited_by`.
+  It can issue one early alert per member and one final digest.
+  It checks the requesting run and `session_watch_enabled` again when staging.
+  The receiver's delivery policy still applies.
   `solicited_by` is stored on the row rather than derived, because a message that arrived armed
   from a non-human sender must be able to name what asked for it.
 - **The receiver decides how much a message is worth.** `accept_agent_messages` is part of
@@ -148,19 +142,10 @@ its own is the default and nothing widens implicitly.
   upstream" refused the first reply every time and left the sender's feedback
   unacknowledged. Cycle detection now refuses only a ring that reaches *past* the session
   that spoke to you (A→B→C→A), which is the loop that routes around the propagation bound.
-- **Mid-turn delivery is asked for by the sender, permitted by the Project, and vetoed by
-  the receiver.** `delivery="now"` marks the queue item; whether the write is *safe* is decided
-  later and elsewhere, by the readiness tracker's `interject_state`
-  (`delivery-readiness.md`), which can refuse everything the gates here allowed. The three
-  gates are deliberately the same shape as the rest of the control plane: an install-wide
-  switch the operator holds, a per-Project standing permission (`interject_grant`, its own
-  field rather than a level of `session_control_grant`, because being written to mid-turn is
-  a property of a working repository; `granted` by default since 2026-08-25, withdrawn by
-  writing `off`), and the receiving session's own opt-out for its run. The receiver keeps a veto
-  because the receiver pays the cost: an ordinary message costs nothing until it is read, and
-  a mid-turn one costs attention immediately. Every refusal of an *explicit* `"now"` names the
-  ordinary path (`delivery: "when_idle"`), because a sender that reads "no" without reading the
-  way through abandons the message; the refusal also carries the bare `cause` in its payload.
+- **Mid-turn eligibility depends on the install, Project and receiver.**
+  `delivery="now"` permits an eligible working session to receive hook context without touching its terminal input.
+  The install switch, the target Project's `interject_grant`, the receiver's opt-out and rate limits bound that permission.
+  See [Agent inbox](agent-inbox.md) for hook and idle delivery conditions.
 - **Mid-turn is the default, and a defaulted mid-turn never refuses (2026-11-08).** A sender
   that leaves `delivery` out gets the install's `agent_message_default_delivery`, which is
   `"now"`. The choice used to sit with every sender - first a silent `when_idle` default, then
@@ -173,15 +158,10 @@ its own is the default and nothing widens implicitly.
   (`delivery`) and whether the sender or the install chose it (`delivery_source`), and its note
   says how the delivery will happen; a correlated retry reports the original item's mode, not
   what the retry would have chosen.
-- **The envelope says a message may arrive mid-turn, because the receiver cannot tell.** The
-  CLI buffers the paste and hands it over at the turn boundary, so it reads exactly like
-  something typed between turns. The body is rendered at staging time, before anyone knows
-  whether the target will be working when it is delivered, so the envelope says *may*, and
-  it says what the claim is. A sender that asked for `"now"` made a claim about urgency and not
-  about authority; the install's default makes no claim at all, and the envelope says that
-  instead - calling every routine note urgent would teach receivers to drop their work for it.
-  The clause is carried at `compact` as well as `full`, because a message that interrupted a
-  turn is the one a receiver is most likely to over-weight.
+- **The envelope describes eligibility.**
+  A message can reach the next eligible tool hook or a safe idle batch.
+  An explicit timing preference grants no additional authority.
+  Use `priority="urgent"` for blockers and `priority="fyi"` for updates that should never wake a session.
 - **A reply refreshes the replying session's own auto-delivery budget.** Writing a reply is
   direct evidence that the session consumed what was delivered to it and is still working the
   exchange - the opposite of the unattended run the consecutive-send cap exists to stop - so
@@ -386,7 +366,7 @@ POST /api/projects/{pid}/observations/{oid}/decide  {decision: approve|dismiss, 
 MCP  notify(target, body, delivery?, priority?, reason?, correlation_id?, project?, envelope?, dry_run?)
 MCP  revoke_message(message_id, reason?)
 MCP  request_spawn(prompt, backend?, model?, name?, reason?, project?,
-                   watch?, watch_timeout_minutes?, pane?, group?, correlation_id?)
+                   watch?, watch_group?, watch_timeout_minutes?, pane?, group?, correlation_id?)
 MCP  message_status(message_id)
 MCP  spawn_requests(project?)
 ```

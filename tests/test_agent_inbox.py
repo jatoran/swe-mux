@@ -212,6 +212,109 @@ async def test_ten_workers_one_slot_one_summary() -> None:
     assert service.status()["open"] == 0
 
 
+async def test_spawning_ten_fast_workers_uses_one_watch_and_one_deadline() -> None:
+    owner = make_session("owner")
+    workers = [make_session(f"w{i}", project_id="p2") for i in range(10)]
+    service, queue, clock, _ = build(owner, *workers)
+    spawn = AsyncMock(side_effect=[
+        {"status": "spawned", "session_id": w.record.id} for w in workers
+    ])
+    mcp = McpService(service._sessions, SimpleNamespace(), session_watch=service,
+                     session_control=SimpleNamespace(spawn=spawn))
+    batch = {"name": "checks", "size": 10}
+    ids, deadlines = set(), set()
+    for i, worker in enumerate(workers):
+        result = await mcp.dispatch_tool(owner, "request_spawn", {
+            "prompt": "check", "watch_group": batch, "group": "sidebar",
+            "watch_timeout_minutes": 5 if i == 0 else 30,
+        })
+        assert spawn.call_args.kwargs["watch"] is True
+        assert spawn.call_args.kwargs["group"] == "sidebar"
+        view = result["watch"]
+        assert view["remaining"] == 9 - i
+        assert "targets" not in view and "results" not in view
+        ids.add(view["watch_id"])
+        deadlines.add(view["expires_at"])
+        assert service.status()["open"] == 1 and not queue.messages
+        # Each worker finishes before the next spawn.
+        assert service.report_result(worker, "completed")["matched"] == 1
+        clock.advance(10)
+        await service.tick()
+    assert len(ids) == len(deadlines) == 1
+    assert service.status()["open"] == 0
+    (digest,) = queue.messages
+    assert digest["body"].count("completed") == 10
+    assert "checks" in digest["payload"]["watch_summary"]
+    assert "10 completed" in digest["payload"]["watch_summary"]
+
+
+async def test_spawn_group_retry_conflicts_and_partial_timeout() -> None:
+    w, a, b, c = (make_session(key) for key in ("w", "a", "b", "c"))
+    service, queue, clock, _ = build(w, a, b, c)
+    spawn = AsyncMock()
+    mcp = McpService(service._sessions, SimpleNamespace(), session_watch=service,
+                     session_control=SimpleNamespace(spawn=spawn))
+
+    async def join(key: str, size: int = 2, name: str = "build") -> dict[str, Any]:
+        spawn.return_value = {"status": "spawned", "session_id": key}
+        return await mcp.request_spawn(w, {
+            "prompt": "build", "watch_group": {"name": name, "size": size},
+            "watch_timeout_minutes": 1,
+        })
+
+    first = await join("a")
+    retry = await join("a")
+    assert retry["watch"]["status"] == "already_watching"
+    assert retry["watch"]["watch_id"] == first["watch"]["watch_id"]
+    assert retry["watch"]["remaining"] == 1
+    assert "already_watching" in (await join("a", name="other"))["watch_error"]
+    assert "watch_group_size" in (await join("b", size=3))["watch_error"]
+    assert (await join("b"))["watch"]["remaining"] == 0
+    full = await join("c")
+    assert full["status"] == "spawned" and "watch_group_full" in full["watch_error"]
+    assert (await join("c", name="partial"))["watch"]["remaining"] == 1
+    clock.advance(60)
+    assert "watch_group_expired" in (await join("c", name="partial"))["watch_error"]
+    await service.tick()
+    assert len(queue.messages) == 2
+    assert "watch_group_closed" in (await join("b", name="partial"))["watch_error"]
+    assert service.status()["open"] == 0
+    partial = queue.messages[1]
+    assert "1 unfilled" in partial["body"] and "1 unfilled" in partial["payload"]["watch_summary"]
+
+
+async def test_spawn_group_is_scoped_to_the_requesting_run() -> None:
+    owner, a, b = (make_session(key) for key in ("owner", "a", "b"))
+    service, queue, _, _ = build(owner, a, b)
+    spawn = AsyncMock(side_effect=[{"status": "spawned", "session_id": k} for k in ("a", "b")])
+    mcp = McpService(service._sessions, SimpleNamespace(), session_watch=service,
+                     session_control=SimpleNamespace(spawn=spawn))
+    args = {"prompt": "go", "watch_group": {"name": "test", "size": 2}}
+    one = await mcp.request_spawn(owner, args)
+    owner.record.agent_run_id = "replaced"
+    two = await mcp.request_spawn(owner, args)
+    assert two["watch"]["watch_id"] != one["watch"]["watch_id"]
+    assert two["watch"]["remaining"] == 1
+    await service.tick()
+    assert service.status()["open"] == 1 and not queue.messages
+    assert service.watches_for(owner.record.id)[0]["targets"] == ["b"]
+
+
+async def test_worker_can_report_before_first_sweep_and_after_awaiting_alert() -> None:
+    w, a, b = make_session("w"), make_session("a", run_id=""), make_session("b")
+    service, queue, clock, _ = build(w, a, b)
+    await service.watch_sessions(w, ["a", "b"])
+    a.record.agent_run_id = "fresh"
+    assert service.report_result(a, "completed")["matched"] == 1
+    b.record.state = "awaiting"
+    await service.tick()
+    clock.advance(10)
+    assert (await service.tick())[0]["case"] == "attention"
+    assert service.report_result(b, "completed")["matched"] == 1
+    assert (await service.tick())[0]["case"] == "threshold"
+    assert queue.messages[-1]["body"].count("completed") == 2
+
+
 async def test_watch_early_alert_and_timeout() -> None:
     watcher, a, b = (make_session(key) for key in ("w", "a", "b"))
     service, queue, clock, _ = build(watcher, a, b)

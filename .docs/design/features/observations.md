@@ -20,7 +20,11 @@ There is no `observations.open` command, Project-menu entry, or mounted Observat
 
 ## Approval contract
 
-- `mux.request_spawn` appends one inert typed request and emits `spawn_request_drafted`.
+- When approval is required, `mux.request_spawn` appends one inert typed request and emits `spawn_request_drafted`.
+  The optional `watch_group` object is JSON encoded in the closed request string fields alongside `watch` and `watch_timeout_minutes`.
+  Approval revalidates batch membership and checks the requesting run before arming.
+  A failed watch never undoes an approved spawn.
+  See [Agent inbox](agent-inbox.md) for group deadlines and results.
 - A drafted `mux.interrupt`/`mux.end_session` appends one inert `control_request` and emits `agent_control_drafted`; the draft path is what runs when the Project's `session_control_grant` is `draft` (`features/mux-mcp.md`).
 - The request is filed in the Project that would run the session, which is the caller's own unless the call named another; a request that crossed a Project says so in its Fleet Queue body.
 - `GET /api/queue/mailbox` projects both typed request kinds into Fleet Queue beside queued messages, as `spawn_requests` and `control_requests`.

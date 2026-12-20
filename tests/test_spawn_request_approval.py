@@ -22,6 +22,7 @@ from swe_mux.models import ProjectRecord
 from swe_mux.project_files import append_observation, read_observations
 from swe_mux.routes import observations as observation_routes
 from swe_mux.routes import sessions as session_routes
+from swe_mux.spawn_contract import SpawnWatchGroup
 
 
 class _Events:
@@ -164,14 +165,20 @@ class _WatchStub:
         self.calls.append({"caller": caller.record.id, **kwargs})
         return {"watch_id": "watch_ok", "status": "watching"}
 
+    async def watch_sessions(
+        self, caller: Any, targets: list[str], **kwargs: Any
+    ) -> dict[str, Any]:
+        return await self.watch(caller, target=targets[0], **kwargs)
+
 
 def _requester(run_id: str = "run-1") -> Any:
     return SimpleNamespace(record=SimpleNamespace(id="s1", agent_run_id=run_id))
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("batch", [None, SpawnWatchGroup("audit", 3)])
 async def test_approving_arms_the_watch_the_request_deferred(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, batch: SpawnWatchGroup | None
 ) -> None:
     """The consent travels with the request: watch=true on the draft becomes a
     real settle watch for the requester at the moment a human approves - and
@@ -187,6 +194,7 @@ async def test_approving_arms_the_watch_the_request_deferred(
         from_run_id="run-1",
         watch="true",
         watch_timeout_minutes="45",
+        **({"watch_group": batch.encode()} if batch else {}),
     )
     watch = _WatchStub()
 
@@ -205,6 +213,7 @@ async def test_approving_arms_the_watch_the_request_deferred(
     assert watch.calls[0]["caller"] == "s1"
     assert watch.calls[0]["target"] == "new-1"
     assert watch.calls[0]["timeout_minutes"] == "45"
+    assert watch.calls[0].get("spawn_group") == batch
 
 
 @pytest.mark.asyncio

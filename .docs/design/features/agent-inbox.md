@@ -45,11 +45,33 @@ The human prompt queue retains strict ordering.
 
 ## Group watches
 
-`watch_sessions(targets, until?, timeout_minutes?, project?)` accepts up to 32 distinct workers and consumes one watch slot.
+`watch_sessions(targets, until?, timeout_minutes?, project?)` accepts 1 to 32 distinct existing workers and consumes one watch slot.
 The default threshold is all workers.
 Use `any` for the first outcome or an integer for a quorum.
 An exact repeated selection returns the existing watch.
 Overlapping watches for the same caller are refused.
+
+### Grouping workers during spawn
+
+Repeat `"watch_group":{"name":"checks","size":10}` on each of ten `request_spawn` calls.
+A batch belongs to the requesting session and conversation run.
+Choose a fresh name of 1 to 64 ASCII letters, digits, dots, hyphens or underscores.
+The size is an integer from 1 to 32.
+The batch implies watching and conflicts with explicit `watch:false`.
+The independent `group` field controls sidebar placement.
+
+- The first join establishes the watch slot, expected final count and deadline.
+  Later joins cannot extend the deadline.
+  Each response gives the watch ID, deadline and remaining slots without repeating the roster.
+  Retrying a member does not add it twice.
+- A finished worker counts immediately, even while other workers are starting.
+  The digest waits for the declared count or timeout and distinguishes unfilled slots from outstanding workers.
+  An approval draft joins only on approval while the original requesting run is live.
+- A full group, conflicting size, closed group or overlapping watch leaves the successful spawn intact and reports a watch error.
+  The daemon retains the last 256 closed batch names with their requesting session and run to reject late joins and retries.
+  Names and watches are process-local.
+
+### Reports and outcomes
 
 Workers call `report_result(status)` with `completed`, `failed` or `blocked`.
 Only active watches on the reporting run can receive the fixed status.

@@ -3287,8 +3287,8 @@ Daily responses merge retained rollups with unpruned samples and keep different 
 
 `POST /mcp` is the streamable-HTTP MCP endpoint for spawned agent sessions (JSON-RPC 2.0, protocol 2025-06-18; loopback-only; 256 KiB body cap; 120 calls/min per session).
 Authentication is `Authorization: Bearer <MUX_MCP_TOKEN>`; the token is per-session, minted at spawn, injected into the session environment beside `MUX_MCP_URL`, and survives daemon restarts via supervisor meta.
-The read tools are `list_sessions`, `get_session`, `read_transcript`, `search_history`, `memory_sources`, `read_memory`, `project_notes`, `read_project_note`, `project_actions`, `message_status`, `spawn_requests`, `list_models`, `provenance`, `verified_status`, `prior_resolutions`, `dead_ends`, `doc_debt`, `scan_timeline`, `scan_search`, `blast_radius`, `find_definition`, `find_callers`, `find_references`, `code_context`, `test_gap`, `watch_session`, and `worktree_context`.
-The write tools are `notify`, `revoke_message`, `request_spawn`, `request_resume`, `run_action`, `interrupt`, `end_session`, `set_session_group`, `use_worktree`, `request_land`, and `request_verify`.
+The read tools are `list_sessions`, `get_session`, `read_transcript`, `search_history`, `memory_sources`, `read_memory`, `project_notes`, `read_project_note`, `project_actions`, `message_status`, `spawn_requests`, `list_models`, `provenance`, `verified_status`, `prior_resolutions`, `dead_ends`, `doc_debt`, `scan_timeline`, `scan_search`, `blast_radius`, `find_definition`, `find_callers`, `find_references`, `code_context`, `test_gap`, `watch_sessions`, `await_session`, `read_inbox`, `list_schedules`, and `worktree_context`.
+The write tools are `notify`, `report_result`, `agent_channel`, `request_schedule`, `update_schedule`, `cancel_schedule`, `run_schedule`, `revoke_message`, `request_spawn`, `request_resume`, `run_action`, `interrupt`, `end_session`, `set_session_group`, `use_worktree`, `request_land`, and `request_verify`.
 `set_session_group(group, session_id?)` files the caller, or a session the caller started, under a named sidebar group and answers `{session_id, group, groups}`; `group` on `request_spawn` files the new session the same way (`features/session-groups.md`).
 `worktree_context` reports the checkout the targetless land tools would resolve.
 `use_worktree(worktree_root?)` selects an exact linked worktree for the current agent run, or clears the selection when the argument is omitted; live linked-worktree cwd remains authoritative, so native Claude worktrees need no selection while trunk-hosted Codex sessions can bind one without moving their process cwd.
@@ -3299,7 +3299,7 @@ A session that was launched on a model carries `model_requested` and `model_stat
 `notify`'s `delivery` is optional: omitted, it is the install's `agent_message_default_delivery` (`now` by default), and a defaulted `now` that a mid-turn gate refuses is staged `when_idle` with `delivery_fallback: {from, code, cause}` in the result, while an explicit `now` is refused.
 Every `notify` result, dry run included, carries `delivery` (the mode the item holds) and `delivery_source` (`requested` | `default`) (`features/agent-messaging.md`).
 `revoke_message` cancels one still-undelivered message as `revoked`, refusing with `unknown_message` when the caller is not its attributed sender and `not_revocable` once it has left the queue.
-Each takes a `project` argument selecting the scope it answers within: omitted (or `self`) is the caller's own Project, `fleet` is every Project, and a Project name or id is that one.
+Where supported, `project` selects the caller's own Project by default, a Project name or id for one, or `fleet` for every Project.
 `request_spawn` accepts a name but refuses `fleet`, because one request starts one session in one Project.
 With `branch_from`, and for `request_resume`'s `target`, `project` only widens where a session *name* is looked up and may be `fleet`: a conversation opens in its own Project, and naming another is refused as `project_mismatch`.
 
@@ -3344,14 +3344,18 @@ The projection omits `evidence_refs`, `tier0_fact_ids`, `prompt_hash`, `prompt_v
 Every result carries the enablement/liveness block (`scanning`, `last_scan_at`, `skip_reason`, `run_decided`), so a budget-stopped scanner is never readable as a quiet session, and an ended session is readable rather than refused.
 Neither `POST .../scan-timeline/scan` nor the backfill route is reachable through MCP: a read costs nothing, a scan spends the human's gated budget.
 The Phase 7.10 `doc_debt` read follows the same gate: it returns `{doc, changed_files}` pairs re-derived from each doc's "Key files" section over the Project's recently changed files, gated on the `doc_debt` detector's automation, and names the same blind spot the surface has — a source file no doc lists produces no debt, so empty is not proof the docs are current.
-`watch_session(target, timeout_minutes?, project?)` arms a one-shot settle watch and delivers nothing itself.
-Exactly one deterministic `rule`-sender notice then enters the **caller's own** prompt queue: when the target leaves `working` for a settled state (`idle` or `awaiting`) and holds it for 120 seconds, when the target ends, or when the caller's timeout elapses - whichever is first, and the notice names which case fired plus the target's state, its `awaiting`/`idle` sub-reason, and any background work still running.
-`starting` does not count as working and an `idle` target holding running background work is not settled, so a session that never leaves working - or was already settled when the watch was armed - is answered by the timeout rather than by silence.
-An already-ended target is refused at arming with its final state; a shell is refused as target and as watcher; a session cannot watch itself.
+`watch_sessions(targets, until?, timeout_minutes?, project?)` watches 1 to 32 distinct agents and returns immediately.
+The caller receives one threshold or timeout digest with bounded early alerts.
+Workers can use `report_result(status)` to report their own outcome.
+For new workers pass `watch_group: {name, size}` on each `request_spawn` for one shared watch.
+`watch:true` alone requests a single settle notice.
+The former `watch_session` handler remains callable for cached clients.
+See [Agent inbox](features/agent-inbox.md) for run bindings, hook delivery, receipt reads and channel membership.
 Bounds are install-wide (`session_watch_enabled`), per watcher (`session_watch_max_per_session`, default 8, and one watch per target - re-arming returns the existing watch), and per watch (`session_watch_max_minutes`, default 240; a `0` timeout is refused rather than defaulted).
 Watches are held in daemon memory only: they die with the watcher session, are dropped when its conversation rolls over, and are flushed as notices when the daemon stops.
 Counters and the open-watch count appear under `session_watch` in `GET /api/diagnostics/background`.
-`interrupt` and `end_session` act on a running agent only under a per-Project grant (`off`/`draft`/`granted`, default `draft`); a `draft` grant writes an inert `control_request` a human decides in Fleet Queue, and `interrupt` is refused unless delivery-readiness is `safe`.
+`interrupt` and `end_session` act on a running agent only under a per-Project grant (`off`/`draft`/`granted`, default `granted`).
+A `draft` grant writes an inert `control_request` a human decides in Fleet Queue, and `interrupt` is refused unless delivery-readiness is `safe`.
 The full contract is `features/mux-mcp.md`.
 An unknown token returns 401, non-loopback access returns 403, and rate overflow returns 429 with `Retry-After`.
 
