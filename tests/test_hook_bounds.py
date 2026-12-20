@@ -260,6 +260,37 @@ def test_restart_spools_durable_hooks_immediately_and_spaces_transient_retries(
     assert json.loads(spool.read_bytes())["event"] == "SessionEnd"
 
 
+@pytest.mark.parametrize("ready", [False, True])
+def test_startup_after_closed_listener_uses_remaining_time_only(
+    ready: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    elapsed = 0.0
+    inbox = []
+
+    def advance(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    def swap(request: Any, timeout: float) -> io.BytesIO:
+        inbox.append(request.get_header("X-mux-inbox"))
+        assert 0 < timeout <= 10.6 - elapsed
+        if len(inbox) <= 2:
+            advance(2.0)
+            raise ConnectionRefusedError
+        if ready and len(inbox) == 5:
+            return io.BytesIO(b"{}")
+        headers = Message()
+        headers["Retry-After"] = "3"
+        raise urllib.error.HTTPError(request.full_url, 503, "starting", headers, None)
+
+    monkeypatch.setattr(hook_client.time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(hook_client.time, "sleep", advance)
+    monkeypatch.setattr(hook_client.urllib.request, "urlopen", swap)
+    assert hook_client._post("http://localhost/api/hooks/s1", "unused", b"{}") is ready
+    assert inbox == ["1", "0", "0", "0", "0"]
+    assert elapsed == pytest.approx(10.1)
+
+
 def test_a_refused_durable_event_is_not_spooled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

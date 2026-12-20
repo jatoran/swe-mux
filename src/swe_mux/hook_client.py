@@ -35,8 +35,10 @@ _DURABLE_EVENTS = {
     "apply_patch_approval_request",
     "request_user_input",
 }
-_ATTEMPTS = 3
 _TIMEOUTS = (2.0, 3.0, 5.0)
+_ATTEMPTS = len(_TIMEOUTS)
+_STARTUP_EXTRA_ATTEMPTS = 2
+_MIN_RETRY_WINDOW = 0.5
 
 # Events whose response the harness reads back as a decision. For these the POST
 # is not only a report — the agent is parked on it — so the first attempt runs on
@@ -146,8 +148,9 @@ def _post(url: str, secret: str, body: bytes, can_spool: bool = False) -> bool |
     # existing total budget even when some attempts spend it waiting for boot.
     deadline = time.monotonic() + sum(_TIMEOUTS) + 0.6
     attempts = 0
-    for attempt in range(_ATTEMPTS):
+    for attempt in range(_ATTEMPTS + _STARTUP_EXTRA_ATTEMPTS):
         delay = 0.2 * (attempt + 1)
+        starting = False
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
@@ -156,7 +159,8 @@ def _post(url: str, secret: str, body: bytes, can_spool: bool = False) -> bool |
             # Old helpers and spooled events must never consume an inbox.
             # A retry reports telemetry only, since an earlier response may be lost.
             request.add_header("X-Mux-Inbox", "1" if attempt == 0 else "0")
-            response = urllib.request.urlopen(request, timeout=min(_TIMEOUTS[attempt], remaining))
+            timeout = _TIMEOUTS[min(attempt, _ATTEMPTS - 1)]
+            response = urllib.request.urlopen(request, timeout=min(timeout, remaining))
             try:
                 reply = response.read(64 * 1024)
             finally:
@@ -173,6 +177,7 @@ def _post(url: str, secret: str, body: bytes, can_spool: bool = False) -> bool |
                     return False
                 retry = error.headers.get("Retry-After", "") if error.headers else ""
                 if retry.isascii() and retry.isdecimal() and len(retry) <= 5:
+                    starting = True
                     delay = max(delay, min(3, int(retry)))
             last_error = error
         except OSError as error:
@@ -183,8 +188,14 @@ def _post(url: str, secret: str, body: bytes, can_spool: bool = False) -> bool |
             if b'"inbox"' in reply:
                 _print_inbox(url, secret, reply)
             return True
-        if attempt + 1 < _ATTEMPTS:
-            time.sleep(max(0.0, min(delay, deadline - time.monotonic())))
+        # During a swap the first two attempts can hit a closed listener.
+        # A subsequent startup response means the successor is now reachable.
+        # Use the remaining budget only while it explicitly asks for a retry.
+        limit = _ATTEMPTS + (_STARTUP_EXTRA_ATTEMPTS if starting else 0)
+        wait_budget = deadline - time.monotonic() - _MIN_RETRY_WINDOW
+        if attempts >= limit or wait_budget <= 0:
+            break
+        time.sleep(min(delay, wait_budget))
     sys.stderr.write(f"swe-mux hook POST failed after {attempts} attempts: {last_error}\n")
     return False
 

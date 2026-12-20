@@ -230,6 +230,8 @@ With a spool configured, the reporting client immediately queues durable events 
 The decision request still has its own single attempt, and replay cannot answer a permission prompt.
 Transient events such as tool progress never enter the spool.
 For those events a startup 503 spaces retries by the advertised `Retry-After` interval, capped at three seconds per wait within the existing retry budget.
+If the first attempts hit a closed listener during a swap, the new daemon can ask for up to two additional attempts within the same 10.6-second budget.
+Only a 503 with a numeric retry interval qualifies, and the last attempt reserves half a second for its response.
 A retry cannot consume an inbox message, and 4xx responses remain final.
 `hook_spool_consumed` logs the session and byte count when the watchdog reads a batch.
 
