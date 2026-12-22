@@ -63,7 +63,13 @@ from .deterministic_consumers import (
     normalize_target,
 )
 from .git_projects import ProjectIdentity
-from .harness import agent_harnesses, is_agent_harness, model_agreement, model_selection
+from .harness import (
+    agent_harnesses,
+    is_agent_harness,
+    model_agreement,
+    model_selection,
+    release_alias_advice,
+)
 from .land_queue import LandRefusal
 from .mcp_contract import (
     CONFIGURATOR_READ_TOOL_NAMES,
@@ -753,7 +759,8 @@ TOOLS: list[dict[str, Any]] = [
             "providers this host is authenticated for. The list is advisory - a "
             "model missing from it is not refused, because a CLI's catalogue lags "
             "new releases - and two harnesses (claude, codex) publish no list at "
-            "all, which is reported as such rather than as an empty account."
+            "all, which is reported as such rather than as an empty account. "
+            "`aliases` names the ones that always run a family's newest release."
         ),
         "inputSchema": {
             "type": "object",
@@ -816,9 +823,9 @@ TOOLS: list[dict[str, Any]] = [
                         "harness; a Project with no entry leaves the CLI on its "
                         "own sticky default, which is whatever that CLI last ran "
                         "and may not be what you expect - name a model when it "
-                        "matters. What the session ends up running is not "
-                        "confirmed until its first turn: read model_status back "
-                        "from get_session."
+                        f"matters. {release_alias_advice()} What the session ends up "
+                        "running is not confirmed until its first turn: read "
+                        "model_status back from get_session."
                     ),
                 },
                 "branch_from": {
@@ -1135,7 +1142,7 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": (
                         "For spawn: model in the CLI's own spelling, checked now "
-                        "against the harness (see list_models)"
+                        f"against the harness (see list_models). {release_alias_advice()}"
                     ),
                 },
                 "name": {"type": "string", "description": "Name for the session it opens"},
@@ -1229,7 +1236,10 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "model": {
                     "type": "string",
-                    "description": "Spawn: model in the CLI's own spelling (see list_models)",
+                    "description": (
+                        "Spawn: model in the CLI's own spelling (see list_models). "
+                        f"{release_alias_advice()}"
+                    ),
                 },
                 "name": {"type": "string", "description": "Name for the session it opens"},
                 "group": {
@@ -4316,6 +4326,7 @@ class McpService:
             "total": len(found),
             "truncated": len(found) > MODEL_LIST_LIMIT,
             "accepts": selection.describe() if selection is not None else None,
+            "aliases": list(selection.release_aliases) if selection is not None else [],
             "error": result.error,
             "note": (
                 "Advisory. A model missing from this list is not refused - a CLI's "

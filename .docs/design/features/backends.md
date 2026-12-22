@@ -183,6 +183,8 @@ The descriptor is the source of truth for all generic surfaces.
   A namespace check invented for a fuzzy matcher refuses models that work; a fuzzy pass applied to a CLI with a real namespace forwards a name that dies at startup.
   - `namespaced` (`claude`, `codex`) - the CLI's own short aliases plus its own id namespace, so a name belonging to another vendor is recognizably wrong.
     Codex declares no aliases because it genuinely has none, which is what makes `codex --model opus` refusable.
+    Claude's family aliases (`ModelSelection.release_aliases`: `fable`, `haiku`, `opus`, `sonnet`) reach the CLI unresolved, so each launch runs that family's newest release, while a full id stays on one release.
+    `release_alias_advice()` says so in the `model` argument of every MCP tool that takes one, because an agent otherwise copies the full id its own session reports.
   - `qualified` (`opencode`) - `provider/model` and nothing else.
     Refusing a bare name here is worth doing because the CLI's own refusal is useless: measured 2026-08-29, `opencode run --model <bogus>` exits 1 with an opaque `UnknownError` that never names the model, so a pane that died this way explains nothing.
   - `pattern` (`omp`, `pi`) - the CLI fuzzy-matches whatever it is given against its own catalogue, accepting bare names, `provider/id`, and (pi) a `:<thinking>` suffix.

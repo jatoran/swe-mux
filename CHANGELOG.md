@@ -71,6 +71,10 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   Spoken session numbers count the live sessions first.
 - **Schedule rows are easier to read.**
   Each says when it runs in words, such as “Weekdays 8:45 AM, 4:45 PM”, instead of the cron expression, and a long name wraps to a second line.
+- **Agents are told that a model alias follows new releases.**
+  The tools that start or schedule a session now say that a name like `opus` runs the newest release each time, while a full model id stays on that release until somebody changes it.
+  Before, agents wrote the full id into their schedules, which then kept running an old model after a new one shipped.
+  `list_models` lists the aliases too.
 
 ### Fixed
 
@@ -78,6 +82,8 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
   Each redeploy or daemon restart run from inside a session gave new sessions a longer PATH, because the same folders were added again every time.
   After enough of them PATH passed 8191 characters, and Windows' command prompt then ignores it entirely, so `node`, `npm` and every `.cmd` tool stopped resolving in those sessions.
   New sessions now get each folder once, and the daemon removes duplicate folders from its own PATH when it starts.
+- **`fable` works as a Claude Code model name.**
+  Choosing it for a session or a schedule was refused, although Claude Code accepts it beside `opus`, `sonnet` and `haiku`.
   Sessions that were already open keep their PATH until they are restarted.
 - **Sessions report their model and token use again.**
   Recent Claude Code versions write new kinds of record into their transcripts, and swe-mux took them for a format it did not understand and stopped reporting the session's model and token use, often for the whole session.

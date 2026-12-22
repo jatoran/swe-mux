@@ -26,6 +26,7 @@ from swe_mux.harness import (
     model_agreement,
     model_selection,
     normalize_model_name,
+    release_alias_advice,
     resolve_launch_model,
     strip_model_args,
 )
@@ -94,6 +95,31 @@ def test_each_vocabulary_asks_the_question_its_own_cli_asks() -> None:
         assert resolve_launch_model("pi", accepted) == accepted, accepted
     # Shape is still enforced, so the argv guarantee survives the loose vocabulary.
     assert resolve_launch_model("omp", "--dangerously-skip-permissions") is None
+
+
+def test_claudes_family_aliases_launch_as_themselves_and_say_they_follow_releases() -> None:
+    """An alias has to reach the CLI unresolved, or it is a pin with extra steps.
+
+    `fable` was refused here while the CLI's own `--model` help listed it beside
+    `opus` and `sonnet` (2.1.355, 2026-12-22).
+    """
+    selection = model_selection("claude")
+    assert selection is not None
+    assert selection.release_aliases == ("fable", "haiku", "opus", "sonnet")
+    for alias in selection.release_aliases:
+        assert resolve_launch_model("claude", alias) == alias
+        assert model_agreement("claude", alias, "anthropic", f"claude-{alias}-9-9") == "agreed"
+    assert resolve_launch_model("claude", "fable 5") == "claude-fable-5"
+    accepts = selection.describe()
+    assert "fable, haiku, opus, sonnet (each runs its newest release)" in accepts
+    assert "opusplan" in accepts and "claude-" in accepts
+
+
+def test_the_alias_advice_names_only_harnesses_that_have_aliases() -> None:
+    advice = release_alias_advice()
+    for name, harness in HARNESSES.items():
+        aliases = harness.model_selection.release_aliases if harness.model_selection else ()
+        assert (f"{name}: {', '.join(aliases)}" in advice) is bool(aliases), name
 
 
 def test_a_vocabulary_declaration_must_be_internally_consistent() -> None:

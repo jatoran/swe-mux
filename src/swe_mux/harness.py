@@ -381,6 +381,15 @@ class ModelSelection:
             return f"{self.id_prefixes[0]}{model}"
         return None
 
+    @property
+    def release_aliases(self) -> tuple[str, ...]:
+        """Aliases that follow one model family to its newest release at every launch.
+
+        The modes (`opusplan`, `default`) are left out: they name no family, so
+        they are not an answer to "keep this on the latest Opus".
+        """
+        return tuple(sorted(self.aliases - self.unverifiable_aliases))
+
     def describe(self) -> str:
         """The accepted vocabulary, for a refusal the operator can act on."""
         if self.vocabulary == "qualified":
@@ -391,9 +400,13 @@ class ModelSelection:
             )
         namespaces = ", ".join(self.id_prefixes)
         ids = f"a full model id beginning {namespaces}"
-        if self.aliases:
-            return f"{', '.join(sorted(self.aliases))}, or {ids}"
-        return ids
+        if not self.aliases:
+            return ids
+        modes = "".join(f", {name}" for name in sorted(self.unverifiable_aliases))
+        return (
+            f"{', '.join(self.release_aliases)} (each runs its newest release){modes}, "
+            f"or {ids} (which stays on that release)"
+        )
 
     def agreement(self, requested: str, provider: str, observed: str) -> ModelAgreement:
         """Whether `observed` is what a launch asking for `requested` should get.
@@ -1345,7 +1358,7 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         # would ask for.
         model_selection=ModelSelection(
             argv=("--model",),
-            aliases=frozenset({"opus", "sonnet", "haiku", "opusplan", "default"}),
+            aliases=frozenset({"fable", "opus", "sonnet", "haiku", "opusplan", "default"}),
             id_prefixes=("claude-",),
             # `opusplan` runs opus to plan and sonnet to execute, and `default`
             # is whatever the account resolves to; both report an ordinary model
@@ -2377,6 +2390,25 @@ def model_selection(name: object) -> ModelSelection | None:
     if not isinstance(name, str) or name not in HARNESSES:
         return None
     return HARNESSES[name].model_selection
+
+
+def release_alias_advice() -> str:
+    """What every tool that takes a model says about aliases, read off the registry.
+
+    A full id is what an agent reaches for unprompted, because it is what its own
+    session reports, and a schedule written with one keeps running that release
+    long after a newer one ships. Nothing about the schedule looks wrong when that
+    happens, so the choice has to be put in front of whoever writes the value.
+    """
+    named = "; ".join(
+        f"{name}: {', '.join(harness.model_selection.release_aliases)}"
+        for name, harness in HARNESSES.items()
+        if harness.model_selection is not None and harness.model_selection.release_aliases
+    )
+    return (
+        f"Prefer an alias where the CLI has one ({named}): it runs the newest release each "
+        "time, while a full id stays on that release until somebody changes it."
+    )
 
 
 def resolve_launch_model(name: object, model: str) -> str | None:

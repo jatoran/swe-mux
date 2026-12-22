@@ -21,6 +21,7 @@ from swe_mux import mcp as mcp_module
 from swe_mux.agent_context import AgentContextService
 from swe_mux.agent_worktree_context import ResolvedLandWorktree, WorktreeContextRefusal
 from swe_mux.git_projects import ProjectIdentity
+from swe_mux.harness import release_alias_advice
 from swe_mux.land_queue import LandRefusal
 from swe_mux.mcp import (
     LIST_MAX_BYTES,
@@ -1970,6 +1971,21 @@ async def test_a_resume_reaches_the_service_and_arms_the_watch_it_asked_for(stat
         assert result["watch_pending"] is True and not watched
     else:
         assert result["watch"] == {"watch_id": "w1"} and watched == ["new-1"]
+
+
+@pytest.mark.parametrize("name", ["request_spawn", "request_schedule", "update_schedule"])
+def test_every_tool_that_takes_a_model_says_an_alias_follows_releases(name: str) -> None:
+    """43 schedules sat pinned to one release because no tool said there was a choice."""
+    schema = next(item for item in TOOLS if item["name"] == name)["inputSchema"]
+    assert release_alias_advice() in schema["properties"]["model"]["description"]
+
+
+@pytest.mark.asyncio
+async def test_list_models_names_the_aliases_of_a_harness_that_publishes_no_list() -> None:
+    caller = live_session("s1", token="tok", backend="claude")
+    result = await service_for(caller).dispatch_tool(caller, "list_models", {})
+    assert result["models"] == []
+    assert result["aliases"] == ["fable", "haiku", "opus", "sonnet"]
 
 
 def test_list_models_is_declared_a_read_and_annotated_as_one() -> None:

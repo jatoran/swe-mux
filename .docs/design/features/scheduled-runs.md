@@ -335,6 +335,7 @@ Until 2026-12-18 only the session that wrote a schedule could withdraw it and no
 - **At `draft` a person reads every definition first**, so an edit would be a way past them, for the author as much as for anyone.
 - **An edit is partial.** What it does not name stays, the next fire included unless the time is what changed, and the result is validated whole by `parse_spec`.
   A new trigger keeps the schedule's time zone, and a new harness drops the model and launch profile chosen for the old one.
+- **A schedule that names a full model id stays on that release.** A schedule outlives releases, so the tools recommend the harness's alias (`opus`), which the CLI resolves again at every fire; a full id is a deliberate pin that somebody has to move (`backends.md`).
 - **Rewriting a prompt makes the editor its author.** The prompt is delivered under its author's name, and one that resumes its own author arrives as "you set up this schedule" with nobody asked; words another agent wrote must not arrive that way.
 - **An agent's edit ends a person's approval.** The row returns from `approved` to `granted` and is judged at every fire again, because what was approved is no longer what it says.
 - **A request still waiting on a person can be edited and not armed**, and one a person dismissed can be neither.
