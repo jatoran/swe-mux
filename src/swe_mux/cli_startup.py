@@ -47,6 +47,7 @@ class CliStartup:
     started_at: float
     paste_mode_at: float | None = None
     _over: bool = field(default=False, repr=False)
+    _screen_checked: bool = field(default=False, repr=False)
 
     def note(self, enabled: bool | None, now: float) -> bool:
         """Take the paste mode as the output now has it. True when it just came on.
@@ -72,3 +73,19 @@ class CliStartup:
             )
             self._over = settled or now - self.started_at >= PASTE_MODE_DEADLINE_SECONDS
         return self._over
+
+    def screen_check_due(self, now: float) -> bool:
+        """True exactly once: the moment the CLI's screen can be judged against its descriptor.
+
+        That is once startup is over *and* the CLI took the terminal over, because a CLI
+        selects its screen as it does so (Claude's fullscreen renderer switches to the
+        alternate screen in the same first few kilobytes that turn paste mode on). A
+        startup that ended on the deadline with no switch says nothing about the screen,
+        so it is consumed without being due. Only a pane this daemon started has one of
+        these, which is also what makes the reading complete: the daemon parsed every byte
+        since the spawn, where an adopted session's switch may have left the retained ring.
+        """
+        if self._screen_checked or not self.ready(now):
+            return False
+        self._screen_checked = True
+        return self.paste_mode_at is not None

@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from .harness import (
+    HARNESSES,
     Backend,
     harness_for_command,
+    harness_screen_env,
     is_agent_harness,
     is_backend,
     model_launch_args,
@@ -236,28 +238,43 @@ AGENT_FORCE_COLOR_ENV: Mapping[str, str] = {
     "CLICOLOR_FORCE": "1",
 }
 
+# Every key any harness pins its renderer with (`HarnessDescriptor.screen_env`),
+# upper-cased because Windows environment names are case-insensitive. Session policy
+# in the same sense as the forced-colour pair, so `base_session_env` drops an
+# inherited copy: a daemon redeployed from inside a session inherits that session's
+# value, which would otherwise decide the renderer of every session it starts.
+SCREEN_ENV_KEYS: frozenset[str] = frozenset(
+    key.upper() for harness in HARNESSES.values() for key, _value in harness.screen_env
+)
+
 
 def session_terminal_env(backend: str) -> dict[str, str]:
     """The terminal environment a session of ``backend`` is spawned with.
 
     Every session gets :func:`terminal_env`; agent harnesses additionally get
     :data:`AGENT_FORCE_COLOR_ENV` because their launch chain can hide the PTY from
-    a CLI's colour detection. This is the lowest-precedence layer of a session's
-    environment — adapter, shell-profile, and task env all override it.
+    a CLI's colour detection, and the environment that pins their renderer to the
+    screen their descriptor declares (`harness.harness_screen_env`). This is the
+    lowest-precedence layer of a session's environment — adapter, shell-profile, and
+    task env all override it, which is how a launch profile opts a harness out of
+    the pinned renderer.
     """
     env = terminal_env()
     if is_agent_harness(backend):
         env.update(AGENT_FORCE_COLOR_ENV)
+        env.update(harness_screen_env(backend))
     return env
 
 
 def base_session_env(environment: Mapping[str, str], backend: str) -> dict[str, str]:
     """The scrubbed daemon environment a session of ``backend`` inherits.
 
-    Always drops the launching session's identity (:func:`scrub_session_markers`) and
-    inherited forced-colour flags. The latter are session policy rather than ambient user
-    configuration: agent panes add the known values back through
-    :func:`session_terminal_env`, while shells must keep pipe output free of forced ANSI.
+    Always drops the launching session's identity (:func:`scrub_session_markers`),
+    inherited forced-colour flags, and inherited renderer pins (:data:`SCREEN_ENV_KEYS`).
+    The latter two are session policy rather than ambient user configuration: agent
+    panes add the known values back through :func:`session_terminal_env`, shells must
+    keep pipe output free of forced ANSI, and a CLI typed into a shell gets its
+    renderer pin from the agent shim (`agent_launcher.child_environment`).
     Agent harnesses additionally drop ``NO_COLOR``: those panes force colour
     (:func:`session_terminal_env`), so an ambient ``NO_COLOR`` — inherited when the
     daemon was (re)launched from inside an agent session, the designed redeploy
@@ -277,6 +294,7 @@ def base_session_env(environment: Mapping[str, str], backend: str) -> dict[str, 
         key: value
         for key, value in scrub_session_markers(environment).items()
         if key.upper() not in {"FORCE_COLOR", "CLICOLOR_FORCE"}
+        and key.upper() not in SCREEN_ENV_KEYS
     }
     if is_agent_harness(backend):
         base = {key: value for key, value in base.items() if key.upper() != "NO_COLOR"}

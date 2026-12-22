@@ -23,7 +23,14 @@ from .adapters.omp import materialize_mux_extension, retire_mux_extension, with_
 from .adapters.opencode import materialize_mux_config, opencode_plugin_path, retire_mux_config
 from .adapters.pi import pi_hook_path
 from .codex_tui import with_scrollback_safe_tui
-from .harness import Backend, agent_harnesses, descriptor, is_agent_harness, require_backend
+from .harness import (
+    Backend,
+    agent_harnesses,
+    descriptor,
+    harness_screen_env,
+    is_agent_harness,
+    require_backend,
+)
 from .shim_paths import ExecutableResolution, combine_resolutions, resolve_executable
 from .spawn_contract import AGENT_FORCE_COLOR_ENV
 from .ui_messages import ui_message
@@ -536,7 +543,9 @@ def _child_stdio() -> tuple[dict[str, Any], str]:
     return kwargs, "forwarded"
 
 
-def child_environment(environ: dict[str, str] | None = None) -> dict[str, str]:
+def child_environment(
+    environ: dict[str, str] | None = None, backend: str | None = None
+) -> dict[str, str]:
     """The environment the real CLI is launched with.
 
     Adds the colour-forcing pair every agent harness gets when mux spawns it
@@ -547,9 +556,20 @@ def child_environment(environ: dict[str, str] | None = None) -> dict[str, str]:
     agent is being launched into a shell's environment, which makes it the right
     place to add it: without this, an agent started by typing its name renders
     monochrome while the same agent from the Run menu does not.
+
+    The renderer pin (`harness.harness_screen_env`) is added for the same reason,
+    without which a Claude typed into a shell could draw on the main screen while
+    mux treats it as fullscreen. Unlike the colour pair it yields to a value already
+    in the shell's environment: the daemon drops inherited pins from every session's
+    base (`spawn_contract.base_session_env`), so one present here came from the
+    shell's launch profile or from the operator, and is a deliberate choice.
     """
     env = dict(os.environ if environ is None else environ)
     env.update(AGENT_FORCE_COLOR_ENV)
+    present = {key.upper() for key in env}
+    for key, value in harness_screen_env(backend).items():
+        if key.upper() not in present:
+            env[key] = value
     return env
 
 
@@ -585,7 +605,9 @@ def _resolve_agent_executable(executable: str) -> ExecutableResolution:
     return resolution
 
 
-def _run_child(argv: list[str], stdio: dict[str, Any], stdio_mode: str) -> int:
+def _run_child(
+    argv: list[str], stdio: dict[str, Any], stdio_mode: str, backend: str | None = None
+) -> int:
     """Spawn the real CLI, publish its pid, and wait for it.
 
     `subprocess.call` was the historical spelling and is not enough any more: the
@@ -599,7 +621,9 @@ def _run_child(argv: list[str], stdio: dict[str, Any], stdio_mode: str) -> int:
     has already swallowed Ctrl+C, so the only ways out are the child exiting and the
     wrapper being killed.
     """
-    process = subprocess.Popen(argv, env=child_environment(), **stdio)  # noqa: S603
+    process = subprocess.Popen(  # noqa: S603
+        argv, env=child_environment(backend=backend), **stdio
+    )
     TRACE.child_pid = process.pid
     TRACE.report(
         "child_started",
@@ -610,7 +634,7 @@ def _run_child(argv: list[str], stdio: dict[str, Any], stdio_mode: str) -> int:
     return process.wait()
 
 
-def _launch(executable: str, args: list[str]) -> int:
+def _launch(executable: str, args: list[str], backend: str | None = None) -> int:
     """Run native executables directly and Windows batch shims through COMSPEC.
 
     A deliberate refusal ends the process with a sentence naming what was found
@@ -632,7 +656,7 @@ def _launch(executable: str, args: list[str]) -> int:
     executable = resolution.path or executable
     stdio, stdio_mode = _child_stdio()
     try:
-        return _run_child(_child_argv(executable, args), stdio, stdio_mode)
+        return _run_child(_child_argv(executable, args), stdio, stdio_mode, backend)
     except OSError as exc:
         # The bare `[Errno 2] No such file or directory: 'codex.exe'` is the
         # message that sent an operator digging through config files for an hour.
@@ -734,7 +758,7 @@ def main() -> None:
     _promote(backend, native_id)
     exit_code = 130
     try:
-        exit_code = _launch(exe, command_args)
+        exit_code = _launch(exe, command_args, backend)
     except KeyboardInterrupt:
         # Reachable only where `_hold_console_signals` could not arm (a non-Windows
         # host, or one that refused the handler). Recorded rather than swallowed

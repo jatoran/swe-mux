@@ -865,6 +865,22 @@ class HarnessDescriptor:
     # was sent whole by the next Enter), so counting it there reads "empty" over a
     # standing draft - the false *safe* the estimate exists to avoid.
     interrupt_clears_composer: bool = True
+    # Environment that makes this CLI draw on the screen `screen` declares, for a CLI
+    # whose renderer is chosen by its environment rather than by a launch argument.
+    # Every terminal trait above is a measurement of one renderer, so a CLI that picks
+    # the other one on its own runs under rules written for a different program.
+    # Claude Code chooses between its fullscreen renderer (alternate screen, its own
+    # scroll viewport) and the main-screen one from its `tui` setting, which it can
+    # also ignore: 2.1.353 drew on the main screen under ConPTY despite
+    # `"tui": "fullscreen"` (measured 2026-12-21). On the main screen, mux's attach replay
+    # put bytes written at one width into xterm scrollback at another, and that scrollback
+    # read as garbled text (`features/backends.md`, "Pinned renderer"). `CLAUDE_CODE_NO_FLICKER=1`
+    # selects the fullscreen renderer whatever the setting says. Session policy rather
+    # than ambient configuration, like the forced-colour pair: applied below every
+    # per-session override (`spawn_contract.session_terminal_env`), dropped from the
+    # inherited environment (`spawn_contract.base_session_env`), and added by the agent
+    # shim for a CLI typed into a shell (`agent_launcher.child_environment`).
+    screen_env: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if not self.name or not self.display_name:
@@ -1383,6 +1399,9 @@ HARNESSES: dict[str, HarnessDescriptor] = {
         submission="terminal_line",
         root_completion="stop_or_transcript",
         screen="alternate",
+        # Pins the fullscreen renderer this descriptor's terminal traits were measured
+        # against; see the field's own comment for why the `tui` setting is not enough.
+        screen_env=(("CLAUDE_CODE_NO_FLICKER", "1"),),
         publishes_cli_state=True,
         # Absolute, not the `repaints_scrollback` exclusion: Claude's retained
         # alternate screen mangles a live WebGL context after a hidden pane returns
@@ -2746,6 +2765,36 @@ def replay_needs_repaint(name: object) -> bool:
     holds no transcript at all — is `repaints_scrollback`.
     """
     return isinstance(name, str) and name in HARNESSES and HARNESSES[name].screen == "alternate"
+
+
+def harness_screen_env(name: object) -> dict[str, str]:
+    """The environment that pins ``name`` to the screen its descriptor declares.
+
+    Empty for a shell, an unknown name, and every harness whose renderer is not chosen
+    by its environment. See `HarnessDescriptor.screen_env`.
+    """
+    if not isinstance(name, str) or name not in HARNESSES:
+        return {}
+    return dict(HARNESSES[name].screen_env)
+
+
+def screen_mismatch(name: object, observed: str | None) -> str | None:
+    """The screen a started CLI is drawing to, when it is not the one declared.
+
+    ``observed`` is the daemon's own reading of the child's screen switch
+    (`screen_mode.ScreenModeParser`): ``"alternate"``, ``"normal"``, or ``None`` when
+    the child never switched, which is the normal screen. Returns that effective
+    screen when it disagrees with the descriptor, else ``None``.
+
+    The answer is only meaningful once the CLI has taken its terminal over and the
+    reading covers every byte it wrote since its spawn; `CliStartup.screen_check_due`
+    is what says both are true. Every pulse and replay rule keyed on
+    `HarnessDescriptor.screen` is wrong for a session this returns non-None for.
+    """
+    if not isinstance(name, str) or name not in HARNESSES:
+        return None
+    effective = "alternate" if observed == "alternate" else "normal"
+    return effective if effective != HARNESSES[name].screen else None
 
 
 @dataclass(frozen=True, slots=True)

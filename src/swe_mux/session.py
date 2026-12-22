@@ -66,6 +66,7 @@ from .harness import (
     replay_needs_repaint,
     reports_lifecycle_hooks,
     require_backend,
+    screen_mismatch,
     suppresses_late_color_response,
     transcript_closes_every_turn,
 )
@@ -8218,6 +8219,45 @@ class SessionManager:
                 SESSION_LOOP_DRAIN_SECONDS,
             )
 
+    def _check_declared_screen(self, session: Session, observed: str | None) -> None:
+        """Compare the screen a freshly started CLI chose with the one its descriptor declares.
+
+        Every replay, repaint and scroll rule mux applies to a harness is keyed on
+        `HarnessDescriptor.screen`, and a CLI can change renderer under it with no other
+        visible symptom: Claude Code 2.1.353 drew on the main screen for three days while
+        mux pulsed and replayed it as fullscreen, and the first sign was garbled scrollback.
+        Reported, never acted on: the rules stay keyed on the declaration because the live
+        reading is not available for every session (an adopted session's switch may have
+        left the retained ring), and a rule that changed with the reading would change
+        behaviour across a daemon restart.
+        """
+        backend = session.record.backend
+        effective = screen_mismatch(backend, observed)
+        declared = HARNESSES[backend].screen if backend in HARNESSES else None
+        if effective is None:
+            log.info(
+                "harness_screen_checked session_id=%s backend=%s declared=%s observed=%s",
+                session.record.id,
+                backend,
+                declared,
+                observed or "normal",
+            )
+            return
+        log.warning(
+            "harness_screen_mismatch session_id=%s backend=%s declared=%s observed=%s",
+            session.record.id,
+            backend,
+            declared,
+            effective,
+        )
+        self.events.emit_background(
+            "harness_screen_mismatch",
+            session_id=session.record.id,
+            backend=backend,
+            declared=declared,
+            observed=effective,
+        )
+
     async def _fanout(self, session: Session) -> None:
         # unsupervised-loop-ok: scoped to one session, not the daemon. It ends with
         # its PTY, so it has no place in a registry keyed by singleton loop name.
@@ -8260,6 +8300,8 @@ class SessionManager:
                     session.record.backend,
                     at - startup.started_at,
                 )
+            if startup is not None and startup.screen_check_due(time.monotonic()):
+                self._check_declared_screen(session, stream.screen.mode)
             stream.sticky_modes.feed(chunk)
             previous_status = getattr(session.osc_signals, "status", None)
             osc_values = session.osc_signals.feed(chunk)

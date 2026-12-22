@@ -210,6 +210,20 @@ The descriptor is the source of truth for all generic surfaces.
   The last two are both derived from `screen == "alternate"` and are deliberately separate names rather than one: they fire on different events (a settled geometry change against an attach), and merging them would put a single docstring in charge of two failures that a future harness could exhibit independently.
   None of the three is a general WebGL-safety claim, which is `webgl_unsafe`: Claude does not repaint scrollback but is still WebGL-unsafe, because its retained alternate-screen surface has a separate live-context corruption mode with no override.
   The same flag gates the daemon's answer to a client `repaint` frame, because a harness that floods the ring with live-region repaint traffic is both the only one whose replay can parse to nothing and the only one that restates its transcript when pulsed (`features/sessions.md`).
+- **Pinned renderer.** A harness whose renderer is chosen by its environment declares `screen_env`, the environment that makes it draw on the screen `screen` declares, because every terminal trait is a measurement of one renderer.
+  Claude declares `CLAUDE_CODE_NO_FLICKER=1`.
+  Its `tui` setting chooses between a fullscreen renderer and a main-screen one, the main screen is what the CLI calls its default, and 2.1.353 ignored `"tui": "fullscreen"` under ConPTY (measured 2026-12-21).
+  On the main screen every replay and pulse rule keyed on `screen == "alternate"` is wrong, and the failure shows up as garbled scrollback.
+  Each attach replays the bounded window at the pane's current width, while the bytes were written at whatever width the PTY had then: an unattended spawn runs at 120 columns and is read at 95.
+  ConPTY places words with absolute column moves and the live region redraws with relative cursor-up, so those bytes land in permanent xterm scrollback as one word per row and as interleaved spinner frames.
+  A resize does not repair it: inline Claude repaints only the visible rows and never restates its history.
+  The pin is session policy, like the forced-colour pair.
+  `spawn_contract.session_terminal_env` applies it below every per-session layer, so a launch profile's or a task's own value opts a session out.
+  `spawn_contract.base_session_env` drops an inherited copy, because a daemon redeployed from inside a session inherits that session's value.
+  The agent shim adds it for a CLI typed into a shell unless the shell's environment already carries one (`agent_launcher.child_environment`).
+  A spawned agent's screen is checked once its startup is over (`CliStartup.screen_check_due`).
+  A screen that disagrees with the declaration is logged as `harness_screen_mismatch` and recorded as a session event carrying `backend`, `declared` and `observed`; a match is logged as `harness_screen_checked`.
+  The check reports and never acts: the live reading is not available for every session, because an adopted session's switch may have left the retained ring, and rules that followed it would change behaviour across a daemon restart.
 - Every harness declares its terminal surface traits: `webgl_unsafe`, `owns_scroll_viewport`, `applies_width_envelope`, `min_desktop_columns`, `suppresses_late_color_response`, `touch_scroll_rows_per_report`, and `app_tail_reset`.
   These are published to the browser, because a per-harness fact compiled into a frontend module is a second copy of a daemon-owned fact and drifts from it.
 - `app_tail_reset` says what returns a TUI's *own* scroll viewport to its newest output other than the scroll the browser forwards, which is the only movement the browser can count (`features/ui.md` carries the estimate it corrects).
@@ -1041,5 +1055,6 @@ this boundary is additionally scrubbed by `text_safety.utf8_safe`; see
 - Hook command: `src/swe_mux/hook_client.py`
 - Unicode boundary: `src/swe_mux/text_safety.py`
 - CLI shims: `src/swe_mux/launchers.py`, `src/swe_mux/agent_launcher.py`
+- Renderer pin and screen check: `src/swe_mux/spawn_contract.py` (`session_terminal_env`, `base_session_env`), `src/swe_mux/cli_startup.py` (`screen_check_due`), `tests/test_harness_screen_env.py`
 - Promotion lifecycle: `src/swe_mux/session.py`
 - Replay/readiness contract: `delivery-readiness.md`
