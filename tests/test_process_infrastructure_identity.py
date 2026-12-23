@@ -127,6 +127,7 @@ def install_table(
             pid: item.parent_pid for pid, item in table.items()
         }
     monkeypatch.setattr(processes, "psutil", SimpleNamespace(**namespace))
+    monkeypatch.setattr(processes, "windows_image_pids", lambda _: None)
     monkeypatch.setattr(processes, "process_exited", lambda _pid: None)
     monkeypatch.setattr(processes.os, "getpid", lambda: daemon_pid)
     monkeypatch.setattr(processes, "own_executable", lambda: APP_IMAGE)
@@ -358,6 +359,22 @@ def test_a_shell_nothing_points_at_is_still_enumerated_for_the_footer(
     footer = inspector._daemon_resources
     assert {member["pid"] for member in footer["members"]} == {800, 810, 900}
     assert footer["memory_bytes"] == 700
+
+
+def test_windows_image_candidates_still_require_the_exact_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from swe_mux import processes
+
+    other = str(Path(OTHER_IMAGE).with_name("swe-mux.exe"))
+    table = {
+        800: FakeProcess(800, 1, 50.0, image=APP_IMAGE),
+        801: FakeProcess(801, 1, 51.0, image=other),
+    }
+    install_table(monkeypatch, table, daemon_pid=900)
+    monkeypatch.setattr(processes, "windows_image_pids", lambda _: set(table))
+    monkeypatch.setattr(processes.psutil, "process_iter", lambda *_: pytest.fail("full exe scan"))
+    assert inspector_for()._scan_own_image_pids() == {800}
 
 
 def test_the_image_scan_is_not_repeated_on_every_pass(

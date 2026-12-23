@@ -154,6 +154,8 @@ Memory and process count go the other way on Windows: `GlobalMemoryStatusEx` and
 `process_exited(pid)` answers whether a pid names a running process before a caller builds a `psutil.Process` for it (the process inspector): `OpenProcess` plus a zero-timeout `WaitForSingleObject` with the GIL released.
 psutil learns that a pid is gone by enumerating every pid on the host with the GIL held (27 ms against 0.045 ms for a live pid on a 630-process host), including for an exited process whose parent still holds a handle to it.
 It returns `None` for a process this one may not open and on every other host, where psutil's own answer is cheap; a caller treats `None` as "ask psutil".
+`windows_image_pids(name)` filters one Toolhelp process snapshot by basename, with the GIL released during the Windows calls.
+The inspector verifies each candidate's full path and command before reserving it.
 Typechecked under both platforms by the gate.
 
 **Not:** a profiler, or anything another subsystem should poll.

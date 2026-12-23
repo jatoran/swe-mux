@@ -97,6 +97,9 @@
   table forces an immediate rescan, so a dead shell is never enumerated - and never becomes a
   recycled pid enumerated as swe-mux - for the rest of the interval. Nothing about attribution
   waits on the cadence; only what the runtime footer can see does.
+  On Windows a Toolhelp process snapshot supplies the basenames in one pass with the GIL released.
+  Only matching candidates need full path and helper-command verification.
+  A snapshot failure retains the previous candidates and skips the expensive per-process executable lookup.
   The upward edges deliberately carry **no** creation-time check, unlike every downward one.
   There a recycled parent pid splices in a process that is not ours; here the edge is only
   followed to a pid the image test has already declared ours, and a recycled pid running our
@@ -371,25 +374,34 @@ So while the worker process is ready (`design/features/worker-process.md`), the 
 
 - **What crosses.**
   Each pass the daemon sends the eight session-record fields a pass reads (`SESSION_FACT_FIELDS`: id, pid, state, root creation time, Project, run, job assignment, last activity), the supervisor's job-pid map, the supervisor pid, its own pid, the orphan grace and the priority target.
-  The worker answers with a delta: a process the daemon has never held goes whole, one it holds goes as the fields that changed (its command line, most of its bytes, never does), and an exited process pruned from retention goes as its key; plus the daemon's own resources, the machine-wide listener index, system CPU, the priority counts, and the ownership diagnostics when they changed.
+  The worker sends new processes in full and changed fields for known processes, including the final exit.
+  After encoding an exit it forgets the record and its comparison baseline together.
+  The daemon retains exited records for 24 hours and prunes them on successful background passes.
+  Each reply also carries daemon resources, the machine-wide listener index, system CPU, priority counts and any changed ownership diagnostics.
 - **What stays.**
   Everything that reads the result is unchanged and in the daemon: listener events, the background-annotation clear, `process_evidence` persistence, snapshots, previews and fleet intelligence all read the mirror.
   The delta is decoded in a thread and applied on the loop, so no reader sees a process half-updated.
 - **The worker is loaded before it samples.**
-  The daemon sends its whole mirror to a worker it has not loaded (`WorkerHost.generation` says which worker that is), and a worker that has not been loaded refuses to sample rather than answering with a delta that forgets everything.
-  A patch for a process the mirror lacks means the two copies diverged, and the next pass loads the worker again.
+  A new `WorkerHost.generation` receives only records without an exit time and the ownership diagnostics.
+  Each `processes.load` request carries at most 1 MiB and waits for acknowledgement before the next chunk.
+  The worker validates the transfer ID, byte offset and total, replaces its state only after the final chunk, and refuses sampling during a partial load.
+  A new first chunk supersedes an abandoned transfer.
+  An interrupted pass or a patch for a missing process invalidates the synchronization and forces a fresh load on the next pass.
 - **A read never waits on a pass in the worker.**
   The background loop keeps the mirror within a cadence of the live tree, so a non-forced read answers from it; only an action (and a forced Preview registration) asks for a fresh pass.
   In-process, where a pass costs the reader no IPC round trip, a stale read still samples as it always did.
 - **Host walks in the worker run one at a time.**
   The pass and the ghost-window sweep share the worker's `host_scan_lock`: on two threads they took one GIL in turn, and the sweep needs it once per top-level window, so under load a 4 ms sweep took 290 ms and a pass about 0.6 s.
-- **Any failure samples here.**
-  A worker that is not ready, a pass that fails or times out, or a refusal runs the pass in the daemon exactly as it ran before the worker existed, and marks the worker for a reload.
-  The startup pass waits up to 30 s for the worker first, because it is the cold one (20.7 s measured on a 482-process host) and it runs in a deferred task where waiting costs the start nothing.
+- **While the worker recovers, the daemon serves the last good readings.**
+  A failed or unavailable pass skips listener events, annotation changes and evidence writes.
+  The startup pass waits up to 30 seconds for the worker and carries startup revalidation forward until a pass succeeds.
+  Only disabling worker mode or running a standalone inspector enables in-process sampling.
+  A forced ownership check fails closed while inspection is unavailable, and the daemon never retries a lost action reply by signalling the process locally.
+  Optional port-conflict and unique-memory probes can be unavailable during recovery.
 - **Actions, port-conflict probes and unique memory go to the worker too**, because they need its handles and its process table.
   An action is verified and delivered there; the one exception is interrupting a session root, which goes through that session's PTY, so the worker verifies the root and the daemon writes the byte.
   A refusal there is the same `ValueError`, and the same 400, that it is here.
-- **`/api/diagnostics/background` → `process_sampling`** says where passes ran: `in_worker`, `remote_passes`, `local_passes`, `remote_failures` with `last_failure`, `loads`, and for the last pass its round trip, delta bytes, whole records and patches.
+- **`/api/diagnostics/background` → `process_sampling`** reports pass location, deferrals, failures, transfer sizes and the last successful pass (`design/interfaces.md`).
   `process_priority` reports the worker's counts while passes run there, because the worker holds the handles it lowers.
 
 ### Persisting evidence

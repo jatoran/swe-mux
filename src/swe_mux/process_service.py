@@ -11,7 +11,7 @@ a pass instead of the pass.
 **The sampler is the daemon's code, not a copy.** `ProcessService` feeds a
 `ProcessInspector` the eight session-record fields a pass reads
 (`processes.SESSION_FACT_FIELDS`) through a stand-in for the session manager, and
-calls the same `_collect_all` the daemon calls when no worker is ready. There is
+calls the same `_collect_all` the daemon calls with worker mode disabled. There is
 one sampling implementation and two processes that can run it.
 
 **Nothing here is state the daemon cannot give back.** The daemon's `owned` is a
@@ -32,7 +32,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -150,6 +149,9 @@ class ProcessService:
         )
         self.encoder = DeltaEncoder()
         self.loaded = False
+        self._load_id: str | None = None
+        self._load_total = 0
+        self._incoming = bytearray()
         self.passes = 0
         self._lock = asyncio.Lock()
         self._worker: Worker | None = None
@@ -164,7 +166,7 @@ class ProcessService:
 
     async def handle(self, method: str, header: dict[str, Any], payload: bytes) -> Reply:
         if method == "load":
-            return await self._load(payload)
+            return await self._load(header, payload)
         if method == "sample":
             return await self._sample(header, payload)
         if method == "act":
@@ -181,13 +183,38 @@ class ProcessService:
             }
         raise RequestRefused(f"unknown method {self.name}.{method}")
 
-    async def _load(self, payload: bytes) -> Reply:
-        data = await asyncio.to_thread(json.loads, payload or b"{}")
-        records = data.get("owned") if isinstance(data, dict) else None
-        if not isinstance(records, list):
-            raise RequestRefused("load needs an `owned` list")
-        diagnostics = data.get("diagnostics")
+    async def _load(self, header: dict[str, Any], payload: bytes) -> Reply:
+        """Stage one ordered transfer. Only a complete load replaces the sampler."""
         async with self._lock:
+            load_id = header.get("load_id")
+            offset = header.get("offset", 0)
+            total = header.get("total", len(payload))
+            if not isinstance(total, int) or not isinstance(offset, int) or not payload:
+                raise RequestRefused("invalid process load size")
+            if offset == 0:
+                # An abandoned load is superseded by the next first chunk.
+                self._incoming = bytearray()
+                self._load_id = load_id
+                self._load_total = total
+                self.loaded = False
+            if (
+                offset != len(self._incoming)
+                or total != self._load_total
+                or load_id != self._load_id
+                or (total != len(payload) and not load_id)
+                or offset + len(payload) > total
+            ):
+                raise RequestRefused("unexpected process load chunk")
+            self._incoming.extend(payload)
+            if len(self._incoming) < total:
+                return {"received": len(self._incoming)}
+            data_bytes, self._incoming = self._incoming, bytearray()
+            self._load_id = None
+            data = await asyncio.to_thread(json.loads, data_bytes)
+            records = data.get("owned") if isinstance(data, dict) else None
+            if not isinstance(records, list):
+                raise RequestRefused("load needs an `owned` list")
+            diagnostics = data.get("diagnostics")
             owned = {}
             for record in records:
                 if isinstance(record, dict):
@@ -202,23 +229,24 @@ class ProcessService:
                 ]
             self.encoder.reset(self.inspector)
             self.loaded = True
-        log.info("process sampler loaded with %d retained process(es)", len(owned))
+        log.info(
+            "process sampler loaded live=%d bytes=%d",
+            len(owned),
+            total,
+            extra={"process_load_id": load_id},
+        )
         return {"retained": len(owned)}
 
     async def _sample(self, header: dict[str, Any], payload: bytes) -> Reply:
-        if not self.loaded:
-            # A worker that restarted between the daemon's load and this pass: an
-            # empty sampler would answer with a delta that forgets every process
-            # the daemon holds, so it says so and the daemon loads it again.
-            raise RequestRefused("the process sampler has not been loaded")
         request = await asyncio.to_thread(json.loads, payload or b"{}")
         if not isinstance(request, dict):
             raise RequestRefused("sample needs a request object")
         startup = bool(header.get("startup"))
-        prune = bool(header.get("prune"))
         async with self._lock:
+            if not self.loaded:
+                raise RequestRefused("the process sampler has not been loaded")
             self._configure(request)
-            body = await asyncio.to_thread(self._pass, startup, prune)
+            body = await asyncio.to_thread(self._pass, startup)
             self.passes += 1
         return {"bytes": len(body)}, body
 
@@ -247,13 +275,18 @@ class ProcessService:
         if isinstance(priority, str):
             inspector.session_priority = priority
 
-    def _pass(self, startup: bool, prune: bool) -> bytes:
+    def _pass(self, startup: bool) -> bytes:
         """One collection pass and its delta. Runs in a thread, under the lock."""
         inspector = self.inspector
         inspector._collect_all(startup)
-        if prune:
-            inspector._prune_retention(time.time())
-        return self.encoder.encode(inspector)
+        body = self.encoder.encode(inspector)
+        # Deliver each exit once, then forget it on both sides of the delta
+        # comparison. A later "removed" would erase the daemon's history.
+        for key, process in list(inspector.owned.items()):
+            if process.exited_at is not None:
+                del inspector.owned[key]
+                del self.encoder.sent[key]
+        return body
 
     async def _act(self, header: dict[str, Any]) -> Reply:
         session_id = str(header.get("session_id") or "")

@@ -25,8 +25,9 @@ It hosts five services today:
   The daemon holds it in a kill-on-close reaper of its own (a Job object on Windows, a process group with a guardian on POSIX) that never contains a supervised session pid; the worker exits when its control connection closes; and it checks every five seconds that its daemon's pid still exists.
   A daemon restart, including a detach that keeps every session, therefore starts a fresh worker, unlike the PTY supervisor, which is built to outlive the daemon.
 - **Nothing waits on it.**
-  The daemon's `WorkerHost.call` raises `WorkerUnavailable` at once when no worker is connected, and every caller falls back to doing the work in the daemon, which is how it ran before the worker existed.
-  Canonical telemetry is the one exception, and its fallback is a buffer rather than the work: see below.
+  The daemon's `WorkerHost.call` raises `WorkerUnavailable` at once when no worker is connected.
+  Process inspection serves its last readings and retries on the next pass, while canonical telemetry buffers observations.
+  The other services can run locally during recovery.
 - **`worker_process_enabled`** (default on, applies at the next daemon start) turns it off; Settings → Processes has the switch.
 
 ## Moving a service into it
@@ -34,12 +35,14 @@ It hosts five services today:
 The process inspector is the pattern, and each rule in it answers a way the move could have changed behaviour.
 
 - **The worker runs the daemon's own code, not a copy.**
-  `process_service.py` feeds a `ProcessInspector` the facts it reads through a stand-in for the session manager and calls the same `_collect_all` the daemon calls when no worker is ready, so there is one implementation and two processes that can run it.
+  `process_service.py` feeds a `ProcessInspector` the facts it reads through a stand-in for the session manager and calls the same `_collect_all` the daemon calls with worker mode disabled.
 - **The daemon keeps what its readers read, as a mirror updated from deltas.**
   Every reader of `ProcessInspector.owned` - the Processes surfaces, previews, fleet intelligence, process evidence - is unchanged and in-process; only the pass moved.
 - **A restarted worker is reloaded before it is trusted.**
   `WorkerHost.generation` counts connected workers; a service compares it with the generation it last pushed its state to, and a worker that has not been loaded refuses to answer rather than answering from empty state.
-- **Every failure falls back to the daemon for that call**, and the next call reloads the worker first.
+- **A failed sampling pass leaves the mirror in place.**
+  The next pass reloads live records in acknowledged chunks and retries in the worker.
+  Windows process inspection can hold the GIL during a storage stall, so even a thread in the daemon would stall its event loop.
 - **Host walks share one lock.**
   The worker is one interpreter with one GIL, so two services walking the host on two threads convoy on it exactly as they did in the daemon; services that walk the host hold `Worker.host_scan_lock` (the process pass and the ghost-window sweep do).
 - **What only the daemon holds stays in the daemon.**
@@ -106,7 +109,8 @@ Requests are `<service>.<method>`, plus the built-ins `worker.stats` and `worker
 - `worker.log` in the data directory, rotating at 10 MB with three backups; each start names its pid and its daemon's.
 - `worker-console.log`: what the interpreter printed before logging started, truncated at a spawn once it passes 1 MiB.
 - `/api/diagnostics/background` → `worker`: `enabled`, `state` (`disabled`, `stopped`, `starting`, `running`, `backoff`), `ready`, `pid`, `launcher_pid`, `port`, `spawns`, `restarts`, `generation`, `last_exit_code`, `last_error`, `uptime_seconds`, `services`, `build`, `notices_unrouted`, and the connection's own counters.
-- `process_sampling` and `ghost_windows` on the same endpoint say where each service's work actually ran - in the worker, or in the daemon while it was away - and how often a call to it failed.
+- `process_sampling` and `ghost_windows` report where work ran and how often it failed.
+  `process_sampling.consecutive_deferrals` counts passes waiting for recovery and resets on success.
 - `transcript_discovery` counts discovery walks answered by the worker and here, and the last failure.
 - `canonical_telemetry` says whether the ledgers are in the worker (`in_worker`), how many worker generations they have been opened in (`worker_opens`), and what is waiting for one (`buffered_events`, `buffer_dropped`, `worker_unavailable`).
 

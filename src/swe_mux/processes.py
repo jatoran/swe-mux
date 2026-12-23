@@ -15,12 +15,13 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
+from uuid import uuid4
 
 from . import process_priority
 from .background_tasks import background
 from .errors import NotFound
 from .framed_ipc import RemoteError
-from .host_metrics import process_exited
+from .host_metrics import process_exited, windows_image_pids
 from .preview_pages import PageMark, PreviewPages, loopback_entry
 from .process_fingerprint import command_hash, process_identity
 from .ui_messages import ui_message
@@ -43,8 +44,11 @@ log = logging.getLogger(__name__)
 
 PROCESS_INSPECTOR_LOOP = "process-inspector"
 PROCESS_ATTRIBUTION_VERSION = 2
-#: How long the startup pass waits for the worker process before running here.
+#: How long startup waits before leaving the first pass to the background loop.
 STARTUP_WORKER_WAIT_SECONDS = 30.0
+#: One acknowledged slice at a time, well below both framed IPC's 16 MiB
+#: unwritten limit and its 64 MiB receive cap, even on a slow host.
+PROCESS_LOAD_CHUNK_BYTES = 1024 * 1024
 # Creation times round-trip through float seconds on both sides; the existing
 # ownership re-check uses the same tolerance.
 _CREATE_TIME_TOLERANCE_SECONDS = 0.01
@@ -530,13 +534,18 @@ class ProcessInspector:
         # mirror changed here (a restore, a pass run in-process) and must be loaded
         # into the worker before its next pass.
         self._synced_generation: int | None = None
+        self._startup_pending = False
         # The worker's last priority report, which `priority_stats` answers with.
         self._remote_priority: dict[str, Any] | None = None
         self._sampling: dict[str, Any] = {
             "remote_passes": 0,
             "local_passes": 0,
             "remote_failures": 0,
+            "deferred_passes": 0,
+            "consecutive_deferrals": 0,
             "loads": 0,
+            "last_load_bytes": 0,
+            "last_load_chunks": 0,
             "last_remote_seconds": None,
             "last_delta_bytes": 0,
             "last_upserts": 0,
@@ -658,7 +667,7 @@ class ProcessInspector:
             # The startup pass is the cold one - a full sweep measured at 20.7 s on a
             # 482-process host - and the whole point of the worker is that it is not
             # paid on this interpreter. This runs in a deferred task, so waiting for
-            # the worker costs the start nothing; past the bound it runs here.
+            # the worker costs the start nothing. A later pass can retry startup.
             worker = self._worker
             if worker is not None and getattr(worker, "enabled", False):
                 await worker.wait_ready(STARTUP_WORKER_WAIT_SECONDS)
@@ -727,7 +736,8 @@ class ProcessInspector:
             return
         await self._refresh_job_pids()
         async with self._sample_lock:
-            await self._sample_pass(startup=startup, prune=True)
+            if not await self._sample_pass(startup=startup, prune=True):
+                return  # No fresh evidence to publish or persist.
         now = time.time()
         # Escaped processes with current provenance remain owned. They are absent
         # from the downward walk by definition, but their live listener must agree
@@ -842,7 +852,7 @@ class ProcessInspector:
         if len(pids) < 2:
             self._answerers.pop((host, port), None)
             return None
-        if self._worker_usable() and self._synced_generation is not None:
+        if self._worker_synced():
             # The answerer probe reads the whole socket table and the description
             # opens foreign processes: both belong where the handles are.
             worker = self._worker
@@ -856,6 +866,8 @@ class ProcessInspector:
                 )
                 conflict = reply.get("conflict")
                 return conflict if isinstance(conflict, dict) else None
+        if self._worker_enabled():
+            return None
         now = time.monotonic()
         cached = self._answerers.get((host, port))
         fresh = cached is not None and now - cached[1] < PORT_CONFLICT_RECHECK_SECONDS
@@ -1041,7 +1053,7 @@ class ProcessInspector:
         pass in another process paid that pass's whole latency under load (measured,
         `DAEMON_LOAD_ISOLATION.md` item 20). ``force`` still samples.
         """
-        if not force and self._worker_usable() and self._synced_generation is not None:
+        if not force and self._worker_enabled():
             return
         due = force or self._sample_due()
         if due:
@@ -1050,7 +1062,9 @@ class ProcessInspector:
             # Re-checked under the lock: a caller ahead of this one may just have
             # collected.
             if force or (due and time.monotonic() - self._last_collect >= self.cadence):
-                await self._sample_pass(startup=False, prune=False)
+                refreshed = await self._sample_pass(startup=False, prune=False)
+                if force and not refreshed:
+                    raise ValueError(ui_message("processes.dfa823b9f8"))
 
     # -- where the pass runs -----------------------------------------------------------
 
@@ -1058,10 +1072,9 @@ class ProcessInspector:
         """Run sampling passes in `worker` (a `WorkerHost`) while it is ready.
 
         `owned` and the rest of the sampled state then become a mirror of the
-        worker's sampler, updated from a delta after each pass. Whenever no worker
-        is ready, or a pass there fails, the pass runs here exactly as it did
-        before the worker existed, and the mirror is loaded back into the next
-        worker before it samples again.
+        worker's sampler, updated from a delta after each pass. While the worker
+        recovers, serve the last good mirror. A Windows process lookup can hold
+        the GIL for tens of seconds even inside asyncio.to_thread.
         """
         self._worker = worker
         self._synced_generation = None
@@ -1075,50 +1088,79 @@ class ProcessInspector:
         """
         self._gateway = gateway
 
-    def _worker_usable(self) -> bool:
-        worker = self._worker
-        return worker is not None and bool(getattr(worker, "ready", False))
+    def _worker_enabled(self) -> bool:
+        return self._worker is not None and bool(getattr(self._worker, "enabled", True))
 
-    async def _sample_pass(self, *, startup: bool, prune: bool) -> None:
-        """One collection pass, in the worker when one is ready. Caller holds the lock."""
-        if self._worker_usable():
+    def _worker_synced(self) -> bool:
+        worker = self._worker
+        return (
+            worker is not None
+            and self._worker_enabled()
+            and bool(getattr(worker, "ready", False))
+            and self._synced_generation is not None
+            and self._synced_generation == worker.generation
+        )
+
+    async def _sample_pass(self, *, startup: bool, prune: bool) -> bool:
+        """Whether a fresh pass was applied. Caller holds the sample lock."""
+        self._startup_pending = self._startup_pending or startup
+        if self._worker_enabled():
+            worker = self._worker
+            assert worker is not None
+            if not worker.ready:
+                return self._defer_sample("worker unavailable")
             try:
-                await self._remote_pass(startup=startup, prune=prune)
-                return
-            except Exception as exc:  # noqa: BLE001 - every failure falls back to sampling here
+                await self._remote_pass(startup=self._startup_pending)
+            except asyncio.CancelledError:
+                # The worker may already have advanced its delta baseline.
                 self._synced_generation = None
+                raise
+            except Exception as exc:  # noqa: BLE001 - retry from the mirror next pass
                 self._sampling["remote_failures"] += 1
-                self._sampling["last_failure"] = f"{type(exc).__name__}: {exc}"[:300]
-                failures = self._sampling["remote_failures"]
-                if failures == 1 or failures % 50 == 0:
-                    log.warning(
-                        "process sampling in the worker failed (%s); sampling in the daemon "
-                        "this pass (%d failure(s) so far)",
-                        self._sampling["last_failure"],
-                        failures,
-                    )
-        await asyncio.to_thread(self._collect_all, startup)
+                return self._defer_sample(f"{type(exc).__name__}: {exc}"[:300])
+        else:
+            await asyncio.to_thread(self._collect_all, self._startup_pending)
+            self._sampling["local_passes"] += 1
+            self._synced_generation = None
+        self._startup_pending = False
+        if deferred := self._sampling["consecutive_deferrals"]:
+            log.info("process sampling resumed after %d deferred passes", deferred)
+            self._sampling["consecutive_deferrals"] = 0
         if prune:
             self._prune_retention(time.time())
-        self._sampling["local_passes"] += 1
-        # The mirror moved here; the worker's copy is no longer it.
+        return True
+
+    def _defer_sample(self, reason: str) -> bool:
         self._synced_generation = None
+        self._sampling["deferred_passes"] += 1
+        self._sampling["consecutive_deferrals"] += 1
+        count = self._sampling["consecutive_deferrals"]
+        if count == 1 or count % 50 == 0 or reason != self._sampling["last_failure"]:
+            log.warning(
+                "process sampling deferred, keeping last readings (%s) consecutive=%d",
+                reason,
+                count,
+                extra={"process_sample_deferrals": count, "process_sample_failure": reason},
+            )
+        self._sampling["last_failure"] = reason
+        return False
 
     def _prune_retention(self, now: float) -> None:
         """Forget ended processes older than `ENDED_RETENTION_SECONDS`."""
-        self.owned = {
-            key: process
+        expired = [
+            key
             for key, process in self.owned.items()
-            if process.exited_at is None or now - process.exited_at < ENDED_RETENTION_SECONDS
-        }
+            if process.exited_at is not None and now - process.exited_at >= ENDED_RETENTION_SECONDS
+        ]
+        for key in expired:
+            del self.owned[key]
 
-    async def _remote_pass(self, *, startup: bool, prune: bool) -> None:
+    async def _remote_pass(self, *, startup: bool) -> None:
         worker = self._worker
         assert worker is not None
-        generation = getattr(worker, "generation", None)
-        if self._synced_generation is None or self._synced_generation != generation:
+        generation = worker.generation
+        if self._synced_generation != generation:
             await self._load_worker(worker)
-            self._synced_generation = generation
         facts = [session_facts(session) for session in self.sessions.sessions.values()]
         request = {
             "sessions": facts,
@@ -1133,16 +1175,14 @@ class ProcessInspector:
         _, payload = await worker.call(
             "processes",
             "sample",
-            {"startup": startup, "prune": prune},
+            {"startup": startup},
             json.dumps(request).encode("utf-8"),
             timeout_seconds=max(60.0, self.cadence * 6),
         )
         delta = await asyncio.to_thread(_decode_delta, payload)
-        if not self._apply_delta(delta):
-            # A patch for a process the mirror does not hold: the two copies have
-            # diverged, so the next pass loads this one into the worker again.
-            self._synced_generation = None
-            log.warning("process sampler mirror diverged from the worker; reloading it")
+        if worker.generation != generation or not self._apply_delta(delta):
+            raise RuntimeError("process sampler changed or diverged during the pass")
+        self._synced_generation = generation
         self._last_collect = time.monotonic()
         self._sampling["remote_passes"] += 1
         self._sampling["last_remote_seconds"] = round(time.perf_counter() - started, 4)
@@ -1150,21 +1190,37 @@ class ProcessInspector:
         self._sampling["last_upserts"] = len(delta["upserts"])
         self._sampling["last_patches"] = len(delta["patches"])
 
+    def _encode_live_mirror(self) -> tuple[bytes, int]:
+        # Exited records belong to the daemon's 24-hour history. Replaying it
+        # used to send 80+ MB on every restart, growing with every short-lived tool.
+        live = [owned_to_wire(item) for item in self.owned.values() if item.exited_at is None]
+        data = {"owned": live, "diagnostics": self._ownership_diagnostics}
+        return json.dumps(data, separators=(",", ":")).encode("utf-8"), len(live)
+
     async def _load_worker(self, worker: Any) -> None:
-        """Replace the worker sampler's state with this mirror."""
-        payload = await asyncio.to_thread(
-            lambda: json.dumps(
-                {
-                    "owned": [owned_to_wire(item) for item in self.owned.values()],
-                    "diagnostics": list(self._ownership_diagnostics),
-                }
-            )
-        )
-        await worker.call("processes", "load", {}, payload.encode("utf-8"), timeout_seconds=120.0)
+        """Replace the worker's live state, with one acknowledged chunk in flight."""
+        generation = worker.generation
+        payload, count = await asyncio.to_thread(self._encode_live_mirror)
+        load_id = uuid4().hex
+        offsets = range(0, len(payload), PROCESS_LOAD_CHUNK_BYTES)
+        for offset in offsets:
+            if generation != worker.generation:
+                raise RuntimeError("worker changed during process load")
+            header = {"load_id": load_id, "offset": offset, "total": len(payload)}
+            chunk = payload[offset : offset + PROCESS_LOAD_CHUNK_BYTES]
+            reply, _ = await worker.call("processes", "load", header, chunk, timeout_seconds=120.0)
+        if generation != worker.generation or reply.get("retained") != count:
+            raise RuntimeError("worker did not confirm the complete process load")
         self._sampling["loads"] += 1
+        self._sampling["last_load_bytes"] = len(payload)
+        self._sampling["last_load_chunks"] = len(offsets)
         log.info(
-            "process sampler loaded into the worker with %d retained process(es)",
-            len(self.owned),
+            "process sampler loaded generation=%d live=%d bytes=%d chunks=%d",
+            generation,
+            count,
+            len(payload),
+            len(offsets),
+            extra={"worker_generation": generation, "process_load_id": load_id},
         )
 
     def _apply_delta(self, delta: dict[str, Any]) -> bool:
@@ -1174,14 +1230,12 @@ class ProcessInspector:
         decoding and building the new records, already happened in a thread.
         """
         owned = self.owned
-        coherent = True
+        if any(key not in owned for key, _ in delta["patches"]):
+            return False
         for key, item in delta["upserts"]:
             owned[key] = item
         for key, changed in delta["patches"]:
-            target = owned.get(key)
-            if target is None:
-                coherent = False
-                continue
+            target = owned[key]
             for name, value in changed.items():
                 if name in _OWNED_PROCESS_FIELD_SET:
                     setattr(target, name, value)
@@ -1193,12 +1247,12 @@ class ProcessInspector:
         if delta["diagnostics"] is not None:
             self._ownership_diagnostics = delta["diagnostics"]
         self._remote_priority = delta["priority"]
-        return coherent
+        return True
 
     def sampling_stats(self) -> dict[str, Any]:
         """Where passes ran and what they cost, for `/api/diagnostics/background`."""
         return {
-            "in_worker": self._worker_usable() and self._synced_generation is not None,
+            "in_worker": self._worker_synced(),
             "worker_attached": self._worker is not None,
             **self._sampling,
         }
@@ -1551,10 +1605,8 @@ class ProcessInspector:
         Only the enumeration needs this. Reservation asks `_is_own_image` about the
         pid in front of it and is never delayed by the cadence; what the scan adds is
         the ability to *find* a desktop shell nothing points at, so the runtime footer
-        can report it. `process_iter` is filtered on the image's file name first,
-        because that is the cheap half of the identity and the exact-path check that
-        decides the answer then runs on a handful of processes rather than on every
-        one the machine has.
+        can report it. Windows supplies basenames in a single Toolhelp snapshot,
+        so only candidates need the full path and command check.
         """
         if self._own_executable is None or psutil is None:
             return set()
@@ -1567,24 +1619,25 @@ class ProcessInspector:
         )
         if fresh and now - self._own_image_scanned_at < OWN_IMAGE_SCAN_SECONDS:
             return self._own_image_pids
-        iterator = getattr(psutil, "process_iter", None)
-        if iterator is None:
-            return self._own_image_pids
         wanted = Path(self._own_executable).name.casefold()
-        found: set[int] = set()
         try:
-            for process in iterator(["pid", "name"]):
-                try:
-                    name = str((process.info or {}).get("name") or "")
-                except (psutil.NoSuchProcess, psutil.AccessDenied, OSError, AttributeError):
-                    continue
-                if name.casefold() != wanted:
-                    continue
-                pid = int(process.pid)
-                if self._is_own_image(pid):
-                    found.add(pid)
-        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+            candidates = windows_image_pids(wanted)
+            if candidates is None:
+                iterator = getattr(psutil, "process_iter", None)
+                if iterator is None:
+                    return self._own_image_pids
+                candidates = set()
+                for process in iterator(["pid", "name"]):
+                    try:
+                        name = str((process.info or {}).get("name") or "")
+                    except (psutil.NoSuchProcess, psutil.AccessDenied, OSError, AttributeError):
+                        continue
+                    if name.casefold() == wanted:
+                        candidates.add(int(process.pid))
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError) as exc:
+            log.debug("process image enumeration unavailable: %s", exc)
             return self._own_image_pids
+        found = {pid for pid in candidates if self._is_own_image(pid)}
         self._own_image_pids = found
         self._own_image_scanned_at = now
         return found
@@ -2154,7 +2207,7 @@ class ProcessInspector:
 
     async def _unique_memory(self, pids: list[int]) -> dict[int, int]:
         """`_collect_unique_memory`, in the worker while passes run there."""
-        if self._worker_usable() and self._synced_generation is not None:
+        if self._worker_synced():
             worker = self._worker
             assert worker is not None
             try:
@@ -2166,8 +2219,10 @@ class ProcessInspector:
                     timeout_seconds=60.0,
                 )
                 return {int(pid): int(value) for pid, value in json.loads(payload).items()}
-            except Exception:  # noqa: BLE001 - USS is an optional column; read it here instead
-                log.debug("unique memory from the worker failed; reading it here", exc_info=True)
+            except Exception:  # noqa: BLE001 - USS is an optional column
+                log.debug("unique memory from the worker unavailable", exc_info=True)
+        if self._worker_enabled():
+            return {}
         return await asyncio.to_thread(self._collect_unique_memory, pids)
 
     def _connections_by_pid(self) -> dict[int, list[Any]]:
@@ -2993,11 +3048,12 @@ class ProcessInspector:
         """Verify and signal in the worker; None when there is none to ask.
 
         The worker holds the handles and the fresh process table the check is made
-        against. A refusal there is the same `ValueError` it would be here; a worker
-        that went away before answering leaves the action to this process.
+        against. A lost reply must never lead to a second signal in the daemon.
         """
-        if not (self._worker_usable() and self._synced_generation is not None):
+        if not self._worker_enabled():
             return None
+        if not self._worker_synced():
+            raise ValueError(ui_message("processes.dfa823b9f8"))
         from .worker_host import WorkerUnavailable
 
         worker = self._worker
@@ -3014,8 +3070,8 @@ class ProcessInspector:
                 },
                 timeout_seconds=30.0,
             )
-        except WorkerUnavailable:
-            return None
+        except (WorkerUnavailable, TimeoutError) as exc:
+            raise ValueError(ui_message("processes.dfa823b9f8")) from exc
         except RemoteError as exc:
             raise RuntimeError(ui_message("processes.b4dd515702", value1=exc.error)) from exc
         refused = reply.get("refused")
@@ -3054,7 +3110,12 @@ class ProcessInspector:
             pid=pid,
             action=action,
         )
-        return await self.snapshot(session_id, force=True)
+        # The action succeeded. A failing follow-up refresh must not tell the
+        # operator that the signal failed and invite them to send it again.
+        if remote is not None:
+            with suppress(ValueError):
+                await self._ensure_sampled(force=True)
+        return await self.snapshot(session_id, force=remote is None)
 
 
 def preview_id(project_id: str, scheme: str, host: str, port: int) -> str:

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -15,6 +16,7 @@ from swe_mux.host_metrics import (
     host_process_count,
     process_exited,
     process_start_stamp,
+    windows_image_pids,
 )
 
 
@@ -82,3 +84,12 @@ def test_host_readings_are_plausible() -> None:
     assert memory is not None and 0.0 < memory <= 100.0
     count = host_process_count()
     assert count is not None and count > 1
+
+
+def test_windows_image_snapshot_finds_the_current_process_by_basename() -> None:
+    pids = windows_image_pids(Path(sys.executable).name.upper())
+    if sys.platform == "win32":
+        assert pids is not None and os.getpid() in pids
+        assert windows_image_pids("nonexistent-swe-mux-test-image.exe") == set()
+    else:
+        assert pids is None

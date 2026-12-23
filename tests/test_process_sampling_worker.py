@@ -22,6 +22,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,7 +44,7 @@ from swe_mux.processes import (
     _decode_delta,
     session_facts,
 )
-from swe_mux.worker_host import WorkerHost
+from swe_mux.worker_host import WorkerHost, WorkerUnavailable
 from tests.support.pty_sessions import recording_session
 from tests.support.settle import until
 
@@ -229,7 +230,7 @@ class FlakyWorker:
         raise RemoteError("worker exploded", {})
 
 
-async def test_a_failing_worker_pass_falls_back_to_a_pass_here(
+async def test_a_failing_worker_keeps_the_mirror_without_a_local_host_walk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     inspector = ProcessInspector(cast(Any, SimpleNamespace(sessions={})), EventBus())
@@ -238,14 +239,80 @@ async def test_a_failing_worker_pass_falls_back_to_a_pass_here(
     worker = FlakyWorker()
     inspector.attach_worker(worker)
 
-    await inspector._sample_pass(startup=False, prune=False)
+    inspector.owned[(100, 10.25)] = owned(100, 10.25)
+    before = snapshots(inspector)
+    await inspector.reconcile()
 
     assert worker.calls == ["processes.load"], "a load comes first, and it is what failed"
-    assert collected == [True], "the pass ran here instead"
+    assert snapshots(inspector) == before and collected == []
     stats = inspector.sampling_stats()
-    assert stats["remote_failures"] == 1 and stats["local_passes"] == 1
+    assert stats["remote_failures"] == 1 and stats["local_passes"] == 0
+    assert stats["deferred_passes"] == stats["consecutive_deferrals"] == 1
     assert "worker exploded" in stats["last_failure"]
     assert stats["in_worker"] is False
+
+    worker.ready = False
+    await inspector.snapshot_all()
+    with pytest.raises(ValueError, match="inspection is unavailable"):
+        await inspector.act("session-a", 100, "terminate")
+    assert not collected
+    assert inspector.sampling_stats()["deferred_passes"] == 2
+
+    worker.enabled = False
+    await inspector.reconcile()
+    assert collected == [True], "explicitly disabling the worker still runs the local sampler"
+
+
+async def test_action_is_never_replayed_when_the_worker_loses_the_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inspector = sampler()
+    worker = FlakyWorker()
+    inspector.attach_worker(worker)
+    inspector._synced_generation = worker.generation
+
+    async def unavailable(*args: Any, **kwargs: Any) -> None:
+        raise WorkerUnavailable("lost connection")
+
+    monkeypatch.setattr(worker, "call", unavailable)
+    with pytest.raises(ValueError, match="inspection is unavailable"):
+        await inspector._remote_act("session-a", 100, "terminate", None)
+
+
+async def test_incomplete_load_is_unusable_and_retry_replaces_it() -> None:
+    service = ProcessService()
+    old = sampler()
+    old.owned[(100, 10.25)] = owned(100, 10.25)
+    await service.handle("load", {}, old._encode_live_mirror()[0])
+    payload = b'{"owned":[]}'
+    fields = {"load_id": "first", "total": len(payload)}
+    assert await service.handle("load", fields, payload[:5]) == {"received": 5}
+    with pytest.raises(RequestRefused, match="not been loaded"):
+        await service.handle("sample", {}, b"{}")
+    for bad in ({"offset": 6}, {"offset": 5, "load_id": "stranger"}):
+        with pytest.raises(RequestRefused, match="unexpected process load"):
+            await service.handle("load", {**fields, **bad}, payload[5:])
+    assert snapshots(service.inspector) == snapshots(old)
+    await service.handle("load", {"load_id": "retry"}, payload)
+    assert service.loaded and not service.inspector.owned
+
+
+async def test_an_exit_is_sent_once_and_retained_only_in_the_daemon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = ProcessService()
+    mirror = sampler()
+    key = (100, 10.25)
+    mirror.owned[key] = owned(*key)
+    await service.handle("load", {}, mirror._encode_live_mirror()[0])
+    monkeypatch.setattr(service.inspector, "_collect_all", lambda *_: [])
+    service.inspector.owned[key].exited_at = 123.0
+    for _ in range(2):
+        assert mirror._apply_delta(_decode_delta(service._pass(False)))
+        assert mirror.owned[key].exited_at == 123.0
+        assert key not in service.inspector.owned and key not in service.encoder.sent
+    mirror._prune_retention(123.0 + 24 * 3600)
+    assert key not in mirror.owned
 
 
 @dataclass
@@ -256,12 +323,48 @@ class CountingWorker:
     enabled: bool = True
     generation: int = 1
     calls: list[str] = field(default_factory=list)
+    startups: list[bool] = field(default_factory=list)
 
-    async def call(self, service: str, method: str, *_: Any, **__: Any) -> Any:
+    async def call(self, service: str, method: str, fields: Any, *_: Any, **__: Any) -> Any:
         self.calls.append(method)
         if method == "sample":
+            self.startups.append(fields["startup"])
             return {}, json.dumps({"upserts": [], "patches": [], "removed": []}).encode()
-        return {}, b""
+        return {"retained": 0}, b""
+
+
+async def test_deferred_startup_revalidates_on_the_first_available_pass() -> None:
+    inspector = sampler()
+    worker = CountingWorker(ready=False)
+    inspector.attach_worker(worker)
+    await inspector.reconcile(startup=True)
+    assert not worker.calls
+    worker.ready = True
+    await inspector.reconcile()
+    await inspector.reconcile()
+    assert worker.calls == ["load", "sample", "sample"]
+    assert worker.startups == [True, False]
+    assert inspector.sampling_stats()["consecutive_deferrals"] == 0
+
+
+async def test_an_interrupted_pass_reloads_before_trusting_more_deltas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inspector = sampler()
+    worker = CountingWorker()
+    inspector.attach_worker(worker)
+    await inspector.reconcile()
+
+    async def timeout(*args: Any, **kwargs: Any) -> None:
+        raise TimeoutError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(worker, "call", timeout)
+        await inspector.reconcile()
+    assert not inspector.sampling_stats()["in_worker"]
+    await inspector.reconcile()
+    assert worker.calls == ["load", "sample", "load", "sample"]
+    assert inspector.sampling_stats()["local_passes"] == 0
 
 
 async def test_a_read_never_waits_on_a_pass_in_the_worker(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -516,6 +619,26 @@ async def test_actions_run_in_the_worker_and_a_root_is_interrupted_through_its_p
             await inspector.act("s1", leaf, "terminate")
             await until(lambda: not _alive(leaf), seconds=30, what="the leaf terminated")
             assert _alive(tree.root)
+
+
+async def test_large_process_history_cannot_overflow_a_real_worker(tmp_path: Path) -> None:
+    inspector = sampler()
+    # Share the string in memory. Sending all these records would exceed both
+    # the 16 MiB transport backlog and the 64 MiB frame limit.
+    command = "x" * (1024 * 1024)
+    for pid in range(80):
+        inspector.owned[pid, 1.0] = owned(pid, 1.0, command=command, exited_at=time.time())
+    for pid in (100, 101):
+        inspector.owned[pid, 2.0] = owned(pid, 2.0, command=command)
+    async with hosting(tmp_path) as host:
+        inspector.attach_worker(host)
+        await inspector._load_worker(host)
+        stats = inspector.sampling_stats()
+        assert stats["last_load_chunks"] == 3
+        assert stats["last_load_bytes"] < 3 * 1024 * 1024
+        reply, _ = await host.call("processes", "stats")
+        assert reply["loaded"] and reply["retained"] == 2
+        assert len(inspector.owned) == 82 and host.generation == 1
 
 
 async def test_a_restarted_worker_is_reloaded_before_it_samples(tmp_path: Path) -> None:

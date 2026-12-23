@@ -103,6 +103,7 @@ def test_session_descendants_are_lowered_and_the_daemon_successor_is_not(
         ),
     )
     monkeypatch.setattr(processes, "process_exited", lambda _pid: None)
+    monkeypatch.setattr(processes, "windows_image_pids", lambda _: set(images))
     sessions = SimpleNamespace(
         sessions={"session-a": SimpleNamespace(record=_record(500))},
         resolve=lambda _identity: None,

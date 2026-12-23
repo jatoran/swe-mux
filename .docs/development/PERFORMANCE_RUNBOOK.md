@@ -282,6 +282,13 @@ The sibling symptom was brief refusals rather than lag: a client that times out 
 When a long-lived daemon feels slow, read the request rate per path in `access.log` and the event rate per type in `mux.db` (`events`) before profiling: a cost that is cheap per call and wrong per event is invisible in any single request and obvious in the counts.
 Then take a `py-spy record --gil --threads` profile, which shows only the thread holding the GIL and so names what is actually starving the loop.
 
+**When the worker repeatedly restarts, check process sampling.**
+Compare `worker.log` frame refusals with `worker.restarts` and `process_sampling` on `GET /api/diagnostics/background`.
+On 2026-12-22 a timed-out sample triggered an 80 MB reload of live and exited processes against a 64 MiB frame limit.
+The resulting local fallback held the daemon GIL in `_scan_own_image_pids` during a 53.55 s stall.
+The inspector now sends only live rows in 1 MiB chunks and waits for the worker to recover.
+Expect `last_load_chunks` to track `last_load_bytes`, `consecutive_deferrals` to return to zero, `remote_passes` to advance and `local_passes` to stay zero with worker mode enabled.
+
 **Disk that is busy with nothing visible running: read the canonical telemetry block.**
 On 2026-10-12 the canonical ledger was reading about 330 GiB a day out of its own files, none of it on the loop, so no loop metric showed it.
 A month that kept receiving late entity evidence was resealed after every write that unsealed it - a `quick_check` and a SHA-256 of a 6 GiB segment, 27 times that day - and the writes came from the reconcilers re-inserting the 32 MiB tail of every growing transcript as new evidence on every pass (`development/TELEMETRY_HARDENING.md` § Seal loop and full re-reads).

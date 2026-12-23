@@ -199,6 +199,19 @@ def process_exited(pid: int) -> bool | None:
     return None
 
 
+def windows_image_pids(name: str) -> set[int] | None:
+    """Find candidates by image basename without opening every executable.
+
+    Windows psutil.Process.name() asks for a full executable path and can
+    block on storage with the GIL held. Toolhelp supplies all basenames in
+    one process snapshot. Callers must still verify each candidate's identity.
+    Other platforms use their usual process iterator.
+    """
+    if sys.platform == "win32":
+        return _image_pids(name.casefold())
+    return None
+
+
 if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
@@ -272,6 +285,48 @@ if sys.platform == "win32":
     _CloseProcessHandle = _released.CloseHandle
     _CloseProcessHandle.argtypes = [wintypes.HANDLE]
     _CloseProcessHandle.restype = wintypes.BOOL
+
+    class _ProcessEntry(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", wintypes.LONG),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * wintypes.MAX_PATH),
+        ]
+
+    _CreateSnapshot = _released.CreateToolhelp32Snapshot
+    _CreateSnapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    _CreateSnapshot.restype = wintypes.HANDLE
+    _ProcessFirst = _released.Process32FirstW
+    _ProcessNext = _released.Process32NextW
+    for _read_entry in (_ProcessFirst, _ProcessNext):
+        _read_entry.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry)]
+        _read_entry.restype = wintypes.BOOL
+
+    def _image_pids(wanted: str) -> set[int]:
+        handle = _CreateSnapshot(0x00000002, 0)  # TH32CS_SNAPPROCESS
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            entry = _ProcessEntry()
+            entry.dwSize = ctypes.sizeof(entry)
+            found: set[int] = set()
+            more = _ProcessFirst(handle, ctypes.byref(entry))
+            while more:
+                if entry.szExeFile.casefold() == wanted:
+                    found.add(entry.th32ProcessID)
+                more = _ProcessNext(handle, ctypes.byref(entry))
+            if ctypes.get_last_error() != 18:  # ERROR_NO_MORE_FILES
+                raise ctypes.WinError(ctypes.get_last_error())
+            return found
+        finally:
+            _CloseProcessHandle(handle)
 
     def _windows_process_start_stamp(pid: int) -> int | None:
         handle = _OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)

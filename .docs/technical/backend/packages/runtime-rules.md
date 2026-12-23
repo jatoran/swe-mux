@@ -258,7 +258,9 @@ Add the message, let an older supervisor answer "unknown message type", and degr
 A process is a frozen entry flag plus a `FramedServer`/`connect` pair on loopback with a fresh `new_token()`, and bulk bytes go in the payload, because every header is decoded as JSON on the receiving loop.
 
 **Work that moves into the worker process keeps a daemon fallback, and never writes `mux.db` from there** (`design/features/worker-process.md`).
-`WorkerHost.call` raises `WorkerUnavailable` instead of waiting for a restart, so a caller either runs the work in the daemon as it did before or reports that it could not, and a service's state is something the daemon pushes in an `on_ready` hook, because a restarted worker remembers nothing.
+`WorkerHost.call` raises `WorkerUnavailable` immediately, and a restarted worker needs its state before serving new work.
+The process inspector serves its cached readings until the worker accepts a fresh load and completes a pass.
+Never move a failed host scan onto a daemon thread in worker mode, since a single Windows executable lookup can block every Python thread.
 The worker is the daemon's own child and must never be spawned to break away: it dies with the daemon, unlike the supervisor.
 
 **The terminal gateway is the opposite on every one of those points, deliberately** (`design/features/terminal-gateway.md`).

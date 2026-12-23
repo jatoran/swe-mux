@@ -18,7 +18,9 @@ Periodic psutil work in this area is the daemon's largest measured cost centre; 
 - The `background_tasks` fast-clear, since a descendant older than the annotation cannot be its task.
 - Changed-only evidence persistence: `OwnedProcess.observation()` is the stored row, `observation_fingerprint()` decides whether it changed, and `ProcessInspector._persist_observations` builds the rows in a worker thread under `_sample_lock`. `OwnedProcess.snapshot()` copies one level deep instead of calling `dataclasses.asdict`, which was the loop's largest cost on a long-running daemon.
 - Reserved Preview destinations: `PreviewRegistry(reserved_ports=...)`, `ProcessInspector.infrastructure_loopback_ports()`, and `PreviewDestinationReserved`.
-- Where a pass runs: `attach_worker` hands passes, actions, port-conflict probes and unique-memory reads to the worker process while it is ready, keeps `owned` as a mirror applied from `_decode_delta` on the loop, reloads a worker whose `generation` it has not loaded, and samples in-process on any failure (`sampling_stats()`).
+- `attach_worker` hands passes, actions, port-conflict probes and unique-memory reads to the worker.
+  `_load_worker` sends live records in acknowledged chunks, `_apply_delta` updates the mirror on the loop, and `_defer_sample` keeps the last readings through outages.
+  The daemon owns exit retention and only samples locally with worker mode off.
   The wire is defined here: `SESSION_FACT_FIELDS`, `owned_to_wire`/`owned_from_wire`, `owned_key`, `listen_index_to_wire`.
 - Importable by the worker without the daemon: the session model, the event bus and aiohttp are imported only for type checking or where a daemon-only method uses them, which a worker that imports `session` would otherwise pay seventy modules for.
 
@@ -27,7 +29,8 @@ Periodic psutil work in this area is the daemon's largest measured cost centre; 
 ## `process_service.py`
 
 The worker process's `processes` service: a `ProcessInspector` fed the daemon's session facts through `SampledSessions`, a `DeltaEncoder` that sends what the daemon's mirror lacks (whole records for new processes, changed fields for known ones, keys for removed ones), and `load`, `sample`, `act`, `port_conflict` and `unique_memory`, serialised by one lock because the pass runs in a thread.
-A worker that has not been loaded refuses to sample.
+A worker refuses to sample until the entire load arrives in order.
+After encoding an exit, `_pass` drops the row from both the sampler and the encoder baseline so no removal reaches the daemon on the next pass.
 
 **Not:** a second sampling implementation - every pass is `ProcessInspector._collect_all` - nor anything that writes `mux.db`, emits events or touches a PTY.
 
