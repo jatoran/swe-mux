@@ -148,6 +148,11 @@ _FUNCTION_ALLOWLIST: dict[str, str] = {
     "conversation_index.py::<module>": (
         "dialect-keyed record reducers, skip test and segment reader, not harnesses"
     ),
+    # `test_every_harness_that_reports_usage_is_measured` fails on a dialect missing here.
+    "usage_reader.py::<module>": "dialect-keyed usage readers, not harnesses",
+    "usage_indexer.py::UsageMeasurer._files": (
+        "compares dialects, not harnesses; an unlisted one is read as a single file"
+    ),
     # Anchored dispatches whose `assert_never` the scanner cannot see from here.
     "adapters/__init__.py::build_agent_adapter": "adapter-family dispatch, assert_never anchored",
 }

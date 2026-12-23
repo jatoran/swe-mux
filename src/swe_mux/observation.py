@@ -62,6 +62,7 @@ from .text_safety import utf8_safe
 from .tool_evidence import tool_call_evidence
 from .transcript_view import assistant_message_text
 from .ui_messages import ui_message
+from .usage_reader import ClaudeRunTotals, claude_tokens
 
 log = logging.getLogger(__name__)
 
@@ -2451,6 +2452,19 @@ def _reset_worked_for_replay(session: Session) -> None:
     live from zero.
     """
     session.record.worked_ms = 0.0
+    # A Claude transcript states usage per message, so its running total is rebuilt by
+    # the same pass for the same reason.
+    _observation_state(session).pop(CLAUDE_TOTALS_KEY, None)
+
+
+#: Observation-state key for the running token totals of a Claude conversation.
+CLAUDE_TOTALS_KEY = "claude_totals"
+
+
+def _claude_run_totals(session: Session) -> ClaudeRunTotals:
+    totals = _observation_state(session).setdefault(CLAUDE_TOTALS_KEY, ClaudeRunTotals())
+    assert isinstance(totals, ClaudeRunTotals)
+    return totals
 
 
 def _turn_close_landed(session: Session, accepted: bool) -> bool:
@@ -5375,32 +5389,38 @@ async def _transition(
     return True
 
 
-def _apply_claude_usage(record: Any, message: dict[str, Any]) -> bool:
-    """Fold one assistant message's usage and model into the record.
+def _apply_claude_usage(
+    record: Any, message: dict[str, Any], totals: ClaudeRunTotals
+) -> bool:
+    """Publish the run's totals, and one assistant message's context and model.
 
     The one reading of a Claude measurement, shared by the live observer and by
     `harvest_transcript_measurements`, so a run measured after the fact carries
-    exactly the figures its observer would have published.
+    exactly the figures its observer would have published. The caller has already
+    added `message` to `totals`.
+
+    Two different questions, and conflating them is what made every Claude run read as
+    its last request until 2026-12-22: the token fields are what the conversation has
+    spent, as they are for every other harness, and the context is what the newest
+    request alone put in the window.
     """
     usage = message.get("usage")
     if not isinstance(usage, dict) or not usage:
         return False
-    record.tokens_in = sum(
-        int(usage.get(key, 0))
-        for key in (
-            "input_tokens",
-            "cache_read_input_tokens",
-            "cache_creation_input_tokens",
-        )
-    )
-    record.tokens_out = int(usage.get("output_tokens", 0))
+    (
+        record.tokens_in,
+        record.tokens_cache_read,
+        record.tokens_cache_write,
+        record.tokens_out,
+        _,
+    ) = totals.tokens
     model = str(message.get("model") or "")
     # The CLI's own window size, once its status line has reported one,
     # outranks the model table: the table lags every new model and lags
     # into a zero, which renders as a fresh conversation.
     window = record.harness_status.context_window_size or claude_context_window(model)
     record.context_window = window
-    record.context_pct = min(1, record.tokens_in / window) if window else 0
+    record.context_pct = min(1, claude_tokens(usage)[0] / window) if window else 0
     record.context_peak_pct = max(record.context_peak_pct, record.context_pct)
     record.model = model or record.model
     record.measurement_source = "claude-transcript"
@@ -5625,12 +5645,15 @@ async def _claude(session: Session, event: dict[str, Any], events: EventBus) -> 
                         kind="started",
                     )
                 _extract_standing_tool_use(session, event, name, block)
-        if (
-            message.get("usage")
-            and _measurements_publishable(session)
-            and _apply_claude_usage(session.record, message)
-        ):
-            _publish_update(session)
+        if message.get("usage"):
+            # Counted even while it may not be published: a total that missed the
+            # records read during a hold would stay short for the rest of the run.
+            totals = _claude_run_totals(session)
+            totals.add(message)
+            if _measurements_publishable(session) and _apply_claude_usage(
+                session.record, message, totals
+            ):
+                _publish_update(session)
         # Interactive Claude normally appends a turn_duration system record, but
         # print/non-interactive mode can finish at the final assistant message.
         # A text response with end_turn is authoritative; tool-use messages are
@@ -5724,6 +5747,9 @@ def _apply_codex_token_count(record: Any, payload: dict[str, Any]) -> None:
     current = info.get("last_token_usage") or total
     record.tokens_in = int(total.get("input_tokens", record.tokens_in))
     record.tokens_out = int(total.get("output_tokens", record.tokens_out))
+    # Subsets of `tokens_in`, which for Codex already includes them.
+    record.tokens_cache_read = int(total.get("cached_input_tokens") or 0)
+    record.tokens_cache_write = int(total.get("cache_write_input_tokens") or 0)
     window = int(info.get("model_context_window") or 0)
     record.context_window = window
     # The CLI's own formula, so the row reads what the footer reads: the last
@@ -5861,7 +5887,7 @@ def _measurement_reader(
     a new harness is a type error here rather than a run silently never measured.
     """
     if backend == "claude":
-        return _claude_measurement
+        return functools.partial(_claude_measurement, ClaudeRunTotals())
     if backend == "codex":
         return _codex_measurement
     if backend == "omp" or backend == "pi" or backend == "agy" or backend == "opencode":
@@ -5873,12 +5899,17 @@ def _measurement_reader(
     assert_never(backend)
 
 
-def _claude_measurement(scratch: Any, event: dict[str, Any]) -> bool | None:
+def _claude_measurement(
+    totals: ClaudeRunTotals, scratch: Any, event: dict[str, Any]
+) -> bool | None:
     # A sidechain reply is a subagent's, so it is not the root run's model.
     if event.get("type") != "assistant" or event.get("isSidechain") is True:
         return False
     message = event.get("message")
-    return isinstance(message, dict) and _apply_claude_usage(scratch, message)
+    if not isinstance(message, dict):
+        return False
+    totals.add(message)
+    return _apply_claude_usage(scratch, message, totals)
 
 
 def _codex_measurement(scratch: Any, event: dict[str, Any]) -> bool | None:
@@ -5900,6 +5931,8 @@ def _codex_measurement(scratch: Any, event: dict[str, Any]) -> bool | None:
 MEASUREMENT_FIELDS = (
     "tokens_in",
     "tokens_out",
+    "tokens_cache_read",
+    "tokens_cache_write",
     "context_window",
     "context_pct",
     "context_peak_pct",

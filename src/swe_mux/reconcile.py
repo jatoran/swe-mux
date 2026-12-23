@@ -27,6 +27,7 @@ from .harness import HARNESSES, Backend, require_backend, transcript_dialect
 from .history import HistoryIndex, transcript_path_key
 from .opencode_store import session_measurements
 from .transcript_view import TRANSCRIPT_PARSER_VERSION, conversation_watermark
+from .usage_reader import ClaudeRunTotals, claude_tokens
 
 log = logging.getLogger(__name__)
 
@@ -546,6 +547,7 @@ def summarize_transcript(
     }
     peak = 0.0
     final: float | None = None
+    claude_totals = ClaudeRunTotals()
     store = _store_path(backend, home)
     if store is not None:
         measured = session_measurements(store, native_id)
@@ -588,16 +590,17 @@ def summarize_transcript(
                 usage = message.get("usage") or {}
                 model = str(message.get("model") or "")
                 window = claude_context_window(model)
-                current_in = sum(
-                    int(usage.get(key, 0))
-                    for key in (
-                        "input_tokens",
-                        "cache_read_input_tokens",
-                        "cache_creation_input_tokens",
-                    )
-                )
-                summary["tokens_in"] += current_in
-                summary["tokens_out"] += int(usage.get("output_tokens", 0))
+                # Claude restates a message's usage on every content block's record,
+                # so records are folded by message rather than summed.
+                current_in = claude_tokens(usage)[0]
+                claude_totals.add(message)
+                (
+                    summary["tokens_in"],
+                    summary["tokens_cache_read"],
+                    summary["tokens_cache_write"],
+                    summary["tokens_out"],
+                    _,
+                ) = claude_totals.tokens
                 if model:
                     summary["model"] = model
                 if window:
@@ -621,6 +624,10 @@ def summarize_transcript(
                     window = int(info.get("model_context_window") or 0)
                     summary["tokens_in"] = int(total.get("input_tokens") or 0)
                     summary["tokens_out"] = int(total.get("output_tokens") or 0)
+                    summary["tokens_cache_read"] = int(total.get("cached_input_tokens") or 0)
+                    summary["tokens_cache_write"] = int(
+                        total.get("cache_write_input_tokens") or 0
+                    )
                     summary["model"] = str(info.get("model") or "") or summary["model"]
                     if window:
                         summary["context_window"] = window

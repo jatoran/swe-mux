@@ -144,6 +144,12 @@ def _transcript_service() -> WorkerService:
     return TranscriptDiscoveryService()
 
 
+def _usage_service() -> WorkerService:
+    from .usage_indexer import UsageService
+
+    return UsageService()
+
+
 #: Every service the worker can host, by name.
 SERVICES: dict[str, Callable[[], WorkerService]] = {
     "noop": NoopService,
@@ -151,6 +157,7 @@ SERVICES: dict[str, Callable[[], WorkerService]] = {
     "ghost_windows": _ghost_window_service,
     "telemetry": _telemetry_service,
     "transcripts": _transcript_service,
+    "usage": _usage_service,
 }
 
 

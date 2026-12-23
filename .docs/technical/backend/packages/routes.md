@@ -289,9 +289,9 @@ The passthrough's handler is `preview_transport.preview_proxy`; only its registr
 
 ### `routes/usage.py`
 
-Provider usage and its cache, operational telemetry, quota series and reset review, and provider accounts.
+Provider usage and its cache, the agent usage report, operational telemetry, quota series and reset review, and provider accounts.
 
-**Not:** collection (`usage.py`, `provider_accounts.py`).
+**Not:** collection (`usage.py`, `usage_indexer.py`, `provider_accounts.py`).
 
 ## Git and landing
 

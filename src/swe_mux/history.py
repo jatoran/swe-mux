@@ -1815,6 +1815,37 @@ class HistoryIndex:
 
         await self._run(op)
 
+    async def apply_measured_usage(
+        self,
+        backend: str,
+        native_id: str,
+        *,
+        tokens_in: int,
+        tokens_out: int,
+        tokens_cache_read: int,
+        tokens_cache_write: int,
+    ) -> int:
+        """State a conversation's measured totals on its finished rows; rows changed.
+
+        The usage index reads whole transcripts (`usage_indexer.py`), so it is what
+        corrects a row its live observer left short. Never a row whose session is still
+        running: that session's own record would overwrite it at the next update.
+        """
+
+        def op() -> int:
+            figures = (tokens_in, tokens_out, tokens_cache_read, tokens_cache_write)
+            changed = self._db.execute(
+                "UPDATE history SET tokens_in=?,tokens_out=?,tokens_cache_read=?,"
+                "tokens_cache_write=? WHERE backend=? AND native_id=? AND agent_visible=1 "
+                "AND (external=1 OR exited_at IS NOT NULL) AND "
+                "(tokens_in,tokens_out,tokens_cache_read,tokens_cache_write)!=(?,?,?,?)",
+                (*figures, backend, native_id, *figures),
+            ).rowcount
+            self._db.commit()
+            return changed
+
+        return await self._run(op)
+
     async def update_agent_summary(self, session: SessionRecord) -> None:
         if not (
             session.context_window

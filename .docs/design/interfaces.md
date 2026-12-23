@@ -2604,6 +2604,7 @@ sampling runs in the worker these are the worker's counts.
 The last successful remote pass supplies `last_remote_seconds`, `last_delta_bytes`, `last_upserts` and `last_patches`.
 `ghost_windows` reports the ghost-window sweep (`design/features/ghost-windows.md`): `available`, `enabled`, `cadence`, `swept_total`, `recent[]`, and `sweeps` (`in_worker`, `here`, `worker_failures`), or `null` when there is no sweeper.
 `transcript_discovery` reports where the native-conversation discovery walks ran (`design/features/worker-process.md`): `worker_attached`, `remote_scans`, `local_scans`, `remote_failures`, `last_failure`, and `last_remote_seconds`.
+`usage_index` reports the agent usage index (`design/features/agent-usage.md`): `running`, `passes`, `last_pass_at`, `backlog`, `waiting_for_quiet_host`, `conversations_read`, `bytes_read`, `remote_calls`, `local_calls`, `failures`, `last_failure`, and `history_rows_corrected`.
 `canonical_telemetry` reports the canonical ledger's collection (`design/features/operational-telemetry.md`): what was accepted and backfilled, the catch-up stream and passes, provider batches and drops, the last reconciliation, seals and their invalidations, refused observations, storage, schema, `queue_depth`, `running`, `last_error`; and where the ledgers run: `in_worker`, `worker_opens` (worker generations they have been opened in), and what is waiting for a worker - `buffered_events`, `buffer_dropped` (the oldest observations let go past the 50,000 bound), and `worker_unavailable` (deliveries the worker could not take).
 `listener_guard` reports closed listeners found and rebound, and carries
 `accept_failures_absorbed` (`absorbed`, `last_error`, `last_at`): per-connection accept
@@ -3166,8 +3167,14 @@ GET    /telemetry/v2/{kind}[?from=&to=&cursor=&limit=&origin=&project=&backend=&
 POST   /telemetry/otlp/{session_id}/v1/logs
 POST   /telemetry/otlp/{session_id}/v1/metrics
 GET    /telemetry/quota-series[?provider=&account=&since=&until=&resolution=raw|daily&limit=]
+GET    /usage/report[?model=&since=&until=&group_by=&backend=&project=&include_external=&limit=]
 POST   /telemetry/quota-resets/review {ids: [reset_id], resolution: seen|manual_usage|discarded}
 ```
+
+`GET /usage/report` answers how much agents were used, measured from transcripts (`design/features/agent-usage.md`).
+`since` and `until` take an ISO date or time, epoch seconds, or an age such as `7d`; `group_by` is `model` (default), `backend`, `project`, `day` or `session`; `limit` bounds the breakdown (default 25, at most 200) and never the totals.
+`model` matches by word, `project` is a Project id, and `include_external=true` adds conversations that ran outside swe-mux.
+The answer holds `totals`, `groups`, `groups_omitted`, `models`, `coverage`, `not_included` and `notes`; an argument it cannot read answers 400.
 
 `GET /usage` returns one ccusage `collector` state and cache version 3 with a dynamic `sources` map.
 Each source carries `source_id`, `source_label`, `collector_id`, daily, monthly, session, and model aggregates, totals, and provenance.
@@ -3291,7 +3298,7 @@ Daily responses merge retained rollups with unpruned samples and keep different 
 
 `POST /mcp` is the streamable-HTTP MCP endpoint for spawned agent sessions (JSON-RPC 2.0, protocol 2025-06-18; loopback-only; 256 KiB body cap; 120 calls/min per session).
 Authentication is `Authorization: Bearer <MUX_MCP_TOKEN>`; the token is per-session, minted at spawn, injected into the session environment beside `MUX_MCP_URL`, and survives daemon restarts via supervisor meta.
-The read tools are `list_sessions`, `get_session`, `read_transcript`, `search_history`, `memory_sources`, `read_memory`, `project_notes`, `read_project_note`, `project_actions`, `message_status`, `spawn_requests`, `list_models`, `provenance`, `verified_status`, `prior_resolutions`, `dead_ends`, `doc_debt`, `scan_timeline`, `scan_search`, `blast_radius`, `find_definition`, `find_callers`, `find_references`, `code_context`, `test_gap`, `watch_sessions`, `await_session`, `read_inbox`, `list_schedules`, and `worktree_context`.
+The read tools are `list_sessions`, `get_session`, `read_transcript`, `search_history`, `memory_sources`, `read_memory`, `project_notes`, `read_project_note`, `project_actions`, `message_status`, `spawn_requests`, `list_models`, `provenance`, `verified_status`, `prior_resolutions`, `dead_ends`, `doc_debt`, `scan_timeline`, `scan_search`, `blast_radius`, `find_definition`, `find_callers`, `find_references`, `code_context`, `test_gap`, `watch_sessions`, `await_session`, `read_inbox`, `list_schedules`, `usage_report`, and `worktree_context`.
 The write tools are `notify`, `report_result`, `agent_channel`, `request_schedule`, `update_schedule`, `cancel_schedule`, `run_schedule`, `revoke_message`, `request_spawn`, `request_resume`, `run_action`, `interrupt`, `end_session`, `set_session_group`, `use_worktree`, `request_land`, and `request_verify`.
 `set_session_group(group, session_id?)` files the caller, or a session the caller started, under a named sidebar group and answers `{session_id, group, groups}`; `group` on `request_spawn` files the new session the same way (`features/session-groups.md`).
 `worktree_context` reports the checkout the targetless land tools would resolve.

@@ -66,6 +66,32 @@ The discovery walk in the worker process (`design/features/worker-process.md`).
 
 **Not:** the walk itself (`reconcile.py`), or anything that writes History.
 
+## Agent usage
+
+Design: `design/features/agent-usage.md`.
+
+### `usage_reader.py`
+
+Reads one transcript into additive rows of `[scope, hour, model, calls, tokens..., worked_ms]`, resuming from a cursor.
+`_READERS` is keyed by transcript dialect, and a harness that reports usage without a reader here fails `test_every_harness_that_reports_usage_is_measured`.
+`ClaudeRunTotals` is the same once-per-message count for the live observer and the reconcile.
+Raise `READER_VERSION` when the same bytes would now give a different figure.
+
+**Not:** which files a conversation has, or any storage.
+
+### `usage_index.py`
+
+`UsageIndexStore`: the three tables, what still needs reading (`candidates`), the atomic `apply`, and `report`.
+`usage_query` parses a caller's arguments and `build_report` shapes the answer for the tool and the route alike.
+
+**Not:** reading a transcript.
+
+### `usage_indexer.py`
+
+`CodexCatalog` groups rollout files under their root conversation; `UsageMeasurer` measures one conversation per request; `UsageService` hosts that in the worker; `UsageIndexer` is the daemon's loop, and corrects ended History rows through `HistoryIndex.apply_measured_usage`.
+
+**Not:** cost, quota, or the canonical telemetry ledger.
+
 ## Transcripts
 
 ### `transcript_files.py`

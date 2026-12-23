@@ -72,6 +72,9 @@ READ_TOOL_NAMES = (
     # meets in the caller's Project. A read over the schedule store; it is what lets
     # an agent plan a `request_schedule` that will be armed rather than filed.
     "list_schedules",
+    # What the sessions swe-mux ran have spent, by model, Project, day or session
+    # (`usage_index.py`). A read over stored totals: no message text, no path.
+    "usage_report",
 )
 
 WRITE_TOOL_NAMES = (

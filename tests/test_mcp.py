@@ -1318,6 +1318,8 @@ async def test_initialize_negotiates_and_lists_closed_tool_allowlist() -> None:
         "update_schedule",
         "cancel_schedule",
         "run_schedule",
+        # What sessions have spent, over every Project unless one is named.
+        "usage_report",
     }
     assert names == {tool["name"] for tool in TOOLS}
     by_name = {tool["name"]: tool for tool in listing["result"]["tools"]}

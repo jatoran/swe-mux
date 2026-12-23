@@ -105,6 +105,7 @@ if TYPE_CHECKING:
     from .update_check import UpdateChecker
     from .update_install import UpdateInstaller
     from .usage import UsageManager
+    from .usage_indexer import UsageIndexer
     from .voice import VoiceService, VoiceStore
     from .worker_host import WorkerHost
     from .worktree_graveyard import GraveyardPurger
@@ -238,6 +239,9 @@ TIER0: web.AppKey[Tier0Store] = web.AppKey("tier0")
 UPDATE_CHECK: web.AppKey[UpdateChecker] = web.AppKey("update_check")
 UPDATE_INSTALL: web.AppKey[UpdateInstaller] = web.AppKey("update_install")
 USAGE: web.AppKey[UsageManager] = web.AppKey("usage")
+#: Measured agent usage by conversation, hour and model (`usage_indexer.py`). Not
+#: `USAGE`, which is the ccusage collector's cache and knows no swe-mux session.
+USAGE_INDEXER: web.AppKey[UsageIndexer] = web.AppKey("usage_indexer")
 VERIFY_APPROVALS: web.AppKey[VerifyApprovalStore] = web.AppKey("verify_approvals")
 VOICE: web.AppKey[VoiceService] = web.AppKey("voice")
 VOICE_STORE: web.AppKey[VoiceStore] = web.AppKey("voice_store")

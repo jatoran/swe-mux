@@ -182,6 +182,12 @@ Fields and invariants: `features/daemon-resilience.md`.
   A run's messages are written in one transaction, so their row ids are contiguous and per-conversation lookups bound the FTS walk with `rowid BETWEEN`.
   `history_transcript_index` stores the source watermark (mtime/size, or a harness's own pair), parser version, message count, index time, and the parse's `abandoned_messages` and `tool_calls` counts, so empty/unchanged transcripts remain incremental, MCP hit watermarks can reject stale pointers, and the History reader can describe a conversation without parsing it.
   The two counts are `NULL` on a row indexed before they existed, which the reader treats as a reason to reindex once.
+- `usage_conversations`, `usage_files` and `usage_hours`: agent usage measured from transcripts (`features/agent-usage.md`).
+  `usage_conversations` is keyed by `(backend, native_id)` and holds the read state (`measured`, `partial`, `unavailable`, `child`), the reader version and when it was last checked.
+  `usage_files` holds one row per transcript file with its read cursor, and `usage_hours` the calls, tokens and working milliseconds per file, scope (`root` or `subagent`), hour and model.
+  All three are rebuildable while the transcripts exist, and outlive a transcript that was deleted.
+- `history.tokens_in`, `tokens_out`, `tokens_cache_read` and `tokens_cache_write` state what the conversation itself has spent, without its subagents.
+  For Claude and Codex `tokens_in` is the whole prompt and the cache columns are parts of it; for the other harnesses it excludes the cached part.
 - `events`: monotonically sequenced mux events, numbered in memory at emit and written behind it in batches (`event_journal.py`); a start skips 10,000 numbers past the highest written, so a number a crashed daemon handed out unwritten is never reused. Gaps are normal. A hook's `tool_response` is never stored here.
 - `process_evidence`: bounded PID+creation-time fingerprints, owner/lineage/Job Object
   evidence, stable attribution version/source and confirmation times, mutable state/reason/confidence, and exit or ownership-rejection evidence; command text is never stored.

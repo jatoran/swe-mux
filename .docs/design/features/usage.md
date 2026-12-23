@@ -11,6 +11,7 @@
 - Historical sources and quota providers are different concepts.
 - Historical rows carry `source_id`, `source_label`, and `collector_id`; quota rows retain provider and account identity.
 - This is historical cost and token analytics, not live context-window truth or quota failover.
+- How much swe-mux's own sessions used - sessions, tokens and working time by model - is a different measurement with its own document (`agent-usage.md`).
 - ccusage scans tool transcript roots and does not expose a trustworthy saved-account identity for each historical row.
 - Historical totals and model rows must never be presented as belonging to a saved provider account slot.
 - Provider subscription windows and account switching belong to `provider-accounts.md`.

@@ -569,6 +569,13 @@ async def get_background_health(request: web.Request) -> web.Response:
                 if (scanner := request.app.get(keys.TRANSCRIPT_SCANNER)) is not None
                 else None
             ),
+            # How far the usage index has read, and what it still has waiting. A loop
+            # that stopped looks exactly like a fleet that stopped spending.
+            "usage_index": (
+                indexer.status()
+                if (indexer := request.app.get(keys.USAGE_INDEXER)) is not None
+                else None
+            ),
             # Why each Git read happened (`initial`, `change`, `sweep`, or `poll` for a
             # checkout that fell back to timed polling) and the OS watches behind it.
             # `poll` climbing with `watch.unwatched_roots` above zero is a watch that

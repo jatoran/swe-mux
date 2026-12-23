@@ -874,6 +874,12 @@
   the token axis is the honest backstop. Rate limits and per-call ceilings are deliberately *not*
   budgets: they count acts and bound one request, never a period's spend.
 - Changing usage analytics: `design/features/usage.md`
+- Changing how agent usage is measured or reported (sessions, model calls, tokens, working time;
+  the transcript reader, the usage index, the `usage_report` tool, or the token columns of `history`):
+  `design/features/agent-usage.md`, `design/features/mux-mcp.md`, `design/interfaces.md`,
+  `design/data-model.md`, `technical/backend/packages/history-and-observation.md`.
+  The rule it turns on: every harness is converted to one meaning of each figure before anything is
+  stored, and a report always says what it has not covered, so a partial total never reads as a whole one.
 - Changing read aloud or hands-free conversation: `design/features/voice.md`;
   completed voice-interaction phases and their decisions:
   `development/archive/VOICE_INTERACTION_ROADMAP.md`

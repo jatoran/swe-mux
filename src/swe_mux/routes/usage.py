@@ -27,6 +27,7 @@ from ..telemetry_queries import (
 )
 from ..ui_messages import ui_message
 from ..usage import UsageManager
+from ..usage_index import usage_query
 from .support import _query_epoch
 
 log = logging.getLogger(__name__)
@@ -67,6 +68,23 @@ async def clear_usage_cache(request: web.Request) -> web.Response:
     usage: UsageManager = request.app[keys.USAGE]
     await request.app[keys.EVENTS].emit("usage_cache_cleared", source="settings")
     return json_response(usage.clear())
+
+
+async def usage_report(request: web.Request) -> web.Response:
+    """What swe-mux's sessions spent: `usage_index.build_report`, over every Project.
+
+    Query: `model`, `backend`, `since`, `until`, `group_by`, `limit`, `project` (an id)
+    and `include_external=true`. The same answer the `usage_report` agent tool gives.
+    """
+    values: dict[str, Any] = dict(request.query)
+    values["include_external"] = values.get("include_external") == "true"
+    project = str(values.get("project") or "")
+    return json_response(
+        await request.app[keys.USAGE_INDEXER].report(
+            usage_query(values),
+            admits=(lambda project_id, _scope_id: project_id == project) if project else None,
+        )
+    )
 
 
 async def operational_telemetry(request: web.Request) -> web.Response:
@@ -656,6 +674,7 @@ async def remove_provider_account(request: web.Request) -> web.Response:
 
 ROUTES: tuple[web.RouteDef, ...] = (
     web.get("/api/usage", get_usage),
+    web.get("/api/usage/report", usage_report),
     web.post("/api/usage/refresh", refresh_usage),
     web.delete("/api/usage/cache", clear_usage_cache),
     web.get("/api/telemetry/operational", operational_telemetry),

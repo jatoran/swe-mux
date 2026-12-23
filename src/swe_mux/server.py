@@ -257,6 +257,8 @@ from .ui_messages import UI_LOCALE, error_text, resolve_ui_locale, ui_message
 from .update_check import UPDATE_CHECK_LOOP, UpdateChecker
 from .update_install import UpdateInstaller
 from .usage import UsageManager
+from .usage_index import UsageIndexStore
+from .usage_indexer import UsageIndexer
 from .voice import (
     VoiceError,
     VoiceService,
@@ -1678,6 +1680,12 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
             config.data_dir / "telemetry", in_worker=config.worker_process_enabled
         ),
     )
+    # What each conversation spent, read from its transcript (`usage_indexer.py`).
+    usage_indexer = UsageIndexer(
+        await _open_store("UsageIndexStore", lambda: UsageIndexStore(config.database_path)),
+        history,
+    )
+    publish(app, {keys.USAGE_INDEXER: usage_indexer})
     # Retention is housekeeping and belongs to `TELEMETRY_RETENTION_LOOP`, which
     # runs it 5s after start and hourly after that. The identity repair below is
     # not: it hides false runs that would otherwise be served as history from the
@@ -1927,6 +1935,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
     publish(app, {keys.WORKER: worker_host, keys.TRANSCRIPT_SCANNER: transcript_scanner})
     canonical_telemetry.attach_worker(worker_host)
     transcript_scanner.attach_worker(worker_host)
+    usage_indexer.attach_worker(worker_host)
     # The terminal gateway (`gateway_host.py`): built and published here, started
     # once the runtime is (below), never awaited past that, so a slow or failing
     # gateway costs this start nothing and terminals stay on this daemon until it is up.
@@ -2090,6 +2099,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
     # Each quota interval is attributed once, from the ledger's mux-owned requests, when
     # its closing sample lands; the chart reads the stored rows (`quota_usage.py`).
     telemetry.start_quota_usage(canonical_telemetry)
+    usage_indexer.start()
 
     automation_gate_cache: dict[str, tuple[float, frozenset[str]]] = {}
     publish(app, {keys.AUTOMATION_GATE_CACHE: automation_gate_cache})
@@ -3087,6 +3097,7 @@ async def _build_runtime_handles(  # noqa: PLR0915 - one composition root, phase
                 automation_gate=_enabled_automations,
                 session_control=session_control,
                 session_groups=session_groups,
+                usage_indexer=usage_indexer,
                 # Phase 7.9: the structural graph the blast-radius/navigation/context/
                 # test-gap reads answer from, gated on the same `code_graph` opt-in.
                 code_graph=code_graph_store,
@@ -3320,6 +3331,7 @@ async def _teardown_runtime(app: web.Application) -> None:  # noqa: PLR0912, PLR
         keys.VOICE,
         keys.PROJECT_WATCHER,
         keys.USAGE,
+        keys.USAGE_INDEXER,
         # Closes the `aiohttp.ClientSession` the provider-accounts reconcile opens.
         keys.PROVIDER_ACCOUNTS,
         keys.FLEET,
@@ -3383,6 +3395,7 @@ async def _teardown_runtime(app: web.Application) -> None:  # noqa: PLR0912, PLR
         keys.LAND_STORE,
         keys.VOICE_STORE,
         keys.ASSISTANT_STORE,
+        keys.USAGE_INDEXER,
         keys.TELEMETRY,
         keys.CANONICAL_TELEMETRY,
         keys.STATUS_TIMELINE,

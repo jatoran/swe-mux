@@ -129,7 +129,7 @@ async def test_captured_fixture_replays_deterministically_with_expected() -> Non
     result = await replay.run(manifest)
     assert result["states"] == manifest["expected"]["states"]
     assert result["events"] == manifest["expected"]["events"]
-    assert replay.session.record.tokens_in == 1200
+    assert replay.session.record.tokens_in == 1000 + 1200, "both replies, not the last one"
     assert replay.session.record.model == "claude-opus-4-8"
 
 

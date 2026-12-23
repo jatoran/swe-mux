@@ -85,6 +85,7 @@ from .project_files import (
     read_note,
 )
 from .project_scope import (
+    FLEET,
     ProjectScope,
     own_scope,
     record_scope,
@@ -105,6 +106,13 @@ from .spawn_contract import SpawnWatchGroup
 from .transcript_view import (
     conversation_is_readable,
     transcript_message_page,
+)
+from .usage_index import (
+    DEFAULT_GROUP_LIMIT,
+    GROUPINGS,
+    MAX_GROUP_LIMIT,
+    MEASURED_BACKENDS,
+    usage_query,
 )
 
 log = logging.getLogger(__name__)
@@ -1296,6 +1304,76 @@ TOOLS: list[dict[str, Any]] = [
                 "reason": {"type": "string", "description": "Why it should run now (logged)"},
             },
             "required": ["schedule_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "usage_report",
+        "description": (
+            "How much agents have been used: sessions, model calls, tokens and hours of "
+            "agent working time, measured from every session's own transcript. The place "
+            "to answer questions such as how many sessions ran on a model, what they used "
+            "in total, or which Project used the most this week; do not add up "
+            "tokens_in/tokens_out from session lists or read transcripts for it. Tokens "
+            "mean the same thing for every harness here. Covers every Project unless you "
+            "name one, and only sessions swe-mux ran; not_included says what ran outside "
+            "it. Check coverage before quoting a figure: complete:false means some "
+            "sessions are still being read and the totals are too low."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "model": {
+                    "type": "string",
+                    "description": (
+                        "Part or all of a model name, matched by word: \"astra 6-3\", "
+                        "\"opus 5.5\", \"claude-opus-5-5\". Omit for all. The result lists "
+                        "the models it matched"
+                    ),
+                },
+                "since": {
+                    "type": "string",
+                    "description": (
+                        "Start: an ISO date or date-time (local time unless it carries an "
+                        "offset), or an age such as \"7d\" or \"24h\". Omit for all time"
+                    ),
+                },
+                "until": {
+                    "type": "string",
+                    "description": "End, in the same forms (default now)",
+                },
+                "group_by": {
+                    "type": "string",
+                    "enum": list(GROUPINGS),
+                    "description": "What each line of the breakdown is (default model)",
+                },
+                "backend": {
+                    "type": "string",
+                    "enum": list(MEASURED_BACKENDS),
+                    "description": "Only sessions of this harness",
+                },
+                "project": {
+                    "type": "string",
+                    "description": (
+                        "Only this Project, by name or id, or \"self\" for your own. "
+                        "Every Project when omitted, unlike most tools here"
+                    ),
+                },
+                "include_external": {
+                    "type": "boolean",
+                    "description": (
+                        "Also count sessions run outside swe-mux that its history has "
+                        "found (default false)"
+                    ),
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": (
+                        f"At most this many lines (default {DEFAULT_GROUP_LIMIT}, "
+                        f"max {MAX_GROUP_LIMIT}); totals always cover everything"
+                    ),
+                },
+            },
             "additionalProperties": False,
         },
     },
@@ -2669,8 +2747,12 @@ class McpService:
         surface_gate: Any = None,
         attention_credit: Any = None,
         schedule_authoring: Any = None,
+        usage_indexer: Any = None,
     ) -> None:
         self.sessions = sessions
+        # Measured usage (`usage_indexer.py`). Absent it, `usage_report` answers
+        # unavailable: a zero would read as nothing spent.
+        self.usage_indexer = usage_indexer
         # The schedule write path (`schedule_authoring.py`). Absent it, the three
         # schedule tools answer unavailable rather than writing anything partial.
         self.schedule_authoring = schedule_authoring
@@ -5102,6 +5184,29 @@ class McpService:
             expanded["target"] = [_redact(str(item)) for item in expanded["target"]]
         return expanded
 
+    async def usage_report(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
+        """What sessions have spent, over every Project unless one is named.
+
+        The one read here that is fleet-wide by default. "How much have I used X" is
+        about the person, and an answer for the caller's Project alone would look
+        complete while being wrong.
+        """
+        if self.usage_indexer is None:
+            raise QueueError(
+                "unsupported", "usage_report is not available on this daemon.", status=503
+            )
+        scope = self._requested_scope(caller, {"project": args.get("project") or FLEET})
+        query = usage_query({**args, "include_external": tool_flag(args, "include_external")})
+        report: dict[str, Any] = await self.usage_indexer.report(
+            query, admits=None if scope.fleet else scope.admits
+        )
+        if query.group_by == "session":
+            rows = [{"id": line["session_id"], "name": line["name"]} for line in report["groups"]]
+            names = await self._history_display_names(rows)
+            for line in report["groups"]:
+                line["name"] = names[str(line["session_id"])]
+        return {**report, **self._scope_envelope(scope)}
+
     async def scan_search(self, caller: Any, args: dict[str, Any]) -> dict[str, Any]:
         """`mux.scanSearch(query)`: find runs by what they were doing.
 
@@ -6270,6 +6375,7 @@ class McpService:
             "cancel_schedule": self.cancel_schedule,
             "run_schedule": self.run_schedule,
             "list_schedules": self.list_schedules,
+            "usage_report": self.usage_report,
         }
         if name in _CONFIGURATOR_TOOL_NAMES:
             # The same gate `tools_for` applies to listing. Phrased as "unknown

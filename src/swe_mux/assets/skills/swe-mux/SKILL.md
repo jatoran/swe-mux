@@ -1,6 +1,6 @@
 ---
 name: swe-mux
-description: "Observe and coordinate with the swe-mux agent fleet this session runs inside: sibling sessions, live status, transcripts, history search, Project notes, peer messages, group watches, project channels, scheduled runs, and branching or resuming a conversation. Use only when the user names swe-mux or mux, asks about sibling sessions, the fleet, or another agent's work, asks to branch this session or reopen a past one, or asks for agent work to run later or on a schedule. Do not use merely because a task could benefit from delegation or a background terminal. Requires MUX_SESSION_ID."
+description: "Observe and coordinate with the swe-mux agent fleet this session runs inside: sibling sessions, live status, transcripts, history search, Project notes, peer messages, group watches, project channels, scheduled runs, and branching or resuming a conversation. Use only when the user names swe-mux or mux, asks about sibling sessions, the fleet, or another agent's work, asks to branch this session or reopen a past one, asks for agent work to run later or on a schedule, or asks how many sessions, tokens or hours agents have used. Do not use merely because a task could benefit from delegation or a background terminal. Requires MUX_SESSION_ID."
 metadata:
   managed-by: swe-mux
 ---
@@ -66,6 +66,16 @@ Three different things, and picking the wrong one is the usual mistake:
   prompt. Find it with `search_history`.
 - **Pick up later** (`request_schedule` with action `resume`): the same conversation, at a
   time. This is how to reopen your own, since you cannot resume a conversation you are in.
+
+## Answering "how much have I used"
+
+Call `usage_report` for any question about how many sessions ran on a model, how many tokens
+they used, or how long agents worked. It is measured from every session's own transcript and
+covers every Project, so it needs no transcript reading and no adding up of session lists.
+Name the model as the human did (`"model":"opus 5.5"`), set `since` when they gave a period,
+and use `group_by` for a breakdown. Read `coverage` first: when `complete` is false, say the
+figure is still too low. `not_included` is what ran outside swe-mux; mention it, and pass
+`include_external` only when they want it counted.
 
 ## Grouping workers in the sidebar
 

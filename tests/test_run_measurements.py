@@ -185,7 +185,11 @@ async def test_a_claude_run_writing_bookkeeping_records_keeps_publishing_its_mod
     assert session.record.measurement_source == "claude-transcript"
 
     await _claude(session, opus_reply(900), events)
-    assert session.record.tokens_out == 900, "usage keeps moving, it does not go stale"
+    assert session.record.tokens_out == 161 + 900, "what the run spent, not its last reply"
+    assert session.record.tokens_in == 2 * 41_003
+    assert session.record.context_pct == 41_003 / session.record.context_window, (
+        "the context is the newest request alone"
+    )
 
 
 def test_counts_an_older_build_reached_are_rejudged_under_todays_vocabulary() -> None:
@@ -349,7 +353,8 @@ def test_an_ended_claude_run_is_measured_from_its_transcript_as_live(tmp_path: P
 
     assert figures is not None
     assert figures["model"] == "claude-opus-5-5", "a subagent's reply is not the root's model"
-    assert (figures["tokens_in"], figures["tokens_out"]) == (41_003, 700)
+    assert (figures["tokens_in"], figures["tokens_out"]) == (2 * 41_003, 161 + 700)
+    assert figures["context_pct"] == 41_003 / figures["context_window"]
     assert figures["measurement_source"] == "claude-transcript"
     assert ended.model is None, "the harvest reads the record and never writes it"
 

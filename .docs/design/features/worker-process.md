@@ -4,7 +4,7 @@ The daemon serves every terminal keystroke, every WebSocket frame and every API 
 The worker process is where bulk work that is heavy and not interactive goes instead: a second process with its own interpreter, spawned, owned and restarted by the daemon.
 It exists because measuring the daemon under fleet load showed the stall time sitting in GIL convoys held by exactly that kind of work (`development/archive/DAEMON_LOAD_ISOLATION.md` items 2, 4 and 11).
 
-It hosts five services today:
+It hosts six services today:
 
 | Service | What it does | Daemon side |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ It hosts five services today:
 | `ghost_windows` | The headless-browser ghost-window sweep (item 20) | `GhostWindowSweeper`, which keeps the counts |
 | `telemetry` | The canonical telemetry ledgers: the reducer and every write, OTLP parsing, the legacy importer, native reconciliation, rollups, seals, and every query (item 21, `telemetry_worker.py`) | `CanonicalTelemetryService`, which keeps the bus subscription, the batching, the loops and a bounded buffer (`design/features/operational-telemetry.md`) |
 | `transcripts` | The native-conversation discovery walk behind the startup reconcile, "scan now", project backfills and onboarding (item 22, `transcript_discovery.py`) | `TranscriptScanner`, which forwards progress and cancellation and walks here when the worker cannot |
+| `usage` | Measuring sessions, tokens and working time from transcripts (`usage_indexer.py`, `agent-usage.md`) | `UsageIndexer`, which keeps the read cursors in `mux.db`, waits while a configured worker is away, and reads on a thread only when the worker is disabled |
 | `noop` | Echo, pushed state and a notice: the service that proves the host | none |
 
 ## The shape

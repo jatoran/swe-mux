@@ -47,6 +47,8 @@ DESCRIPTION = "Fill in the model and usage of ended runs whose observer never re
 COLUMNS = (
     ("tokens_in", "tokens_in"),
     ("tokens_out", "tokens_out"),
+    ("tokens_cache_read", "tokens_cache_read"),
+    ("tokens_cache_write", "tokens_cache_write"),
     ("context_window", "context_window"),
     ("final_context_pct", "context_pct"),
     ("peak_context_pct", "context_peak_pct"),

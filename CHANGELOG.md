@@ -17,6 +17,11 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Added
 
+- **Ask an agent how much you have used.**
+  Agents can now answer how many sessions ran on a model, how many tokens they used and how long they worked, for any period, across every Project.
+  Figures come from each session's own transcript, mean the same thing for every harness, and count subagents.
+  The answer says when some sessions have not been read yet, and what ran outside swe-mux is only counted when you ask.
+  Past sessions are read in the background after the update, newest first, which can take a while on a long history.
 - **Schedule groups.**
   A schedule can name a group.
   Each time it starts a session, the session is filed under that heading in the sidebar, and the Schedule tab lists schedules in foldable sections by group, with the ungrouped ones split into Recurring and One-off.
@@ -85,6 +90,9 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 - **`fable` works as a Claude Code model name.**
   Choosing it for a session or a schedule was refused, although Claude Code accepts it beside `opus`, `sonnet` and `haiku`.
   Sessions that were already open keep their PATH until they are restarted.
+- **Token totals are right for past and running sessions.**
+  A Claude session showed the tokens of its last request instead of everything it had used, an imported Claude conversation counted some replies several times, and a resumed Codex conversation lost what it had used before.
+  Totals now cover the whole conversation, and past ones are corrected from their transcripts.
 - **Sessions report their model and token use again.**
   Recent Claude Code versions write new kinds of record into their transcripts, and swe-mux took them for a format it did not understand and stopped reporting the session's model and token use, often for the whole session.
   A fresh Codex session could also miss its model, because Codex names it once at the start of a turn, in the second before swe-mux had confirmed the transcript was the session's own.

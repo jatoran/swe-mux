@@ -161,6 +161,36 @@ def session_measurements(database: Path, session_id: str) -> dict[str, Any] | No
     }
 
 
+def usage_messages(
+    database: Path, session_id: str
+) -> tuple[str, list[dict[str, Any]]] | None:
+    """``(watermark, assistant message envelopes)``: what each model call spent and when.
+
+    ``session_measurements`` answers "how much" from the session row; this is what can
+    also answer "when" and "on which model", because the row keeps neither. The text of
+    a message lives in ``part`` and is not read. ``None`` when the conversation is not
+    in this database or cannot be read.
+    """
+    watermark = conversation_watermark(database, session_id)
+    connection = _connect(database) if watermark is not None else None
+    if watermark is None or connection is None:
+        return None
+    try:
+        rows = connection.execute(
+            "SELECT data FROM message WHERE session_id = ? ORDER BY time_created, id",
+            (session_id,),
+        ).fetchall()
+    except sqlite3.Error:
+        return None
+    finally:
+        connection.close()
+    messages = [_json_object(row["data"]) for row in rows]
+    return (
+        f"{watermark[0]}:{watermark[1]}",
+        [message for message in messages if message.get("role") == "assistant"],
+    )
+
+
 def conversation_records(
     database: Path, session_id: str, *, max_messages: int | None = None
 ) -> list[dict[str, Any]]:
