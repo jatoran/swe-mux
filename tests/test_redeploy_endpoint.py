@@ -17,6 +17,10 @@ from swe_mux import app_keys as keys
 from swe_mux import bundle_apply, server
 from swe_mux.routes import system as system_routes
 
+# A process id no host hands out: the lock records the creation time of a process that
+# exists, and 31337 was one on this machine during a run (2026-12-22).
+SPAWNED_PID = 999_999_998
+
 
 @pytest.fixture(autouse=True)
 def no_real_bundle_scan(monkeypatch: Any) -> None:
@@ -308,7 +312,7 @@ async def test_redeploy_spawn_contract(tmp_path: Path, monkeypatch: Any) -> None
     def fake_popen(command: list[str], **kwargs: Any) -> SimpleNamespace:
         captured["command"] = command
         captured["kwargs"] = kwargs
-        return SimpleNamespace(pid=31337)
+        return SimpleNamespace(pid=SPAWNED_PID)
 
     monkeypatch.setattr(system_routes.subprocess, "Popen", fake_popen)
     # A stale lock (dead pid) must not block.
@@ -317,9 +321,9 @@ async def test_redeploy_spawn_contract(tmp_path: Path, monkeypatch: Any) -> None
     assert response.status == 202
     body = _payload(response)
     assert body["status"] == "redeploying"
-    assert body["pid"] == 31337
+    assert body["pid"] == SPAWNED_PID
     # Lock now names the spawned process.
-    assert (tmp_path / "redeploy.lock").read_text(encoding="ascii") == "31337"
+    assert (tmp_path / "redeploy.lock").read_text(encoding="ascii") == str(SPAWNED_PID)
     command = captured["command"]
     assert command[0].lower().endswith(("uv", "uv.exe"))
     assert any(str(part).endswith("redeploy_desktop.py") for part in command)
