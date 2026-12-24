@@ -3,11 +3,9 @@ import { watchDeviceMode } from './deviceMode.ts'
 /**
  * Chrome scale: one multiplier on the size of every non-terminal surface.
  *
- * The whole UI renders at a single font size. `style.css` forces
- * `font-size:var(--ui-font-size)` onto every element inside `.app-shell` that is
- * not the terminal, with an `!important` that beats the ~165 per-rule font sizes
- * written before it. That makes chrome type one number — and this module is what
- * lets the user move it.
+ * Chrome uses `--ui-font-size` inside `.app-shell`. The sidebar scopes that
+ * variable for Project and session group names. All three base sizes follow
+ * the same scale.
  *
  * It is a *scale*, not a font size, because moving type alone is what wrecks the
  * layout: text grows inside rows and bars whose heights are fixed px, so labels

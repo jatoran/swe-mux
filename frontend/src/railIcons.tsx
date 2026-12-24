@@ -220,6 +220,12 @@ export const FilesIcon = () => <svg {...stroke}>
   <path d="M3 7a2 2 0 0 1 2-2h3.6a2 2 0 0 1 1.7.9L11.5 8H19a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
 </svg>
 
+/** Open counterpart to FilesIcon on an expanded Project row. */
+export const OpenFolderIcon = () => <svg {...stroke}>
+  <path d="M3 17V7a2 2 0 0 1 2-2h4l2.5 3H19a2 2 0 0 1 2 2" />
+  <path d="m3 17 2.3-5.4a1 1 0 0 1 .9-.6H22l-3 7a2 2 0 0 1-1.8 1.2H5A2 2 0 0 1 3 17Z" />
+</svg>
+
 /** A written page with a pencil across its lower-right corner: notes are documents you
  *  *write*, which is the half a plain page left out.
  *

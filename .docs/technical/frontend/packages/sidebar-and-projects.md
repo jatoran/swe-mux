@@ -101,6 +101,8 @@ Every other reader of the layout still sees their leaves, which is what keeps th
 The daemon owns the document and every rule about who may change it (`design/features/session-groups.md`).
 
 `App.tsx` draws a group by walking the same pane tree with a different `include` predicate, so grouped rows keep their tab threads and the loose walk (`drawnInTree`) simply leaves them out.
+The same filtered member set supplies the open count and the predicate.
+In `style.css`, the heading and row list each draw part of the bracket so its start tracks the centre of a wrapped label and the session width budget stays unchanged.
 `sessionSetRailStatus` (`sessionAttention.ts`) is the folded heading's badge, shared with a folded Group of Projects.
 A session drag has two targets of its own, `join` and `leave` (`SessionDropTarget`, `dragReorder.ts`), because a group holds rows and not panes.
 

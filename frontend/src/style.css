@@ -625,7 +625,7 @@ kbd { padding:1px 3px;margin-left:4px;border:1px solid #334a39;border-bottom-col
 /* Sidebar is a TUI tree, not a stack of cards. */
 .project-tree { padding:4px 0 }
 .project-group,.project-group.active { margin:0;border:0;background:transparent }
-.project-row { grid-template-columns:14px minmax(0,1fr) 24px;height:calc(29px*var(--ui-scale));padding:0 10px;border:0;background:transparent }
+.project-row { grid-template-columns:14px minmax(0,1fr) 24px;height:calc(31px*var(--ui-scale));padding:0 10px 0 4px;border:0;background:transparent }
 .project-row:hover,.project-group.active>.project-row { background:transparent }
 .project-row:hover strong { color:#c8e5ce }
 .project-group.active>.project-row strong { color:#91e49f }
@@ -2042,8 +2042,11 @@ body {
 .project-group{position:relative}
 .project-group.active{background:linear-gradient(90deg,color-mix(in srgb,var(--text) 7%,transparent),transparent 48px)}
 .project-group.active:before{content:"";position:absolute;z-index:4;top:0;bottom:0;left:0;width:3px;background:color-mix(in srgb,var(--text) 88%,transparent);box-shadow:1px 0 8px color-mix(in srgb,var(--text) 18%,transparent);pointer-events:none}
-.project-group+.project-group{border-top:1px dotted var(--line)}
-.project-row{position:relative}
+.project-group+.project-group{border-top:1px solid var(--line)}
+/* Only a Project gets a full-width band and folder. The selection rail still spans
+   the entire active Project, including its session groups. */
+.project-group>.project-row,.project-group.active>.project-row{position:relative;column-gap:3px;background:color-mix(in srgb,var(--text) 4%,var(--panel))}
+.project-group>.project-row:hover{background:color-mix(in srgb,var(--text) 8%,var(--panel))}
 .project-chevron{position:relative;z-index:2;color:var(--muted);font-size:8px}
 .project-group.active>.project-row strong{color:var(--text);font-weight:650}
 .project-group.active>.project-row .project-chevron{color:color-mix(in srgb,var(--text) 78%,var(--muted))}
@@ -4809,8 +4812,11 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
 .project-row .project-collapse-toggle{width:100%;min-width:0;height:100%;padding:0;display:grid;place-items:center;font-size:8px;line-height:1;background:transparent}
 .project-row .project-collapse-toggle:hover{background:transparent;color:var(--green)}
 .project-row .project-collapse-spacer{width:100%;height:100%;display:block;pointer-events:none}
-.project-row strong.project-name-cell{display:flex;align-items:center;gap:6px;min-width:0}
-.project-name-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.project-row strong.project-name-cell{display:flex;align-items:center;gap:6px;min-width:0;color:var(--text)}
+.project-row .project-name-cell>svg{flex:none;width:14px;height:14px;color:var(--muted)}
+.project-group.active .project-name-cell>svg{color:var(--text)}
+.project-row .project-row-menu,.project-row .project-row-run{color:var(--muted)}
+.app-shell .project-row .project-name-text{--ui-font-size:calc(12px*var(--ui-scale));font-weight:700!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .project-collapsed-badge{flex:none;min-width:15px;height:15px;padding:0 4px;display:inline-grid;place-items:center;border-radius:8px;background:color-mix(in srgb,var(--green) 22%,transparent);color:var(--green);font:600 8px 'JetBrains Mono';letter-spacing:0}
 .context-note{padding:2px 8px 6px;color:#8a9382;font:400 9px 'JetBrains Mono';line-height:1.35}
 /* A count beside a context menu's title, pushed to the far end of its flex row. Inherits
@@ -6743,8 +6749,9 @@ continuity-editor.note-editor{display:block;min-width:0;min-height:0;overflow:hi
    under the dots and the label under the names, at any indicator size. It is also the only
    thing here that expands the row, so it fills the row's height; on touch it reaches left
    over the list's indent to a full fingertip without moving the label off that line. */
-.ended-rollup-row,.session-group-header{display:grid;grid-template-columns:calc(var(--session-row-inset-x) + var(--session-dot) + var(--session-row-gap)) minmax(0,1fr) auto;align-items:center;min-height:calc(25px*var(--ui-scale));padding-right:var(--session-row-inset-x);color:var(--muted);cursor:default;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.ended-rollup-row:hover,.session-group-header:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
+.ended-rollup-row,.session-group-header{align-items:center;min-height:calc(25px*var(--ui-scale));user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ended-rollup-row{display:grid;grid-template-columns:calc(var(--session-row-inset-x) + var(--session-dot) + var(--session-row-gap)) minmax(0,1fr) auto;padding-right:var(--session-row-inset-x);color:var(--muted);cursor:default}
+.ended-rollup-row:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
 .ended-rollup-row.active,.session-group-header.active{color:var(--text);background:color-mix(in srgb,var(--text) 8%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 22%,transparent)}
 .ended-rollup-toggle,.session-group-toggle{align-self:stretch;display:grid;place-items:center;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font-size:8px;line-height:1}
 button.ended-rollup-toggle,button.session-group-toggle{cursor:pointer}
@@ -6752,19 +6759,51 @@ button.ended-rollup-toggle:hover,button.session-group-toggle:hover{color:var(--g
 .ended-rollup-label,.session-group-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
 .ended-rollup-crashed{width:6px;height:6px;background:var(--red)}
 .ended-rollup-list{box-shadow:inset 1px 0 color-mix(in srgb,var(--muted) 34%,transparent)}
-/* A session group is set apart by space and a rule down its edge rather than by an indent, so
-   its rows keep the width, and the column, every other session row has. The heading is the
-   drag handle for the whole block. */
-.session-group{position:relative;margin-top:7px}
-.session-group-header{cursor:grab}
-.session-group-name{color:color-mix(in srgb,var(--text) 78%,var(--muted));font-weight:600}
-.session-group-header.unread .session-group-name{color:var(--text)}
-.session-group-rows{box-shadow:inset 1px 0 color-mix(in srgb,var(--accent) 55%,transparent)}
+/* The group mark occupies the status gutter and the fold arrow goes at the far end.
+   The smaller label and larger Project name both follow the user's chrome scale. */
+.session-group{
+  --group-ink:color-mix(in srgb,var(--blue) 45%,var(--text));
+  --group-rule:color-mix(in srgb,var(--group-ink) 57%,var(--panel));
+  position:relative;margin-top:5px
+}
+:root[data-theme="dark"] .session-group{--group-ink:#97c1d5}
+:root[data-theme="light"] .session-group{--group-ink:#275c73}
+.session-group-header{position:relative;display:flex;cursor:grab;color:var(--group-ink)}
+.session-group-header:last-child:not(.active){background:color-mix(in srgb,var(--group-ink) 4%,transparent)}
+.session-group-header:not(.active):hover{background:color-mix(in srgb,var(--group-ink) 8%,transparent)}
+.session-group-header>svg{
+  flex:none;width:15px;height:15px;
+  margin-inline:calc((var(--session-row-inset-x) + var(--session-dot) + var(--session-row-gap) - 15px) / 2)
+}
+.app-shell .session-group-header .session-group-name{--ui-font-size:calc(10px*var(--ui-scale));font-weight:450!important}
+.session-group-rule{margin-inline:8px;flex:1 0 5px;height:1px;background:color-mix(in srgb,var(--group-rule) 70%,transparent)}
+.session-group-count{flex:none;min-width:15px;text-align:center}
+.session-group-count:last-child{margin-right:var(--session-row-inset-x)}
+.session-group-toggle{flex:none;width:26px}
+.session-group-toggle::before{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.session-group-toggle[aria-expanded="true"]::before{transform:translateY(-1px) rotate(45deg)}
+/* Two halves make the bracket start halfway down even a wrapped heading, and
+   stop at the last member. It overlays the gutter so no row loses text width. */
+.session-group-rows{position:relative;background:color-mix(in srgb,var(--group-ink) 3%,transparent)}
+.session-group-header:not(:last-child)::before,.session-group-rows::before{
+  content:"";position:absolute;z-index:3;pointer-events:none;left:0;width:8px;
+  border:1px solid var(--group-rule);border-right:0
+}
+.session-group-header:not(:last-child)::before{top:50%;bottom:0;border-bottom:0;border-top-left-radius:5px}
+.session-group-rows::before{top:0;bottom:3px;border-top:0;border-bottom-left-radius:5px}
+@container (max-width:223px){
+  .session-group-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere;margin-block:2px}
+  .session-group-header>svg{margin-right:6px}
+  .session-group-rule{margin-inline:5px;flex-basis:0}
+  .session-group-toggle{width:22px}
+}
 .session-groups+.ended-rollup{margin-top:7px}
 .session-group[data-pointer-drop-indicator="join-session-group"]{outline:1px solid var(--blue);outline-offset:-1px;background:color-mix(in srgb,var(--blue) 10%,transparent)}
 .session-list[data-pointer-drop-indicator="leave-session-group"]{outline:1px dashed var(--blue);outline-offset:-2px}
 :where(:root[data-workspace-layout="mobile"]) :is(.ended-rollup-row,.session-group-header){min-height:44px}
-:where(:root[data-workspace-layout="mobile"]) :is(.ended-rollup-toggle,.session-group-toggle){margin-left:-11px;padding-left:11px;font-size:11px}
+:where(:root[data-workspace-layout="mobile"]) .ended-rollup-toggle{margin-left:-11px;padding-left:11px;font-size:11px}
+:where(:root[data-workspace-layout="mobile"]) .session-group-toggle{width:44px}
+:where(:root[data-workspace-layout="mobile"]) .session-group-toggle::before{width:7px;height:7px}
 .cold-pane-banner{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;padding:5px 9px;border-bottom:1px solid var(--line);background:#191410;color:var(--amber);font-size:10px;line-height:1.5}
 .cold-pane-banner strong{font-weight:600;letter-spacing:.04em;text-transform:uppercase;font-size:9px}
 .cold-pane-banner span{color:var(--muted)}

@@ -62,9 +62,11 @@ There is no per-Project grant, because a group acts on no session and reaches no
 
 ## The sidebar
 
-- Groups are listed under the Project's loose sessions and above its `Ended (N)` row, set apart by space and a rule down the edge.
-  Their rows are not indented, so they keep the width and the column of every other session row.
-- **Only the arrow folds a group.**
+- Groups sit between the Project's loose sessions and its `Ended (N)` row.
+  A small list icon, label, rule and count distinguish each group from the larger folder heading that starts a Project.
+  A bracket runs from the label to the last session without taking width from the rows, so grouped and loose session titles line up.
+  Narrow sidebars give long group labels up to two lines.
+- **Only the arrow at the right folds a group.**
   The rest of the heading is what moves the group and opens its menu: drag on desktop, hold then drag on touch.
 - **A folded heading answers for what it hides**, with the live count, the strongest state (needs a person, then working, then idle) and the unread ring a folded Group of Projects uses.
   It takes the selection highlight while the session on screen is inside it.
@@ -76,6 +78,7 @@ There is no per-Project grant, because a group acts on no session and reaches no
 - Next and previous session step over a folded group unless the current session is in it.
 - The header's fold-everything control folds Projects and Groups and leaves session groups as they were.
 - The sidebar filter draws groups open and matches a group's name for the sessions in it.
+  The count reflects the sessions shown and the fold arrow disappears until the filter clears.
 
 ## Contract
 

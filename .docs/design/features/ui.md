@@ -50,8 +50,9 @@ See [Agent inbox](agent-inbox.md).
   startup view. How a link is told apart from the app's own projected URL, and the Windows
   hand-off into the desktop app, are in `desktop-shell.md` § Session links.
 - The sidebar shows only Projects marked for active navigation.
-  A Project row is followed directly by its layout/session rows; notes do not appear in the tree.
-  Its fold cell stays allocated for alignment, but the fold control renders only when the Project has sessions to hide.
+  A full-width heading with a folder icon starts each Project, followed directly by its layout and session rows.
+  The fold cell stays allocated for alignment, but the fold control renders only when the Project has sessions to hide.
+  Notes stay out of the tree.
 - **Project rows carry no `Note` / `Files` chips.**
   Both surfaces are drawer tabs scoped to the selected Project, and selecting a Project is one click on the row those chips would have sat in - which is also why the Project context menu stopped offering its own copies of them.
 - The global `PROJECTS` header is navigation chrome rather than a Group.
@@ -135,8 +136,9 @@ See [Agent inbox](agent-inbox.md).
   - **A folded row answers for what it hides.** It takes the selection highlight while the pane on screen is one of its sessions, and it carries a red mark while one of them crashed, because an ending nobody asked for is the one that has to be noticed.
   - **The sidebar is all it changes.** The pane tree keeps every leaf, so the tab and the readable pane stay, and a resumed session returns to the place it had.
   - Right-click, or a hold on touch, opens its menu: the two sweeps described under "Menus and overlays".
-- **Session groups sit between the two.**
-  A named group of sessions is drawn under the Project's loose sessions and above its `Ended (N)` row, with the same arrow-only fold and, folded, the same count, state and unread ring a folded Group of Projects carries.
+- **Session groups sit inside a Project.**
+  A smaller label and a bracket mark the sessions in each group between a Project's loose sessions and its `Ended (N)` row.
+  The group count sits beside the fold arrow on the right and gains the state and unread ring of a folded Group of Projects when folded.
   What puts a session in one, and who may take it out, is `session-groups.md`.
 - **A session's server rows fold past three.**
   A session's listed Previews are drawn as `server :<port>` child rows in port order; with more than three, the ones no pane is showing fold into one `N servers` row (`frontend/src/sidebarServers.ts`).
@@ -1195,14 +1197,9 @@ Its rules, and what each one is defending:
 - Appearance exposes **chrome scale**, one multiplier on the size of every surface, stored
   **separately for desktop and mobile**. Both default to `1.0`, so installing the build that
   added it changes nothing on screen; it only moves when the user moves it.
-  - It is a *scale* and not a font size on purpose. All chrome type is already one number —
-    `style.css` forces `font-size:var(--ui-font-size)` onto every element inside `.app-shell`
-    that is not the terminal, with an `!important` that beats the ~165 per-rule font sizes
-    written before it — so exposing that number alone is a two-line change. It is also the
-    version that wrecks the layout: text grows inside rows and bars whose heights are fixed
-    px, so labels clip and the two-line session row overflows. `--ui-scale` therefore
-    multiplies `--ui-font-size` *and* the row/bar heights that hold a line of chrome text, and
-    a row grows with the text in it.
+  - `style.css` applies `font-size:var(--ui-font-size)` to the chrome inside `.app-shell`.
+    The base is 11px, with scoped sizes of 12px for Project names and 10px for session group labels to keep the hierarchy visible.
+    All three sizes and their row heights follow `--ui-scale` so the text stays inside its row.
   - The line between what scales and what does not is **what clips**, not what looks big:
     - A fixed `height` or a px `grid-template-rows` track clips its contents, so every one
       of them on a text-bearing surface scales — rows, bars, tab strips, menu items, form

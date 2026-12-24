@@ -66,6 +66,46 @@ const drag = async (page: Page, from: { x: number; y: number }, to: { x: number;
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } })
 
+  test('a group reads as a bracket inside its Project without narrowing session rows', async ({ page }) => {
+    await openDemo(page)
+    const name = 'Restore terminals after a daemon restart'
+    await seed(page, { [name]: ['s-working', 's-codex'] })
+    const block = group(page, name)
+    await expect(block.locator('.session-group-count')).toHaveText('2')
+    await expect(header(page, name).locator(':scope > svg')).toBeVisible()
+    // Stress the group label at minimum width with the real chrome font override.
+    await page.locator('.sidebar-resizer').press('Home')
+    await page.evaluate(() => document.documentElement.style.setProperty('--ui-scale', '1.4'))
+    const layout = await block.evaluate(section => {
+      const project = section.closest('.project-group')!
+      const heading = section.querySelector('.session-group-header')!
+      const title = project.querySelector('.project-name-text')!
+      const name = heading.querySelector('.session-group-name')!
+      const rows = section.querySelector('.session-group-rows')!
+      const arrow = heading.querySelector('.session-group-toggle')!.getBoundingClientRect()
+      const member = rows.querySelector('.session-row')!.getBoundingClientRect()
+      const loose = project.querySelector('[data-sidebar-session-id="s-shell"]')!.getBoundingClientRect()
+      return {
+        folder: project.querySelector('.project-name-cell > svg')?.getBoundingClientRect().width,
+        titleSize: parseFloat(getComputedStyle(title).fontSize),
+        groupSize: parseFloat(getComputedStyle(name).fontSize),
+        startsInside: name.getBoundingClientRect().left > title.getBoundingClientRect().left,
+        wraps: name.getBoundingClientRect().height > parseFloat(getComputedStyle(name).lineHeight),
+        arrowAfterCount: arrow.left >= heading.querySelector('.session-group-count')!.getBoundingClientRect().right,
+        overflow: heading.scrollWidth - heading.clientWidth,
+        bracketTop: getComputedStyle(heading, '::before').borderTopWidth,
+        bracketBottom: getComputedStyle(rows, '::before').borderBottomWidth,
+        aligned: member.left === loose.left && member.right === loose.right,
+      }
+    })
+    expect(layout.folder).toBeGreaterThan(0)
+    expect(layout.groupSize).toBeLessThan(layout.titleSize)
+    expect(layout).toMatchObject({
+      startsInside: true, wraps: true, arrowAfterCount: true, overflow: 0,
+      bracketTop: '1px', bracketBottom: '1px', aligned: true,
+    })
+  })
+
   test('a group sits below the loose sessions, and folding it keeps its state in view', async ({ page }) => {
     await openDemo(page)
     await seed(page, { Auth: ['s-working', 's-codex'] })
@@ -170,8 +210,11 @@ test.describe('desktop', () => {
     const input = page.locator('.sidebar-search-input')
     await input.fill('shell')
     await expect.poll(() => rowIds(group(page, 'Zebra'))).toEqual(['s-shell'])
+    await expect(header(page, 'Zebra').locator('.session-group-count')).toHaveText('1')
+    await expect(header(page, 'Zebra').locator('button')).toHaveCount(0)
     await input.fill('zebra')
     await expect.poll(() => rowIds(group(page, 'Zebra'))).toEqual(['s-codex', 's-shell'])
+    await expect(header(page, 'Zebra').locator('.session-group-count')).toHaveText('2')
     await input.fill('')
     await expect(row(page, 's-shell')).toHaveCount(0)
   })
@@ -187,7 +230,8 @@ test.describe('phone', () => {
     const arrow = header(page, 'Two').locator('button.session-group-toggle')
     await expect(arrow).toBeVisible()
     const size = (await arrow.boundingBox())!
-    expect(size.width).toBeGreaterThanOrEqual(40)
+    expect(size.width).toBeGreaterThanOrEqual(44)
+    expect(size.x).toBeGreaterThan((await center(label(page, 'Two'))).x)
     expect(size.height).toBeGreaterThanOrEqual(43)
     await label(page, 'Two').tap()
     await expect(row(page, 's-codex')).toBeVisible()

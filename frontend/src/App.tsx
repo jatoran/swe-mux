@@ -115,7 +115,7 @@ import {
   presentationWithTransientDrawerTab, transientDrawerTabForProject, type TransientDrawerTab,
 } from './drawerTransient'
 import { resolveProjectScope, type ProjectScope } from './processFleet'
-import { AlertsIcon, BroadcastIcon, CheckIcon, ClearIcon, ClipboardHistoryIcon, CloseIcon, CogIcon, CommandKeyIcon, CopyIcon, CopyPathIcon, DashboardIcon, DRAWER_TAB_ICONS, FilesIcon, GroupIcon, SessionGroupIcon, HelpIcon, HideIcon, HistoryIcon, MailIcon, NavPanelIcon, NotePencilIcon, PackageIcon, PlusIcon, PowerIcon, ProcessesIcon, PromptsIcon, QueueClockIcon, RefreshIcon, RenameIcon, ResumeIcon, RevealIcon, RunIcon, SearchIcon, ServerIcon, ShieldOffIcon, SidePanelIcon, SparkleIcon, SpeakerIcon, SpendIcon, TrashIcon, TrashEverywhereIcon, TrashSweepIcon, UnfoldLessIcon, UnfoldMoreIcon, WrenchIcon } from './railIcons'
+import { AlertsIcon, BroadcastIcon, CheckIcon, ClearIcon, ClipboardHistoryIcon, CloseIcon, CogIcon, CommandKeyIcon, CopyIcon, CopyPathIcon, DashboardIcon, DRAWER_TAB_ICONS, FilesIcon, GroupIcon, SessionGroupIcon, HelpIcon, HideIcon, HistoryIcon, MailIcon, NavPanelIcon, NotePencilIcon, OpenFolderIcon, PackageIcon, PlusIcon, PowerIcon, ProcessesIcon, PromptsIcon, QueueClockIcon, RefreshIcon, RenameIcon, ResumeIcon, RevealIcon, RunIcon, SearchIcon, ServerIcon, ShieldOffIcon, SidePanelIcon, SparkleIcon, SpeakerIcon, SpendIcon, TrashIcon, TrashEverywhereIcon, TrashSweepIcon, UnfoldLessIcon, UnfoldMoreIcon, WrenchIcon } from './railIcons'
 import {
   CLIPBOARD_CHANGED_EVENT, clearClipboardHistory, configureClipboardCapture,
 } from './clipboardHistory'
@@ -8370,9 +8370,9 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
    * Group of Projects uses, so an agent waiting on an approval cannot vanish behind it.
    */
   const sessionGroupBlock=(project:Project,group:DrawnSessionGroup,layout:PaneLayout,paneIds:readonly string[])=>{
-    const members=new Set(group.sessions.map(session=>session.id))
-    const include=(id:string)=>members.has(id)&&sessionPassesFilter(id)
-    if(!group.sessions.some(session=>include(session.id)))return null
+    const members=new Set(group.sessions.map(session=>session.id).filter(sessionPassesFilter))
+    if(!members.size)return null
+    const include=(id:string)=>members.has(id)
     const open=!!sidebarFilter||!foldedSessionGroups.has(group.id)
     const status=open?null:sessionSetRailStatus(group.sessions,ackedTurns)
     const toggleLabel=open?t("App.sessionGroupFold", { name: group.name }):t("App.sessionGroupUnfold", { name: group.name, count: group.sessions.length })
@@ -8382,11 +8382,15 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
         title={owner?t("App.sessionGroupStartedBy", { name: sessionName(owner) }):undefined}
         onPointerDown={event=>beginSessionGroupDrag(event,project,group)}
         onContextMenu={event=>{event.preventDefault();event.stopPropagation();if(!mobileWorkspace)openFoldMenu({kind:'group',projectId:project.id,groupId:group.id,x:event.clientX,y:event.clientY})}}>
-        {sidebarFilter
-          ? <span class="session-group-toggle" aria-hidden="true"/>
-          : <button type="button" class="session-group-toggle" aria-expanded={open} aria-label={toggleLabel} title={toggleLabel} onPointerDown={event=>{if(!mobileWorkspace)event.stopPropagation()}} onClick={event=>{event.stopPropagation();toggleSessionGroupFolded(group.id)}}>{open ? '▾' : '▸'}</button>}
-        <span class="session-group-name">{group.name}</span>
-        {status&&<span class={`bucket-collapsed-badge activity-${status.activity} ${status.unread?'unread':''}`} title={t("App.f531879276", { liveCount: status.liveCount, value2: (status.liveCount===1) ? 'yes' : 'no', value3: projectRailActivityLabel[status.activity], value4: (status.unread) ? 'yes' : 'no' })}><i aria-hidden="true"/>{status.liveCount}</span>}
+        <SessionGroupIcon/>
+        <span class="session-group-name" title={owner?undefined:group.name}>{group.name}</span>
+        <span class="session-group-rule" aria-hidden="true"/>
+        {status
+          ? <span class={`bucket-collapsed-badge activity-${status.activity} ${status.unread?'unread':''}`} title={t("App.f531879276", { liveCount: status.liveCount, value2: (status.liveCount===1) ? 'yes' : 'no', value3: projectRailActivityLabel[status.activity], value4: (status.unread) ? 'yes' : 'no' })}><i aria-hidden="true"/>{status.liveCount}</span>
+          : <span class="session-group-count" title={t("App.00206486d7", { liveCount: members.size, value2: members.size===1?'yes':'no' })}>{members.size}</span>}
+        {!sidebarFilter && <button type="button" class="session-group-toggle" aria-expanded={open} aria-label={toggleLabel} title={toggleLabel}
+          onPointerDown={event=>{if(!mobileWorkspace)event.stopPropagation()}}
+          onClick={event=>{event.stopPropagation();toggleSessionGroupFolded(group.id)}}/>}
       </div>
       {open && <div class="session-group-rows">
         {sidebarNode(layout.root,include)}
@@ -8745,7 +8749,14 @@ if(keyboard.key==='Escape'){keyboard.preventDefault();finish(false)}}
     const hasSessions=children.length>0&&!sidebarFilter
     return <section key={project.id} data-reorder-id={project.id} style={{order:projectPreviewIds.indexOf(project.id)}} class={`project-group ${project.id === projectId ? 'active' : ''} ${collapsed?'collapsed':''} ${dropClass}`}>
       <div class={`project-row draggable-project ${isSearchCursorProject(project.id)?'search-cursor':''} ${dragProject?.id===project.id?'dragging':''}`} title={mobileWorkspace ? t("App.55092a77d5") : t("App.1bd21fc49d")} onPointerDown={event=>beginProjectPointerDrag(event,project)} onContextMenu={event => { event.preventDefault();if(!mobileWorkspace)openProjectMenuAt(project,event.clientX,event.clientY) }} onClick={()=>{if(suppressDragClickRef.current===`project:${project.id}`){suppressDragClickRef.current=null;return}selectProject(project.id);closeSidebarSearchOnPick()}}>
-        {hasSessions ? <button class="project-chevron project-collapse-toggle" aria-expanded={!collapsed} aria-label={t("App.a325b9ccc4", { value1: (collapsed) ? 'yes' : 'no', name: project.name })} title={collapsed ? t("App.1e7feb926e") : t("App.96385e6d4b")} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();toggleProjectCollapsed(project.id)}}>{collapsed ? '▸' : '▾'}</button> : <span class="project-chevron project-collapse-spacer" aria-hidden="true"/>}<strong class="project-name-cell"><span class="project-name-text">{project.name}</span>{collapsed&&liveCount>0 && <span class="project-collapsed-badge" title={t("App.00206486d7", { liveCount: liveCount, value2: (liveCount===1) ? 'yes' : 'no' })}>{liveCount}</span>}</strong><button data-menu-toggle class="project-row-menu" title={t("App.7b40fabecd", { name: project.name })} aria-label={t("App.7b40fabecd", { name: project.name })} aria-haspopup="menu" aria-expanded={projectMenu?.project.id===project.id} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();if(projectMenu?.project.id===project.id){setProjectMenu(null);return}const rect=event.currentTarget.getBoundingClientRect();openProjectMenuAt(project,rect.left,rect.bottom+4)}}>⋮</button><button data-tutorial="project-run" class="project-row-run" title={t("App.672398143e", { name: project.name })} aria-label={t("App.672398143e", { name: project.name })} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();openRunMenu(project,event.currentTarget)}}>▶</button>
+        {hasSessions ? <button class="project-chevron project-collapse-toggle" aria-expanded={!collapsed} aria-label={t("App.a325b9ccc4", { value1: (collapsed) ? 'yes' : 'no', name: project.name })} title={collapsed ? t("App.1e7feb926e") : t("App.96385e6d4b")} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();toggleProjectCollapsed(project.id)}}>{collapsed ? '▸' : '▾'}</button> : <span class="project-chevron project-collapse-spacer" aria-hidden="true"/>}
+        <strong class="project-name-cell">
+          {collapsed ? <FilesIcon/> : <OpenFolderIcon/>}
+          <span class="project-name-text" title={project.name}>{project.name}</span>
+          {collapsed&&liveCount>0 && <span class="project-collapsed-badge" title={t("App.00206486d7", { liveCount: liveCount, value2: (liveCount===1) ? 'yes' : 'no' })}>{liveCount}</span>}
+        </strong>
+        <button data-menu-toggle class="project-row-menu" title={t("App.7b40fabecd", { name: project.name })} aria-label={t("App.7b40fabecd", { name: project.name })} aria-haspopup="menu" aria-expanded={projectMenu?.project.id===project.id} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();if(projectMenu?.project.id===project.id){setProjectMenu(null);return}const rect=event.currentTarget.getBoundingClientRect();openProjectMenuAt(project,rect.left,rect.bottom+4)}}>⋮</button>
+        <button data-tutorial="project-run" class="project-row-run" title={t("App.672398143e", { name: project.name })} aria-label={t("App.672398143e", { name: project.name })} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();openRunMenu(project,event.currentTarget)}}>▶</button>
       </div>
       {!collapsed && <div class="session-list">
         {sidebarNode(projectLayout.root)}
