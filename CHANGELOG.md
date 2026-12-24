@@ -15,8 +15,20 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
 ### Added
 
+- **An inbox for messages between agents.**
+  The Queue tab now has two lists: My prompts, which holds what you wrote, and Agent inbox, which holds messages from other agents and the results of watches.
+  Something waiting in one no longer holds up the other.
+  With auto-delivery on, a Claude or Codex agent that is working can receive these messages during its turn, without touching what you are typing.
+  An idle agent is woken only while its input is empty, and several messages reach it together.
+- **Agents can wait for a whole group of workers at once.**
+  An agent that starts several sessions can ask for one summary when all of them, any of them or a set number have finished, instead of one notice each.
+  A worker can report that it completed, failed or is blocked, and a blocked or crashed one is reported early.
+- **Agents can share a channel in a Project.**
+  Sessions that join a named channel can post to it, mention each other and catch up on what they missed.
 - **Ask an agent how much you have used.**
   Agents can now answer how many sessions ran on a model, how many tokens they used and how long they worked, for any period, across every Project.
   Figures come from each session's own transcript, mean the same thing for every harness, and count subagents.
@@ -68,6 +80,11 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Changed
 
+- **Project and group headings are easier to tell apart in the sidebar.**
+  Each Project starts with a folder icon and a larger name.
+- **A session with many servers takes up less of the sidebar.**
+  More than three servers under one session fold into a single row, and a server you have open stays visible.
+  Servers started by a test run, such as Playwright's, are no longer listed; Processes still shows them and names the test runner.
 - **Ended sessions take up one row per Project.**
   Sessions that have ended, crashed or been stood down are now gathered under an `Ended (3)` row below the live ones; its arrow opens the list, and a red mark means one of them crashed.
   Right-click the row, or hold it on a phone, to remove them all, in that Project or in every Project at once.
@@ -83,13 +100,24 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ### Fixed
 
+- **Claude Code's scrollback is no longer garbled.**
+  Recent Claude Code versions stopped using their full-screen display inside swe-mux, even when set to, and older output could then come back as one word per line or mixed with spinner frames.
+  swe-mux now starts Claude Code full screen.
+  This applies to sessions started after the update; to opt out, set `CLAUDE_CODE_NO_FLICKER` yourself in a launch profile.
+- **swe-mux no longer freezes while the disk is slow.**
+  Scanning processes, saving notes, reading account limits and checking Git could each hold up every terminal, once for almost a minute.
+  They now run outside the part that carries your sessions, which shows the last known state until a new reading arrives.
+- **Agent activity during a restart is less likely to be missed.**
+  Reports an agent sends while swe-mux is restarting are now kept or retried until it is back.
+- **A watch on another session survives a restart.**
+  Reloading or updating swe-mux silently dropped every watch an agent had open, so it was never told that the other session had finished.
 - **`npm` and other `.cmd` tools no longer stop working in sessions after repeated redeploys.**
   Each redeploy or daemon restart run from inside a session gave new sessions a longer PATH, because the same folders were added again every time.
   After enough of them PATH passed 8191 characters, and Windows' command prompt then ignores it entirely, so `node`, `npm` and every `.cmd` tool stopped resolving in those sessions.
   New sessions now get each folder once, and the daemon removes duplicate folders from its own PATH when it starts.
+  Sessions that were already open keep their PATH until they are restarted.
 - **`fable` works as a Claude Code model name.**
   Choosing it for a session or a schedule was refused, although Claude Code accepts it beside `opus`, `sonnet` and `haiku`.
-  Sessions that were already open keep their PATH until they are restarted.
 - **Token totals are right for past and running sessions.**
   A Claude session showed the tokens of its last request instead of everything it had used, an imported Claude conversation counted some replies several times, and a resumed Codex conversation lost what it had used before.
   Totals now cover the whole conversation, and past ones are corrected from their transcripts.
@@ -124,7 +152,7 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 - **A tap on a Codex menu no longer sends it arrow keys.**
   swe-mux could take an open menu such as `/permissions` for a message being written.
 - **Clicking or tapping in a Claude message moves the cursor there.**
-  Recent Claude Code versions draw their input box in the terminal itself rather than full screen, and there they do not take clicks, so a tap in the message did nothing, most noticeably on a phone.
+  When Claude Code is not full screen it does not take clicks, so a tap in the message did nothing, most noticeably on a phone.
   swe-mux now moves the cursor there itself, as it does for Codex and Antigravity, including in shell mode (`!`).
   A tap on a Claude dialog or menu, such as a permission prompt, still does nothing, and a full-screen Claude still places the cursor itself.
 - **A Claude limit you reset yourself can be marked as a manual reset.**
@@ -1490,7 +1518,8 @@ macOS is implemented and typechecked but has never been executed.
   resolved dependency closure that runs in the test suite, and a payload check over the built
   desktop bundle. No GPL or AGPL code ships; the two LGPL libraries ship as replaceable source.
 
-[Unreleased]: https://github.com/jatoran/swe-mux/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/jatoran/swe-mux/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/jatoran/swe-mux/releases/tag/v0.5.0
 [0.4.5]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.5
 [0.4.4]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.4
 [0.4.3]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.3

@@ -6432,7 +6432,7 @@ class McpService:
                 {
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "mux", "version": "0.4.5"},
+                    "serverInfo": {"name": "mux", "version": "0.5.0"},
                     "instructions": (
                         "Inspect and coordinate swe-mux sessions. Scope defaults to your Project. "
                         "Where supported, pass project with a name, id or 'fleet' for all. "
