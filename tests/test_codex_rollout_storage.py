@@ -142,6 +142,10 @@ def test_a_replaced_compressed_file_is_measured_again(tmp_path: Path) -> None:
     compress(plain)
     assert transcript_files.size(plain) == 20
     plain.write_bytes(b"b\n" * 30)
+    # Both compress to the same 17 bytes, and two writes this close can share one tick of
+    # the file clock. A conversation compressed again was written to later, so say so.
+    written = plain.stat()
+    os.utime(plain, ns=(written.st_atime_ns, written.st_mtime_ns + 1_000_000_000))
     compress(plain)
     assert transcript_files.size(plain) == 60
 

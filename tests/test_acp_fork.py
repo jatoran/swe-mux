@@ -146,3 +146,31 @@ def test_a_server_that_ignores_end_of_input_is_ended(
 
     assert not server.running()
     assert time.monotonic() - started < 30
+
+
+class Lingering:
+    """A process Windows is still taking down: it refuses a second kill, and is gone only
+    once somebody has waited for it. A real one is in that state too briefly to test."""
+
+    pid = 4_000_000
+
+    def __init__(self) -> None:
+        self.ended = False
+
+    def is_running(self) -> bool:
+        return not self.ended
+
+    def kill(self) -> None:
+        raise psutil.AccessDenied(self.pid)
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.ended = True
+        return 1
+
+
+def test_a_process_the_server_left_behind_is_gone_when_the_cleanup_returns() -> None:
+    left = Lingering()
+
+    fork_rpc._end_survivors([left])  # type: ignore[list-item]
+
+    assert not left.is_running()

@@ -40,6 +40,9 @@ log = logging.getLogger(__name__)
 #: How long the server gets to leave by itself once its stdin closes. Measured on agy
 #: 1.6.0 and codex 0.178.0: at once, exit code 0.
 EXIT_GRACE_SECONDS = 5.0
+#: How long a killed process gets to be gone. The kill only asks: on Windows it returns
+#: before the process has ended.
+KILL_WAIT_SECONDS = 5.0
 #: Enough of the CLI's stderr to say why it would not start, and no more.
 STDERR_TAIL_LINES = 20
 STDERR_TAIL_CHARS = 400
@@ -183,7 +186,7 @@ class ForkConnection:
             with contextlib.suppress(OSError):
                 self._process.kill()
             with contextlib.suppress(subprocess.TimeoutExpired):
-                self._process.wait(timeout=EXIT_GRACE_SECONDS)
+                self._process.wait(timeout=KILL_WAIT_SECONDS)
         _end_survivors(children)
         # Joined before the pipes close, so neither reader is left on a closed handle.
         for reader in self._readers:
@@ -201,13 +204,23 @@ class ForkConnection:
 
 
 def _end_survivors(processes: Sequence[psutil.Process]) -> None:
-    """Kill whichever of ``processes`` is still running.
+    """Kill whichever of ``processes`` is still running, and wait until they are gone.
 
     A survivor also keeps the pipes it inherited open, and the readers would then never
     see end of file. `is_running` compares start times, so a reused pid is left alone.
+    One that refuses the kill is waited for too, since that is what a process already
+    on its way out does.
     """
+    ending: list[psutil.Process] = []
     for process in processes:
         with contextlib.suppress(psutil.Error, OSError):
             if process.is_running():
                 log.info("fork server left a process behind, ending it pid=%d", process.pid)
+                ending.append(process)
                 process.kill()
+    if not ending:
+        return
+    with contextlib.suppress(psutil.Error, OSError):
+        _gone, alive = psutil.wait_procs(ending, timeout=KILL_WAIT_SECONDS)
+        for process in alive:
+            log.warning("fork server process outlived its kill pid=%d", process.pid)
