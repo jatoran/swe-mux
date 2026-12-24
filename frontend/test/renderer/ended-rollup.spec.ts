@@ -121,6 +121,8 @@ test.describe('desktop', () => {
     await expect(menuRows(page)).toHaveText([
       'Remove 1 ended in this project', 'Remove all 3 ended in 2 projects',
     ])
+    // The menu paints before the effects that register Escape and move focus into it.
+    await expect(page.locator('.context-menu button').first()).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.locator('.context-menu')).toHaveCount(0)
 
@@ -159,10 +161,6 @@ test.describe('phone', () => {
     const row = rollup(page, project)
     await expect(row).toBeVisible()
     const arrow = row.locator('button.ended-rollup-toggle')
-    const size = (await arrow.boundingBox())!
-    expect(size.width).toBeGreaterThanOrEqual(40)
-    expect(size.height).toBeGreaterThanOrEqual(43)
-
     await row.locator('.ended-rollup-label').tap()
     await expect(sessionRow(page, 's-shell')).toHaveCount(0)
     await arrow.tap()
@@ -172,6 +170,11 @@ test.describe('phone', () => {
 
     // Held on the arrow itself, the hardest case: the lift must neither toggle it nor press
     // the menu row that opened under the finger.
+    // Read the target after the taps. A visible drawer can still be sliding in
+    // on its first paint, and a raw touch keeps the coordinates we hand it.
+    const size = (await arrow.boundingBox())!
+    expect(size.width).toBeGreaterThanOrEqual(40)
+    expect(size.height).toBeGreaterThanOrEqual(43)
     const finger = await touch(page)
     await finger.down(size.x + size.width / 2, size.y + size.height / 2)
     await expect(menuRows(page)).toHaveText(['Remove all 2 ended in this project'])
