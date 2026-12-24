@@ -1111,10 +1111,29 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
     <h1>Changelog</h1>
     <div class="rel">
       <div class="relhead">
-        <h2><a href="https://github.com/jatoran/swe-mux/compare/v0.5.0...HEAD">Unreleased</a></h2>
+        <h2><a href="https://github.com/jatoran/swe-mux/compare/v0.5.1...HEAD">Unreleased</a></h2>
         <span class="fill"></span>
       </div>
       <p class="prose">Nothing yet.</p>
+    </div>
+    <div class="rel">
+      <div class="relhead">
+        <h2><a href="https://github.com/jatoran/swe-mux/releases/tag/v0.5.1">0.5.1</a></h2>
+        <span class="when">2026-12-24</span>
+        <span class="fill"></span>
+        <a class="relnotes" href="https://github.com/jatoran/swe-mux/releases/tag/v0.5.1">release notes</a>
+      </div>
+      <div class="relgroups">
+        <div><span class="k">Fixed</span> <span class="sep">2 entries</span></div>
+      </div>
+      <details class="relmore">
+        <summary>all 2 entries</summary>
+        <div class="changetype">Fixed</div>
+        <ul class="bullets">
+          <li><span><b>The Update button works if you chose a keyboard preset.</b> With a preset such as swemux, vim or tmux selected, the updater downloaded the new version and then stopped before installing it, in every release since 0.2.4. Updating to this version works from any of them, because the updater that runs comes with the version being installed. <code>swemux start</code>, <code>swemux compact-db</code> and <code>swemux install-shortcut</code> failed the same way when run from the Windows installer's copy, and work again.</span></li>
+          <li><span><b>An update that stops early says so.</b> If the updater ended before it could report a result, swe-mux could show the result of the previous update instead.</span></li>
+        </ul>
+      </details>
     </div>
     <div class="rel">
       <div class="relhead">

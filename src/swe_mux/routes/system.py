@@ -142,7 +142,7 @@ async def health(request: web.Request) -> web.Response:
     timeline: StartupTimeline | None = request.app.get(keys.STARTUP)
     startup = timeline.snapshot() if timeline is not None else {"status": "ready"}
     if timeline is not None and not timeline.ready:
-        return json_response({"ok": False, "version": "0.5.0", **startup}, 503)
+        return json_response({"ok": False, "version": "0.5.1", **startup}, 503)
     sessions: SessionManager | None = request.app.get(keys.SESSIONS)
     live = sum(s.pty.isalive() for s in sessions.sessions.values()) if sessions else 0
     supervisor = request.app.get(keys.SUPERVISOR)
@@ -156,7 +156,7 @@ async def health(request: web.Request) -> web.Response:
         {
             "ok": True,
             "live_sessions": live,
-            "version": "0.5.0",
+            "version": "0.5.1",
             "ui_build_id": await ui_build_id_cached(request.app[keys.FRONTEND_DIR]),
             "supervisor": connected,
             "supervisor_state": "connected" if connected else ("lost" if lost else "absent"),
@@ -587,6 +587,44 @@ def _redeploy_last_result(config: Config) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def _unrecorded_redeploy(
+    config: Config, recorded: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """The outcome of a finished run that recorded none, or None when it did.
+
+    Only asked when no run is live. The lock is written as a run starts and never
+    removed, so a lock newer than the last record belongs to a run that died before
+    it could write one: it crashed on startup, or something killed it. Serving the
+    older record would answer this run's failure with the last run's success.
+    """
+    lock_path = config.data_dir / REDEPLOY_LOCK_NAME
+    try:
+        started = lock_path.stat().st_mtime
+        if not lock_path.read_text(encoding="ascii").strip():
+            # Claimed a moment ago, and the process it will name is not started yet.
+            return None
+    except (OSError, ValueError):
+        return None
+    finished = (recorded or {}).get("finished_at")
+    # A second of slack: the record's clock and the file's are not the same clock.
+    if isinstance(finished, (int, float)) and finished >= started - 1:
+        return None
+    try:
+        ended = max(started, (config.data_dir / "redeploy.log").stat().st_mtime)
+    except OSError:
+        ended = started
+    log.warning(
+        "redeploy_ended_without_a_record started_at=%.3f last_output_at=%.3f", started, ended
+    )
+    return {
+        "outcome": "failed",
+        "detail": ui_message("system.redeploy_unrecorded"),
+        "exit_code": 1,
+        "started_at": started,
+        "finished_at": ended,
+    }
+
+
 async def _announce_redeploy_started(request: web.Request, *, pid: int) -> None:
     """Tell every connected client a redeploy just began.
 
@@ -779,7 +817,10 @@ def _redeploy_status_files(
         bundle = source / "dist" / "swe-mux"
     pid = _redeploy_lock_pid(config)
     tail = _redeploy_log_tail(config, running=pid is not None)
+    # After the pid, so a run that ends in between has already written its record.
     result = _redeploy_last_result(config)
+    if pid is None:
+        result = _unrecorded_redeploy(config, result) or result
     elapsed = time.monotonic() - started
     if elapsed >= 1:
         log.warning("redeploy_status_slow pid=%s elapsed_s=%.2f", pid, elapsed)

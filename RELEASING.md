@@ -176,6 +176,12 @@ Its contract:
   same job so the bundle and the Python source come from one commit.
 - Refuse to publish if the artifact fails validation: a version that disagrees with the tag, a
   missing or stale frontend bundle, missing license metadata, or a failing gate.
+- Install the current public release on a Windows runner, update it with the new build the way an
+  installed copy does, and require the new version to come back healthy
+  (`packaging/verify_update_cycle.py`, in `build-desktop`). Both publish jobs wait for it. From
+  0.2.4 to 0.5.0 the in-app update failed for every config that named a keyboard preset, and
+  nothing ran an update before a release. Never run that script on a machine whose swe-mux is in
+  use: the update stops every `swe-mux.exe` it finds.
 - Publish to **TestPyPI first**, then to PyPI, through PyPI Trusted Publishing (OIDC). No
   long-lived repository token exists, so there is nothing to rotate or leak.
 - Create a GitHub Release **whose body is the new `CHANGELOG.md` section**, extracted from the
@@ -244,6 +250,8 @@ either make the tag path run TestPyPI first and gate PyPI on it, or accept that 
 rehearsal and stop claiming otherwise.
 Until one of those happens, a TestPyPI validation is a **manual act you perform before tagging**,
 using the `workflow_dispatch` path with `index: testpypi`.
+That run also builds the desktop bundles and performs the update test, so it rehearses everything
+a tag does except the publishing itself.
 
 The TestPyPI upload is not a formality, and it is the only chance to catch a metadata or
 packaging defect before a version number is permanently consumed.

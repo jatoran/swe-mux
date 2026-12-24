@@ -628,6 +628,8 @@ UI infers that one from health probes rather than from here. `last_result` is
 the previous run's outcome, read from `<data_dir>/redeploy-result.json`, and is
 what lets a reconnecting client report a rollback: the app comes back looking
 normal, so otherwise nothing would say the change never shipped.
+When no run is live and the lock is newer than that record, the last run died
+without writing one, and `last_result` is a `failed` outcome for it instead.
 A run that reached a healthy successor also records `terminal_transport` there: the
 successor's `/api/health` block of that name once its terminal gateway is carrying
 terminals, or once the run stopped waiting for it (90 s, `MUX_REDEPLOY_GATEWAY_TIMEOUT`),

@@ -648,6 +648,9 @@ browser tab ── POST /api/desktop/link-handoffs ──▶ daemon: same machin
   The successor serves it as `last_result`, which is what lets the reconnecting UI say that a
   rollback happened: the app comes back looking entirely normal, so otherwise nothing would tell
   the operator their change never shipped.
+  A run that dies before it records anything is reported as `failed`, never as the run before it:
+  the lock is written as a run starts and never removed, so one newer than the last record belongs
+  to a run that left none (`routes/system.py`, `_unrecorded_redeploy`).
 - **The updater is that same swap with a download where the build was**, and the swap has
   exactly one implementation: `src/swe_mux/bundle_apply.py`, which
   `packaging/redeploy_desktop.py` calls after its PyInstaller build and which the frozen
@@ -675,6 +678,12 @@ browser tab ── POST /api/desktop/link-handoffs ──▶ daemon: same machin
   when neither exists is the install refused (`no_applier`). This is what replaced the
   checkout-and-`uv` requirement: since 2026-09-05 an installer or portable install updates
   itself with one press, and the checkout is what a *rebuild* needs, not an update.
+  The applier loads the operator's real config before it does anything, so its bundle carries
+  every asset that validating a config reads: the message catalogs and the keymap presets.
+  A config it cannot load is recorded as `failed` in the cwd the daemon gave it.
+  `packaging/verify_update_cycle.py` updates the current public release with the new build before
+  `release.yml` publishes anything, on a runner only: the swap stops every `swe-mux.exe` on the
+  machine, whichever install it belongs to.
 - **The three frozen shapes swap identically, and only the aftermath differs.**
   `update_install.detect_install_kind` reports `managed` as `checkout` (the bundle sits in
   a source checkout's `dist/`), `installer` (the Windows installer registered this install

@@ -747,6 +747,36 @@ async def test_status_reports_the_phase_and_the_last_outcome(tmp_path: Path) -> 
     assert _payload(response)["phase"] == "building"
 
 
+async def test_a_run_that_died_without_a_record_is_not_reported_as_the_one_before_it(
+    tmp_path: Path,
+) -> None:
+    """The 0.5.0 updater crashed on startup and the status went on serving the last
+    redeploy's success, which was the only outcome on disk."""
+    lock, result = tmp_path / "redeploy.lock", tmp_path / "redeploy-result.json"
+    recorded = {"outcome": "succeeded", "detail": "fine", "finished_at": 1_000.0}
+    result.write_text(json.dumps(recorded), encoding="utf-8")
+
+    async def last_result() -> Any:
+        response = await system_routes.daemon_redeploy_status(FakeRequest(_app(tmp_path)))  # type: ignore[arg-type]
+        return _payload(response)["last_result"]
+
+    # The run that wrote the record: its lock is older than its outcome.
+    lock.write_text("4000000 1.0", encoding="ascii")
+    os.utime(lock, (900.0, 900.0))
+    assert (await last_result())["outcome"] == "succeeded"
+
+    os.utime(lock, (2_000.0, 2_000.0))
+    died = await last_result()
+    assert died["outcome"] == "failed"
+    assert died["started_at"] == 2_000.0 and died["finished_at"] == 2_000.0
+    assert "redeploy.log" in str(died["detail"])
+
+    # Claimed, and the process it will name is not started yet: nothing has died.
+    lock.write_text("", encoding="ascii")
+    os.utime(lock, (2_000.0, 2_000.0))
+    assert (await last_result())["outcome"] == "succeeded"
+
+
 async def test_status_survives_an_unreadable_outcome_file(tmp_path: Path) -> None:
     (tmp_path / "redeploy-result.json").write_text("{not json", encoding="utf-8")
     response = await system_routes.daemon_redeploy_status(FakeRequest(_app(tmp_path)))  # type: ignore[arg-type]

@@ -158,10 +158,17 @@ analysis = Analysis(
     [str(ROOT / "cli_entry.py")],
     pathex=[str(PROJECT / "src")],
     binaries=[],
-    # The CLI needs its embedded skill and both UI catalogs: config validation
-    # constructs English message descriptors during import. Keep this allowlist
-    # explicit so daemon assets cannot enter the client bundle.
+    # The CLI needs its embedded skill, and what validating a config reads: both UI
+    # catalogs (message descriptors are built during import) and the keymap presets,
+    # whose file names are the accepted `keymap_preset` values. Without the presets
+    # every named one was refused as invalid, so `update-apply` died before it did
+    # anything and no such install could update itself (0.2.4 to 0.5.0). Keep this
+    # allowlist explicit so daemon assets cannot enter the client bundle.
     datas=[
+        (
+            str(PROJECT / "src" / "swe_mux" / "assets" / "keymaps"),
+            "swe_mux/assets/keymaps",
+        ),
         (
             str(PROJECT / "src" / "swe_mux" / "assets" / "skills"),
             "swe_mux/assets/skills",

@@ -345,6 +345,9 @@ def _cli_bundle(
             locales.mkdir()
             for name in ("en.json", "zh-Hans.json"):
                 (locales / name).write_text("{}", encoding="utf-8")
+            keymaps = package / "assets" / "keymaps"
+            keymaps.mkdir()
+            (keymaps / "swemux.json").write_text("{}", encoding="utf-8")
         else:
             (package / "payload.bin").write_bytes(b"x" * size)
     for name in build_desktop.CLI_EXES if exes is None else exes:
@@ -579,6 +582,8 @@ def test_the_smoke_test_never_reads_the_operators_data_directory(tmp_path: Path)
             return subprocess_module.CompletedProcess(
                 command, 0, stdout="MUX_SESSION_ID", stderr=""
             )
+        if command[1] == "update-apply":
+            return subprocess_module.CompletedProcess(command, 1, stdout="refused: x", stderr="")
         code = 0 if command[1] == "--help" else 3
         return subprocess_module.CompletedProcess(command, code, stdout="", stderr="")
 
@@ -602,6 +607,36 @@ def test_the_smoke_test_fails_when_the_embedded_skill_prints_empty(tmp_path: Pat
     bundle = _cli_bundle(tmp_path, {"psutil": 1})
     with pytest.raises(SystemExit, match="agent skill did not print"):
         build_desktop.smoke_cli_bundle(bundle, run=hollow)
+
+
+def test_the_smoke_test_runs_the_updater_against_a_config_that_names_a_preset(
+    tmp_path: Path,
+) -> None:
+    """0.2.4 to 0.5.0 shipped a client without the keymap presets, so its updater
+    refused every config that named one and died with a traceback. Exit 1 alone cannot
+    tell that crash from the refusal this expects; the refusal on stdout can."""
+    import subprocess as subprocess_module
+
+    configs: list[str] = []
+
+    def crashes(command: list[str], **_: object) -> Any:
+        if command[1] == "--skill":
+            return subprocess_module.CompletedProcess(command, 0, "MUX_SESSION_ID", "")
+        if command[1] == "update-apply":
+            path = Path(command[command.index("--config") + 1])
+            configs.append(path.read_text(encoding="utf-8"))
+            return subprocess_module.CompletedProcess(command, 1, "", "ValueError: keymap_preset")
+        code = 0 if command[1] == "--help" else 3
+        return subprocess_module.CompletedProcess(command, code, "", "")
+
+    bundle = _cli_bundle(tmp_path, {"psutil": 1})
+    with pytest.raises(SystemExit, match="config that names a keymap preset"):
+        build_desktop.smoke_cli_bundle(bundle, run=crashes)
+    assert configs == ['keymap_preset = "swemux"\n']
+
+
+def test_the_client_carries_everything_validating_a_config_reads() -> None:
+    assert '"assets" / "keymaps"' in cli_spec_text()
 
 
 def test_a_staged_redeploy_never_builds_the_client_bundle() -> None:

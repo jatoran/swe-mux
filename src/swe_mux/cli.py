@@ -47,6 +47,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path, PureWindowsPath
+from types import SimpleNamespace
 from typing import Any
 
 from .harness import agent_harnesses
@@ -686,8 +687,22 @@ def update_apply_command(args: argparse.Namespace) -> tuple[Any, Any]:
     from .config import load_config
     from .install_location import record_installed_version
 
-    config = load_config(args.config)
     started_at = time.time()
+    try:
+        config = load_config(args.config)
+    except Exception as exc:  # noqa: BLE001 - whatever is wrong with it, say so and stop
+        detail = (
+            "The update could not start: the swe-mux config did not load "
+            f"({type(exc).__name__}: {exc}). Nothing was changed."
+        )
+        if args.lock_held:
+            # The daemon that spawned this is still running and its clients are
+            # waiting on the record. It set the data directory as the cwd
+            # (`redeploy_launch.spawn_applier`), the one place left to learn it from.
+            bundle_apply.Outcome(SimpleNamespace(data_dir=Path.cwd()), started_at).record(
+                bundle_apply.OUTCOME_FAILED, detail, code=1
+            )
+        raise CliError(detail, EXIT_LOCAL_FAIL) from exc
     if not bundle_apply.claim_lock(config, already_held=args.lock_held):
         return {"outcome": bundle_apply.OUTCOME_REFUSED, "exit_code": 2}, _render_update_apply
     if not args.lock_held:

@@ -1258,6 +1258,7 @@
   "system.f9076f869a": "此守护进程未通过可重新启动的入口启动",
   "system.ff64b474ff": "修复防火墙需要用户明确操作",
   "system.ffa1421d26": "正文必须为包含字符串 'level' 的对象",
+  "system.redeploy_unrecorded": "进程在说明原因之前已停止。数据文件夹中的 redeploy.log 保存了其最后输出。",
   "tailscale.4f961d103b": "tailscale-cert",
   "tailscale.842dbfbb9c": "tailscale-ip4",
   "tailscale.9b729c6de4": "tailscale-dns-name",

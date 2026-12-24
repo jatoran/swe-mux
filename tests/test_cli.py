@@ -919,6 +919,29 @@ def test_a_refused_install_names_the_flag_that_would_proceed() -> None:
     )
 
 
+def test_an_update_that_cannot_read_its_config_says_so_to_the_waiting_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The daemon starts the applier in the data directory, so a record can still be
+    left there when the config that names that directory is what failed."""
+    monkeypatch.chdir(tmp_path)
+    config = tmp_path / "config.toml"
+    config.write_text('keymap_preset = "no-such-preset"\n', encoding="utf-8")
+    argv = ["update-apply", "--archive", "x.zip", "--install-root", "dist", "--config", str(config)]
+
+    assert cli.main([*argv, "--lock-held"]) == cli.EXIT_LOCAL_FAIL
+
+    record = json.loads((tmp_path / "redeploy-result.json").read_text(encoding="utf-8"))
+    assert record["outcome"] == "failed"
+    assert "keymap_preset" in record["detail"] and "Nothing was changed" in record["detail"]
+    assert "keymap_preset" in capsys.readouterr().err
+
+    # Typed by hand, the cwd is wherever the person was: say it, leave nothing there.
+    (tmp_path / "redeploy-result.json").unlink()
+    assert cli.main(argv) == cli.EXIT_LOCAL_FAIL
+    assert not (tmp_path / "redeploy-result.json").exists()
+
+
 def test_update_apply_runs_locally_and_exits_with_the_swaps_verdict(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

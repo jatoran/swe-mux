@@ -1258,6 +1258,7 @@
   "system.f9076f869a": "this daemon was not started with a relaunchable entry point",
   "system.ff64b474ff": "firewall repair requires an explicit user action",
   "system.ffa1421d26": "body must be an object with a string 'level'",
+  "system.redeploy_unrecorded": "It stopped before it could say why. redeploy.log in the data folder has its last output.",
   "tailscale.4f961d103b": "tailscale-cert",
   "tailscale.842dbfbb9c": "tailscale-ip4",
   "tailscale.9b729c6de4": "tailscale-dns-name",

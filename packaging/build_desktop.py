@@ -953,8 +953,8 @@ def build_supervisor_bundle(*, force: bool = False) -> bool:
 # themselves stay frozen in the executable's archive. Admitting the name alone
 # would blunt this gate (a future import chain dragging real daemon modules into
 # that directory would only show as size), so `verify_cli_bundle_contents`
-# additionally asserts the directory holds only that skills subtree and the two
-# UI catalogs used by config validation and error message descriptors.
+# additionally asserts the directory holds only that skills subtree and what
+# config validation reads: the keymap presets and the two UI catalogs.
 EXPECTED_CLI_BUNDLE_PACKAGES = frozenset({"psutil", "swe_mux"})
 
 
@@ -1007,7 +1007,7 @@ def verify_cli_bundle_contents(
         )
     # `swe_mux` is admitted for its package data alone, so admitting the *name*
     # must not blunt the gate: anything under `_internal/swe_mux/` other than
-    # the embedded skill subtree and explicit UI catalogs means modules stopped being frozen
+    # the skill, the keymap presets and the UI catalogs means modules stopped being frozen
     # into the archive - or a daemon module arrived as data - and both are the
     # class of regression this function exists to catch by name, not by size.
     package_dir = bundle_root / "_internal" / "swe_mux"
@@ -1015,7 +1015,8 @@ def verify_cli_bundle_contents(
         str(item.relative_to(package_dir))
         for item in (package_dir.rglob("*") if package_dir.is_dir() else ())
         if item.is_file()
-        and item.relative_to(package_dir).parts[:2] != ("assets", "skills")
+        and item.relative_to(package_dir).parts[:2]
+        not in {("assets", "skills"), ("assets", "keymaps")}
         and item.relative_to(package_dir).as_posix()
         not in {
             "assets/locales/en.json",
@@ -1025,9 +1026,10 @@ def verify_cli_bundle_contents(
     if stray:
         raise SystemExit(
             "CLI bundle membership regression: _internal/swe_mux/ holds more than "
-            "the embedded skill and UI catalog data:\n  "
+            "the embedded skill, keymap preset and UI catalog data:\n  "
             + "\n  ".join(stray)
-            + "\nOnly `assets/skills/` and `assets/locales/{en,zh-Hans}.json` may live there "
+            + "\nOnly `assets/skills/`, `assets/keymaps/` and "
+            "`assets/locales/{en,zh-Hans}.json` may live there "
             "(packaging/swe_mux_cli.spec "
             "datas). Anything else is code or data arriving outside the frozen "
             "archive; find the entry that put it there rather than widening this."
@@ -1063,6 +1065,13 @@ def smoke_cli_bundle(
     `MUX_DATA_DIR` points at a throwaway directory so the smoke test cannot read
     or write the operator's real `~/.mux`.
 
+    The updater's own command runs against a config that names a keymap preset,
+    because an empty config proves nothing about validating a real one. It is
+    expected to *refuse*: no PTY supervisor serves the throwaway directory, and
+    that check comes before anything is stopped or moved, so this is safe beside
+    a running app. Reaching the refusal is the proof that the applier starts,
+    loads the config and records an outcome.
+
     `run` is a parameter for the same reason every other input in this file is
     one, and here it is load-bearing rather than tidy: a test that reached in and
     replaced `subprocess.run` would be replacing it for the whole interpreter, and
@@ -1070,7 +1079,8 @@ def smoke_cli_bundle(
     """
     import tempfile
 
-    from swe_mux.cli import EXIT_CONNECTION
+    from swe_mux.cli import EXIT_CONNECTION, EXIT_LOCAL_FAIL
+    from swe_mux.keymaps import DEFAULT_PRESET
 
     for name in CLI_EXES:
         executable = bundle_root / name
@@ -1082,6 +1092,8 @@ def smoke_cli_bundle(
     executable = bundle_root / CLI_EXES[0]
     with tempfile.TemporaryDirectory(prefix="swe-mux-cli-smoke-") as scratch:
         environment = {**os.environ, "MUX_DATA_DIR": scratch}
+        config = Path(scratch) / "config.toml"
+        config.write_text(f'keymap_preset = "{DEFAULT_PRESET}"\n', encoding="utf-8")
         for arguments, expected_code, must_contain, why in (
             (["--help"], 0, "", "the parser did not build"),
             (
@@ -1100,6 +1112,21 @@ def smoke_cli_bundle(
                 "MUX_SESSION_ID",
                 "the embedded agent skill did not print (datas entry dropped?)",
             ),
+            (
+                [
+                    "update-apply",
+                    "--archive",
+                    str(Path(scratch) / "none.zip"),
+                    "--install-root",
+                    str(Path(scratch) / "install"),
+                    "--config",
+                    str(config),
+                    "--lock-held",
+                ],
+                EXIT_LOCAL_FAIL,
+                "refused: ",
+                "the updater did not get past loading a config that names a keymap preset",
+            ),
         ):
             completed = run(
                 [str(executable), *arguments],
@@ -1116,7 +1143,10 @@ def smoke_cli_bundle(
                     f"stdout: {completed.stdout.strip()[:2000]}\n"
                     f"stderr: {completed.stderr.strip()[:2000]}"
                 )
-    print(f"Smoked {executable} (--help, --skill, and exit {EXIT_CONNECTION} on a dead daemon)")
+    print(
+        f"Smoked {executable} (--help, --skill, update-apply, "
+        f"and exit {EXIT_CONNECTION} on a dead daemon)"
+    )
 
 
 def build_cli_bundle() -> None:

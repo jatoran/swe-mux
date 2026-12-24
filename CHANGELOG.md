@@ -15,6 +15,17 @@ The release procedure that maintains this file is [`RELEASING.md`](RELEASING.md)
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-24
+
+### Fixed
+
+- **The Update button works if you chose a keyboard preset.**
+  With a preset such as swemux, vim or tmux selected, the updater downloaded the new version and then stopped before installing it, in every release since 0.2.4.
+  Updating to this version works from any of them, because the updater that runs comes with the version being installed.
+  `swemux start`, `swemux compact-db` and `swemux install-shortcut` failed the same way when run from the Windows installer's copy, and work again.
+- **An update that stops early says so.**
+  If the updater ended before it could report a result, swe-mux could show the result of the previous update instead.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added
@@ -1518,7 +1529,8 @@ macOS is implemented and typechecked but has never been executed.
   resolved dependency closure that runs in the test suite, and a payload check over the built
   desktop bundle. No GPL or AGPL code ships; the two LGPL libraries ship as replaceable source.
 
-[Unreleased]: https://github.com/jatoran/swe-mux/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/jatoran/swe-mux/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/jatoran/swe-mux/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jatoran/swe-mux/releases/tag/v0.5.0
 [0.4.5]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.5
 [0.4.4]: https://github.com/jatoran/swe-mux/releases/tag/v0.4.4
