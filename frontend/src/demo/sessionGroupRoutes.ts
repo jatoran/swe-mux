@@ -1,5 +1,5 @@
 import type { SessionGroupRecord, SessionGroupsDocument } from '../sessionGroups.ts'
-import { apply, demoId, project } from './store.ts'
+import { apply, demoId, project, session } from './store.ts'
 
 /**
  * The demo daemon's half of session groups: the five edits a person can make, over the same
@@ -26,6 +26,23 @@ const answer = (edit: Edit) => (match: RegExpMatchArray, raw: unknown): unknown 
 
 const place = (places: Record<string, { group?: string }>, ids: string[], group: string) => {
   for (const id of ids) places[id] = { group }
+}
+
+/**
+ * What the daemon does by itself once one session has two live workers: files them together
+ * under the name of the session that started them, which stays outside the group.
+ * The group carries no name of its own, so it follows its owner's.
+ */
+export function gatherWorkers(owner: string, workers: readonly string[]): void {
+  const projectId = session(owner)?.project_id
+  if (!projectId || workers.length < 2) return
+  const current: SessionGroupsDocument = project(projectId)?.session_groups ?? {}
+  const places = structuredClone(current.sessions ?? {})
+  const existing = current.groups?.find(group => group.origin === 'auto' && group.owner === owner)
+  const group: SessionGroupRecord = existing ?? { id: demoId('g'), origin: 'auto', owner }
+  place(places, [...workers], group.id)
+  const groups = existing ? current.groups : [...(current.groups ?? []), group]
+  apply({ kind: 'project-patch', id: projectId, patch: { session_groups: { groups, sessions: places } } })
 }
 
 export const sessionGroupRoutes = [

@@ -43,6 +43,8 @@ An action already in flight finishes before the next wait.
 Next shortens a running wait or advances one beat while paused.
 Replay prepares a new run; takeover/resume does not repeat the action already performed.
 Callout overlays never intercept the visitor's pointer input.
+A scenario supplies `mobileBeats` where the phone reaches a surface differently: the tour, status, clipboard and preview runs do.
+Sessions an agent starts are filed in a sidebar session group, as the daemon files them (`gatherWorkers` in `sessionGroupRoutes.ts`).
 
 The catalogue includes task-focused status, input, image attachment, clipboard, history, queue, coordination, preview, landing, failed landing, keyboard and assistant examples.
 The homepage's static option list is checked against that catalogue.

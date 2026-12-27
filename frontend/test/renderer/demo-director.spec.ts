@@ -247,6 +247,11 @@ test('two runs at one seed produce the same fixture', async ({ page }) => {
   const parsed = JSON.parse(first)
   expect(parsed.sessions).toHaveLength(10)
   expect(parsed.spawnRequests.map((row: unknown[]) => row[1])).toEqual(['approved', 'approved'])
+  // Two live workers of one session, so the sidebar files them the way the daemon does.
+  const projects = await page.evaluate(async () => (await fetch('/api/projects')).json())
+  const book = projects.find((row: { id: string }) => row.id === 'p-rocket').session_groups
+  expect(book.groups).toMatchObject([{ origin: 'auto', owner: 's-claude' }])
+  expect(Object.values(book.sessions)).toEqual([{ group: book.groups[0].id }, { group: book.groups[0].id }])
 })
 
 test('a real press stops a playing scenario at once, and does not restart it', async ({ page }) => {

@@ -19,7 +19,7 @@ import {
 import {
   demoDirectory, demoFile, demoFileSave, demoFileSearch, demoFileTree, demoRecentFiles,
 } from './fileFixtures.ts'
-import { hashText, PREVIEW_PAGE_IDS } from './fixtures.ts'
+import { DEMO_CLAUDE_MODEL, DEMO_CODEX_MODEL, hashText, PREVIEW_PAGE_IDS } from './fixtures.ts'
 import {
   commitChangesPayload, graphPayload, provenancePayload,
   sweMuxSetupPayload, verifyCommandPayload, worktreesPayload,
@@ -229,7 +229,7 @@ export function spawnSession(body: Record<string, unknown>): unknown {
     last_activity_ts: created, turn_seq: 0, read_turn_seq: 0,
     pinned_attention: false, broadcast: false, process_job_assignment: 'assigned',
     compaction_count: 0,
-    model: backend === 'claude' ? 'claude-opus-4-8' : backend === 'codex' ? 'gpt-demo' : undefined,
+    model: backend === 'claude' ? DEMO_CLAUDE_MODEL : backend === 'codex' ? DEMO_CODEX_MODEL : undefined,
     runtime_cwd: target.root, runtime_cwd_live: true, runtime_cwd_source: 'demo',
     runtime_cwd_dropped: 0, runtime_boundary: 'local',
     git: { branch: 'feature/faster-cart', dirty: 2, ahead: 2, behind: 0, root: target.root },

@@ -39,6 +39,11 @@ export const DEMO_PROJECT_ID = 'p-rocket'
 export const DEMO_PROJECT2_ID = 'p-garden'
 export const DEMO_PREVIEW_ID = 'demo-preview'
 export const DEMO_ROOT = '/code/rocket-shop'
+/** The models the seeded and spawned sessions run: each CLI's current public model.
+ *  Here once because they age, and a stale name is the first thing a visitor dates the
+ *  demo by. */
+export const DEMO_CLAUDE_MODEL = 'claude-opus-5-6'
+export const DEMO_CODEX_MODEL = 'gpt-6.3-astra'
 export const DEMO_ROOT2 = '/code/content-garden'
 /** Linked checkouts of the first Project, so the Git tab's Map has more than one
  *  row and a couple of them have a live session standing in them. */
@@ -181,19 +186,19 @@ const PROFILE_GIT: Partial<Session['git']> = {
 const SESSIONS: Session[] = [
   makeSession({
     id: 's-claude', name: dt('demo.session.checkout'), project: DEMO_PROJECT_ID,
-    backend: 'claude', state: 'idle', model: 'claude-opus-4-8',
+    backend: 'claude', state: 'idle', model: DEMO_CLAUDE_MODEL,
     tokens: 48200, cost: 1.84, contextPct: 0.31, turnSeq: 4, workedMs: 8 * 60_000,
     ageSeconds: 2 * 3600,
   }),
   makeSession({
     id: 's-rage', name: dt('demo.session.reviewCheckout'), project: DEMO_PROJECT_ID,
-    backend: 'claude', state: 'idle', model: 'claude-opus-4-8',
+    backend: 'claude', state: 'idle', model: DEMO_CLAUDE_MODEL,
     tokens: 187400, cost: 6.42, contextPct: 0.86, turnSeq: 31, workedMs: 71 * 60_000,
     ageSeconds: 4 * 3600 + 12 * 60,
   }),
   makeSession({
     id: 's-working', name: dt('demo.session.coupons'), project: DEMO_PROJECT_ID,
-    backend: 'claude', state: 'working', model: 'claude-opus-4-8',
+    backend: 'claude', state: 'working', model: DEMO_CLAUDE_MODEL,
     tokens: 33100, cost: 1.12, contextPct: 0.24, turnSeq: 6, workedMs: 12 * 60_000,
     ageSeconds: 55 * 60, workingForSeconds: 96,
     cwd: DEMO_WORKTREE_COUPON, git: COUPON_GIT,
@@ -204,7 +209,7 @@ const SESSIONS: Session[] = [
   }),
   makeSession({
     id: 's-codex', name: dt("demo.8bdd99fc4d"), project: DEMO_PROJECT_ID,
-    backend: 'codex', state: 'idle', model: 'gpt-demo',
+    backend: 'codex', state: 'idle', model: DEMO_CODEX_MODEL,
     tokens: 21050, cost: 0.62, contextPct: 0.18, turnSeq: 2, workedMs: 5 * 60_000,
     ageSeconds: 90 * 60, cwd: DEMO_WORKTREE_PROFILE, git: PROFILE_GIT,
   }),
@@ -214,19 +219,19 @@ const SESSIONS: Session[] = [
   }),
   makeSession({
     id: 's-garden', name: dt('demo.session.refresh'), project: DEMO_PROJECT2_ID,
-    backend: 'claude', state: 'idle', model: 'claude-opus-4-8',
+    backend: 'claude', state: 'idle', model: DEMO_CLAUDE_MODEL,
     tokens: 9800, cost: 0.31, contextPct: 0.09, turnSeq: 1, ageSeconds: 20 * 60,
     cwd: DEMO_ROOT2, git: GARDEN_GIT,
   }),
   makeSession({
     id: 's-vibe', name: dt('demo.session.search'), project: DEMO_PROJECT2_ID,
-    backend: 'codex', state: 'idle', model: 'gpt-demo',
+    backend: 'codex', state: 'idle', model: DEMO_CODEX_MODEL,
     tokens: 64300, cost: 1.97, contextPct: 0.67, turnSeq: 9, workedMs: 23 * 60_000,
     ageSeconds: 70 * 60, cwd: DEMO_ROOT2, git: GARDEN_GIT,
   }),
   makeSession({
     id: 's-migrate', name: dt('demo.session.migrate'), project: DEMO_PROJECT2_ID,
-    backend: 'codex', state: 'awaiting', model: 'gpt-demo',
+    backend: 'codex', state: 'awaiting', model: DEMO_CODEX_MODEL,
     tokens: 12750, cost: 0.38, contextPct: 0.44, turnSeq: 2, workedMs: 4 * 60_000,
     ageSeconds: 18 * 60, workingForSeconds: 402, cwd: DEMO_ROOT2, git: GARDEN_GIT,
   }),
@@ -706,7 +711,7 @@ function demoDeviceSettings(): Record<string, Record<string, unknown>> {
 export const DEMO_DIALOG_ID = 'dlg-demo'
 
 /** Bump when the seed shape changes so persisted visitor state is discarded. */
-export const DEMO_STATE_VERSION = 22
+export const DEMO_STATE_VERSION = 23
 
 export function initialDemoState(): DemoState {
   return {

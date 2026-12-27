@@ -31,6 +31,7 @@ The static demo does not register the production service worker or request real 
 - `messages.ts` uses the application's active locale and ICU formatting.
 - `languageBootstrap.ts` resolves the initial choice before fixtures load.
 - `languageControls.ts` synchronizes selection and emits the website integration events.
+- `fixtures.ts` names the sample sessions' models once, in `DEMO_CLAUDE_MODEL` and `DEMO_CODEX_MODEL`; update both to each CLI's current public model when rebuilding the demo.
 - `terminalWidth.ts` measures terminal cells and preserves grapheme boundaries for Chinese text and emoji.
 - `frontend/scripts/gen_keymap_fixture.py` generates both keymap fixtures and Chinese presentation patches from the real backend.
 - `frontend/scripts/build-demo-copy.mjs` generates `site/demo-language.json` from the same catalog and scenario definitions.

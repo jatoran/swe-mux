@@ -36,6 +36,7 @@ import {
 import type { Show } from './callouts.ts'
 import { createPreview, spawnSession } from './fakeApi.ts'
 import { scriptedCompletion, scriptedTurn } from './fakeSocket.ts'
+import { gatherWorkers } from './sessionGroupRoutes.ts'
 import {
   makeLandRequest, makeQueueMessage, makeSpawnRequest, deliverQueuedMessage,
 } from './controlPlane.ts'
@@ -944,6 +945,7 @@ function orchestrateBeats(): Beat[] {
             patch: { done: true, status: 'approved', decided_by: 'you', session_id: id ?? null },
           })
         }
+        gatherWorkers(lead, spawned)
       },
     },
     {
@@ -1091,15 +1093,19 @@ function landBeats(failure = false): Beat[] {
       at: 31_000,
       say: failure ? dt("demo.da780e39e5") : dt("demo.ed9bfc130b"),
       body: [failure ? dt("demo.40bd7935a8") : dt("demo.0acba6d7af")],
-      ...(failure ? { command: 'drawer.show:queue', spotlight: DRAWER_TAB('queue') } : {}),
+      // The session that asked for the landing, because the queue tab follows the selection
+      // and the failure is in that session's queue rather than whichever was in front.
+      ...(failure ? { command: 'drawer.show:queue', spotlight: DRAWER_TAB('queue'), click: sessionRow('s-working') } : {}),
     },
   ]
 }
 
-function statusBeats(): Beat[] {
+/** `mobile` opens the sidebar for the two beats that point into it and shuts it again for
+ *  the session they lead to: on a phone it is an overlay, and closed by default. */
+function statusBeats(mobile = false): Beat[] {
   return [
     { at: 0, mutate: () => apply({ kind: 'session-patch', id: 's-migrate', patch: { state: 'awaiting', awaiting_reason: 'question' } }), get eyebrow() { return dt("demo.e343355f5f") }, get say() { return dt("demo.7cd597290d") },
-      spotlight: ['.sidebar'], show: { reveal: 'walk', notes: [
+      ...(mobile ? { command: 'sidebar.open' } : {}), spotlight: ['.sidebar'], show: { reveal: 'walk', notes: [
         { at: rowPart('s-working', '.ind-core'), get label() { return dt("demo.dd5ace9e01") } },
         { at: rowPart('s-migrate', '.ind-core'), get label() { return dt("demo.d197592962") } },
       ] } },
@@ -1110,10 +1116,15 @@ function statusBeats(): Beat[] {
         severity: 'warning', created_at: nowSeconds(),
       } }), spotlight: ['.sidebar'] },
     { at: 13_000, get say() { return dt("demo.85204ef23f") }, click: sessionRow('s-migrate'),
+      ...(mobile ? { command: 'sidebar.close' } : {}),
       spotlight: ['.terminal-pane.focused'] },
     { at: 19_000, get say() { return dt("demo.c03eacac13") },
       body: [dt("demo.aebe5b6a12")],
-      command: 'settings.open', field: { at: ['.settings-search input'], text: 'alerts' } },
+      command: 'settings.open' },
+    // Its own beat, as the keymap run has it: Settings takes the focus while it opens, and
+    // a query typed into that lost its first letter.
+    { at: 20_600, body: [dt("demo.aebe5b6a12")], get say() { return dt("demo.c03eacac13") },
+      field: { at: ['.settings-search input'], text: 'alerts' } },
   ]
 }
 
@@ -1153,13 +1164,16 @@ function attachmentBeats(): Beat[] {
   ]
 }
 
-function clipboardBeats(): Beat[] {
+/** The Clip chip is not on the phone's one-row rail, so a phone opens the side panel's
+ *  clipboard history instead: the same entries, read the same way. */
+function clipboardBeats(mobile = false): Beat[] {
+  const history = mobile ? ['.clipboard-entries'] : ['.rail-dropup']
   return [
     { at: 0, get eyebrow() { return dt("demo.94b026b2ec") }, get say() { return dt("demo.bf1c57372b") },
-      click: railItem('clipboardHistory'), spotlight: ['.clipboard-panel', '.utility-drawer'] },
+      ...(mobile ? { command: 'clipboard.open' } : { click: railItem('clipboardHistory') }), spotlight: history },
     { at: 6_000, get say() { return dt("demo.b76e673dbc") },
       body: [dt("demo.6ab23ec2f6")],
-      spotlight: ['.clipboard-panel', '.utility-drawer'] },
+      spotlight: history },
     { at: 12_000, get say() { return dt("demo.9a19c63b43") },
       body: [dt("demo.fa39f2f8b3")] },
   ]
@@ -1433,6 +1447,7 @@ export const SCENARIOS: Scenario[] = [
     get label() { return dt("demo.782f20e6e0") },
     get blurb() { return dt("demo.f965b29a6c") },
     get beats() { return statusBeats() },
+    get mobileBeats() { return statusBeats(true) },
   },
   {
     id: 'input',
@@ -1451,6 +1466,7 @@ export const SCENARIOS: Scenario[] = [
     get label() { return dt("demo.3e5ab6a962") },
     get blurb() { return dt("demo.bcf5e39313") },
     get beats() { return clipboardBeats() },
+    get mobileBeats() { return clipboardBeats(true) },
   },
   {
     id: 'history',
