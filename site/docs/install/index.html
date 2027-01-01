@@ -1192,7 +1192,7 @@ table td.v { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
       </div>
       <div class="docsec" id="install-it">
         <div class="head"><span class="n">#</span><h2>Install it</h2><span class="fill"></span></div>
-        <p class="prose">Every method below writes the same three commands: <code>swemux</code> (the CLI), <code>swemuxd</code> (the daemon), and <code>swe-mux</code> (the desktop window and tray). Run exactly one. There are no short aliases: <code>mux</code> and <code>muxd</code> existed for one day in 0.1.x and were removed, because <code>mux</code> is a name shared with unrelated tools.</p>
+        <p class="prose">Every PyPI install below writes the same three commands: <code>swemux</code> (the CLI), <code>swemuxd</code> (the daemon), and <code>swe-mux</code> (the desktop window and tray). Run exactly one. There are no short aliases: <code>mux</code> and <code>muxd</code> existed for one day in 0.1.x and were removed, because <code>mux</code> is a name shared with unrelated tools.</p>
         <div class="code"><pre># Recommended. Isolated environment, all three commands on PATH globally.
 uv tool install swe-mux
 
@@ -1202,6 +1202,7 @@ pipx install swe-mux
 # NOT the same act. Installs into whichever environment is currently active and
 # puts nothing on PATH globally, so `swemux` works only inside that environment.
 pip install swe-mux</pre></div>
+        <p class="prose">On Windows, <code>winget install swe-mux.swe-mux</code> runs the installer from the <a href="https://github.com/jatoran/swe-mux/releases">releases page</a> instead.</p>
       </div>
       <div class="docsec" id="two-things-no-install-does">
         <div class="head"><span class="n">#</span><h2>Two things no install does</h2><span class="fill"></span></div>

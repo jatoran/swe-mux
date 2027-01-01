@@ -131,7 +131,7 @@ INSTALL = Page(
         ("h2", "Install it"),
         (
             "p",
-            "Every method below writes the same three commands: <code>swemux</code> (the CLI), "
+            "Every PyPI install below writes the same three commands: <code>swemux</code> (the CLI), "
             "<code>swemuxd</code> (the daemon), and <code>swe-mux</code> (the desktop window and "
             "tray). Run exactly one. There are no short aliases: <code>mux</code> and "
             "<code>muxd</code> existed for one day in 0.1.x and were removed, because "
@@ -148,6 +148,11 @@ INSTALL = Page(
             "# NOT the same act. Installs into whichever environment is currently active and\n"
             "# puts nothing on PATH globally, so `swemux` works only inside that environment.\n"
             "pip install swe-mux",
+        ),
+        (
+            "p",
+            "On Windows, <code>winget install swe-mux.swe-mux</code> runs the installer from the "
+            '<a href="https://github.com/jatoran/swe-mux/releases">releases page</a> instead.',
         ),
         ("h2", "Two things no install does"),
         (
