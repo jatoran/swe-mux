@@ -138,6 +138,7 @@ Windows 上完成以上步骤即可：运行 `swe-mux`，会打开原生窗口�
 
 从 v0.1.2 起，[发布页面](https://github.com/jatoran/swe-mux/releases)提供 **Windows 安装程序**和便携压缩包。
 安装程序**没有代码签名**，首次运行时 SmartScreen 会警告；通过 PyPI 安装则不会出现该提示。
+`winget install swe-mux.swe-mux` 运行的是同一个安装程序。
 
 Python 安装本身无法创建快捷方式；设置过程会提供开始菜单、桌面和登录时启动快捷方式，`swemux install-shortcut --startup` 也可直接创建。
 

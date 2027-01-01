@@ -108,6 +108,7 @@ Elsewhere - or if you would rather just use the browser - `swemux start` puts th
 
 A **Windows installer** is published from v0.1.2 onward, alongside a portable archive, on the [releases page](https://github.com/jatoran/swe-mux/releases).
 It is **not code signed**, so SmartScreen warns on first run; the PyPI install avoids that prompt entirely.
+`winget install swe-mux.swe-mux` runs the same installer.
 
 A Python install cannot create a shortcut by itself; setup offers Start Menu, desktop and sign-in shortcuts, and `swemux install-shortcut --startup` creates them directly.
 

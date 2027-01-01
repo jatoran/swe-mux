@@ -231,6 +231,7 @@ KNOWN_EXTERNAL_COMMANDS = frozenset(
         "tailscale",
         "uv",
         "uvx",
+        "winget",
     }
 )
 
